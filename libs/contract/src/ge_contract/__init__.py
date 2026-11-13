@@ -1,3 +1,5 @@
-"""Shared uncertainty-record contract for all Ground Eyes modules (see docs/contract.md)."""
+"""ge_contract: the shared uncertainty contract between Ground Eyes modules."""
 
-__version__ = "0.1.0"
+from ge_contract.models import DipPickValue, FeatureType, UncertaintyRecord, Where
+
+__all__ = ["DipPickValue", "FeatureType", "UncertaintyRecord", "Where"]
