@@ -17,11 +17,11 @@ Lay down the monorepo structure from MVP.md section 5 so every later ticket has 
 - [x] `logs`, `seismic`, `floodpilot` are README-only placeholders (out of MVP scope)
 - [x] `CLAUDE.md` points to MVP.md and lists key commands
 - [x] `.gitignore` covers data, model weights, `.venv`, experiment outputs and secrets
-- [ ] `uv sync && uv run pytest` passes (needs uv installed: `brew install uv`)
+- [x] `uv sync && uv run pytest` passes (5 passed; ruff and mypy strict also clean)
 
 ## Notes / handoff
-- Done: all packages import on Python 3.11 and all TOML files parse. Each package has a one-line import smoke test so CI (GE-0004) can be green from day one.
-- Not yet verified: `uv sync` and pytest, because neither uv nor pytest was installed on the machine.
+- Done: each package has a uniquely named import smoke test (`test_<pkg>_import.py`; unique names are needed for mypy) so CI (GE-0004) can be green from day one.
+- Verified with uv 0.13.8: `uv sync`, pytest (5 passed), `ruff check`, `ruff format --check`, `mypy` (strict) all clean. `uv.lock` is committed.
 - Decisions: chose uv over conda; added a `ge_` prefix to generic package names (`ge_contract`, `ge_api`, ...) so they don't clash with PyPI packages; `dipnet` keeps its own name.
 - `pyproject.toml` declares no runtime dependencies yet; each later ticket adds its own (e.g. `pydantic` in GE-0005, `dlisio` in GE-0008).
 - Next: GE-0002 (agent files), GE-0003 (ticket system + frontmatter validator).
