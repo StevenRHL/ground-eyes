@@ -24,3 +24,4 @@ Define the eight specialist agents from MVP.md section 7 in `.claude/agents/`, e
 - Frontmatter was checked by parsing every file with PyYAML. The project-wide frontmatter validator belongs to GE-0003.
 - Branch is stacked on `ge-0001-repo-skeleton`: merge GE-0001 first.
 - Next: GE-0003 (ticket system + frontmatter validator).
+- **Local only:** Steven's global git ignore excludes `.claude/` and `CLAUDE.md`, and he chose to keep them out of the GitHub repo. The agent files exist on his machine only; each clone needs them copied in.
