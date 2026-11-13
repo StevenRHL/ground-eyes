@@ -1,0 +1,24 @@
+# Architecture decision records
+
+An ADR records one significant, hard-to-reverse decision: the context it was
+made in, the decision itself, its consequences, and the alternatives that were
+considered. Code shows *what*; ADRs preserve *why*.
+
+## Index
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-monorepo.md) | Monorepo with a single contract boundary | Accepted |
+| [0002](0002-data-out-of-git.md) | Raw data and model weights stay out of git | Accepted |
+
+## Adding an ADR
+
+1. Copy the section structure of an existing ADR: **Status**, **Context**,
+   **Decision**, **Consequences**, **Alternatives considered**.
+2. Number it sequentially: `NNNN-short-name.md`.
+3. Status is one of `Proposed`, `Accepted`, `Superseded by NNNN`.
+   Never delete a superseded ADR; mark it and link forward.
+4. Add it to the index above, open a ticket/PR as usual; the decision is made
+   when Steven merges.
+
+Changes to `libs/contract` always need an ADR first (MVP.md section 11).
