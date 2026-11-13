@@ -50,7 +50,8 @@ select = ["E", "F", "I", "B", "UP", "N", "SIM", "PL"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["libs", "modules", "services", "apps"]
+files = ["libs", "modules", "services", "apps", "tickets"]
+mypy_path = ["tickets"]
 
 [tool.pytest.ini_options]
 testpaths = [
@@ -59,5 +60,6 @@ testpaths = [
     "services/api/tests",
     "services/worker/tests",
     "apps/viewer/tests",
+    "tickets/tests",
 ]
 addopts = "--import-mode=importlib"
