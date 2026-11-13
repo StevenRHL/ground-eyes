@@ -1,0 +1,21 @@
+# Local hooks only: everything runs through uv so hook versions always match
+# the lockfile (single source of truth, same as CI).
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+      - id: validate-tickets
+        name: validate tickets
+        entry: uv run python tickets/validate_tickets.py
+        language: system
+        pass_filenames: false
+        files: ^tickets/
