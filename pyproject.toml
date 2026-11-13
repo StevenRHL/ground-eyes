@@ -1,0 +1,63 @@
+[project]
+name = "ground-eyes"
+version = "0.1.0"
+description = "Borehole image pixels to field decisions, with uncertainty carried throughout."
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "ge-contract",
+    "dipnet",
+    "ge-api",
+    "ge-worker",
+    "ge-viewer",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pytest>=8",
+    "hypothesis>=6",
+    "pre-commit>=3",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = [
+    "libs/contract",
+    "modules/dipnet",
+    "services/api",
+    "services/worker",
+    "apps/viewer",
+]
+
+[tool.uv.sources]
+ge-contract = { workspace = true }
+dipnet = { workspace = true }
+ge-api = { workspace = true }
+ge-worker = { workspace = true }
+ge-viewer = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "N", "SIM", "PL"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["libs", "modules", "services", "apps"]
+
+[tool.pytest.ini_options]
+testpaths = [
+    "libs/contract/tests",
+    "modules/dipnet/tests",
+    "services/api/tests",
+    "services/worker/tests",
+    "apps/viewer/tests",
+]
+addopts = "--import-mode=importlib"
