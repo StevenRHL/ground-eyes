@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Data and models: never commit (MVP.md section 4 / 11)
+data/*
+!data/.gitkeep
+!data/MANIFEST.md
+!data/*.dvc
+*.dlis
+*.DLIS
+models/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+
+# Experiment outputs
+outputs/
+multirun/
+mlruns/
+wandb/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+.ipynb_checkpoints/
