@@ -89,7 +89,7 @@ datasets:
         Large: expect the confirmation gate.'
       url: https://gdr.openei.org/files/1292/16A(78)-32 Schlumberger.zip
       size_bytes: 6340000000
-      sha256: null
+      sha256: "a86317f7e83810f564204ec62bfadffe143828ebdd94131dcbaf34962b0da1d2"
       required: true
     - name: Forge 16A78-32 processed Anisotropy.zip
       description: Processed anisotropy products (DLIS, LAS, PDF)

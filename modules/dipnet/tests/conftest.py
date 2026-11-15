@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from dipnet.io.dlis import DLIS_ABSENT_VALUE, FmiImage, ReadOptions, read_fmi
 from dipnet.io.registry import load_registry, repo_root
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -22,6 +23,24 @@ def real_data_available(dataset_key: str) -> bool:
     """Whether a registered dataset has actually been downloaded."""
     directory = repo_root() / load_registry().root / dataset_key
     return directory.is_dir() and any(directory.iterdir())
+
+
+def real_16a_image_path() -> Path | None:
+    """The unpacked 16A FMI DLIS, if the gated archive has been fetched."""
+    directory = repo_root() / load_registry().root / "forge-16a-logs"
+    if not directory.is_dir():
+        return None
+    candidates = sorted(directory.rglob("*.dlis")) + sorted(directory.rglob("*.DLIS"))
+    return candidates[0] if candidates else None
+
+
+@pytest.fixture(scope="session")
+def real_16a_image() -> FmiImage:
+    """The real 16A strip, loaded once: it is a 2 GB channel to read."""
+    path = real_16a_image_path()
+    if path is None:
+        pytest.skip(f"16A image not unpacked: {_DOWNLOAD_HINT} forge-16a-logs --yes")
+    return read_fmi(path, ReadOptions(no_data=DLIS_ABSENT_VALUE))
 
 
 requires_16a = pytest.mark.skipif(

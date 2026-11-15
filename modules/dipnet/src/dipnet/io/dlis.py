@@ -39,7 +39,9 @@ import numpy.typing as npt
 from dipnet.geometry import FULL_TURN_DEG
 
 __all__ = [
+    "DLIS_ABSENT_VALUE",
     "AzimuthReference",
+    "ReadOptions",
     "ChannelLike",
     "DlisError",
     "FmiImage",
@@ -84,6 +86,20 @@ _IMAGE_CHANNELS: Final = (
     "STAT",
 )
 _DEPTH_CHANNELS: Final = ("TDEP", "DEPTH", "DEPT", "MD")
+
+# Names seen on the real FORGE 16A file: a through-bit electrical imager
+# records its image as TBEI<n>_IMAGE.
+_IMAGE_CHANNEL_SUFFIX: Final = "_IMAGE"
+
+DLIS_ABSENT_VALUE: Final = -999.25
+"""The value SLB's DLIS products use for an absent sample, by convention.
+
+It is a convention, not a declaration: the FORGE 16A image file carries no
+parameter saying so, and nothing in DLIS requires it. So it is never applied
+automatically - a caller passes ``no_data=DLIS_ABSENT_VALUE`` once they have
+confirmed it for the file in hand. Applying it unasked would punch holes in any
+log that legitimately records that value.
+"""
 
 _IMAGE_NDIM: Final = 2
 """An unrolled strip is (depth, azimuth) and nothing else."""
@@ -262,6 +278,19 @@ def _find_channel(channels: Sequence[ChannelLike], names: Sequence[str], what: s
     for name in names:
         if name in by_name:
             return by_name[name]
+    if what == "image":
+        # Fall back to any channel whose name looks like an image, so a tool
+        # this list has never seen still works. The real 16A file is
+        # TBEI3_IMAGE, which no fixed list would have guessed.
+        suffixed = sorted(n for n in by_name if n.endswith(_IMAGE_CHANNEL_SUFFIX))
+        if len(suffixed) == 1:
+            log.info("using channel %s as the image", suffixed[0])
+            return by_name[suffixed[0]]
+        if len(suffixed) > 1:
+            raise DlisError(
+                f"several channels look like images ({', '.join(suffixed)}); "
+                "pass image_channel to say which one"
+            )
     raise DlisError(
         f"no {what} channel found. Looked for {', '.join(names)}; "
         f"the frame has {', '.join(sorted(by_name)) or 'none'}. "
@@ -269,14 +298,27 @@ def _find_channel(channels: Sequence[ChannelLike], names: Sequence[str], what: s
     )
 
 
-def read_fmi(
-    path: Path | str,
-    *,
-    image_channel: str | None = None,
-    depth_channel: str | None = None,
-    azimuth_reference: AzimuthReference = AzimuthReference.UNKNOWN,
-    frame_index: int = 0,
-) -> FmiImage:
+@dataclass(frozen=True, slots=True)
+class ReadOptions:
+    """What the reader cannot safely work out for itself.
+
+    Every field here is something that, guessed wrongly, would corrupt results
+    quietly rather than loudly: the wrong channel, a rotated azimuth frame, a
+    sentinel treated as data. They are defaults-off on purpose.
+    """
+
+    image_channel: str | None = None
+    depth_channel: str | None = None
+    azimuth_reference: AzimuthReference = AzimuthReference.UNKNOWN
+    frame_index: int = 0
+    no_data: float | None = None
+    """Absent-sample sentinel. See :data:`DLIS_ABSENT_VALUE`."""
+
+    hole_diameter_m: float | None = None
+    """Bit or calliper diameter, needed to turn an amplitude into a dip."""
+
+
+def read_fmi(path: Path | str, options: ReadOptions | None = None) -> FmiImage:
     """Read one FMI image frame from a DLIS file.
 
     Thin on purpose: it locates the frame and channels, hands the arrays to
@@ -286,9 +328,14 @@ def read_fmi(
     ``azimuth_reference`` is a parameter rather than something guessed from the
     file, because getting it wrong silently rotates every orientation. Leave it
     ``UNKNOWN`` until it has been confirmed for the file in hand.
+
+    ``no_data`` is likewise opt-in. Pass :data:`DLIS_ABSENT_VALUE` for a file
+    that follows the usual SLB convention; the real FORGE 16A image does follow
+    it but declares nothing, so the caller has to say so.
     """
     from dlisio import dlis  # noqa: PLC0415  (deferred: importing dlisio is slow)
 
+    options = options if options is not None else ReadOptions()
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"{path} does not exist")
@@ -308,30 +355,40 @@ def read_fmi(
         frames = list(logical.frames)
         if not frames:
             raise DlisError(f"{path} holds no frames")
-        if frame_index >= len(frames):
-            raise DlisError(f"{path} has {len(frames)} frame(s); asked for index {frame_index}")
-        frame = frames[frame_index]
+        if options.frame_index >= len(frames):
+            raise DlisError(
+                f"{path} has {len(frames)} frame(s); asked for index {options.frame_index}"
+            )
+        frame = frames[options.frame_index]
         if frame.encrypted:
-            raise DlisError(f"{path} frame {frame_index} is encrypted")
+            raise DlisError(f"{path} frame {options.frame_index} is encrypted")
 
         channels: list[ChannelLike] = list(frame.channels)
-        image = (
-            _find_channel(channels, [image_channel.upper()], "image")
-            if image_channel
-            else _find_channel(channels, _IMAGE_CHANNELS, "image")
+        image = _find_channel(
+            channels,
+            [options.image_channel.upper()] if options.image_channel else _IMAGE_CHANNELS,
+            "image",
         )
-        depth = (
-            _find_channel(channels, [depth_channel.upper()], "depth")
-            if depth_channel
-            else _find_channel(channels, _DEPTH_CHANNELS, "depth")
+        depth = _find_channel(
+            channels,
+            [options.depth_channel.upper()] if options.depth_channel else _DEPTH_CHANNELS,
+            "depth",
         )
         well = next((origin.well_name or "" for origin in logical.origins), "")
         raw_image = image.curves()
         raw_depth = depth.curves()
         depth_unit = depth.units
 
-    pixels, azimuth_axis, mask = assemble_image(raw_image)
+    pixels, azimuth_axis, mask = assemble_image(raw_image, no_data=options.no_data)
     depth_m = depth_to_metres(raw_depth, depth_unit)
+    if depth_m.size > 1 and depth_m[0] > depth_m[-1]:
+        # Logs recorded coming out of the hole run bottom-up. Depth increases
+        # downward by definition here, so the strip is flipped rather than
+        # rejected: the real 16A image is recorded this way.
+        log.info("%s: depth runs bottom-up; reversing to increase downward", path.name)
+        depth_m = depth_m[::-1].copy()
+        pixels = pixels[::-1].copy()
+        mask = mask[::-1].copy()
     log.info(
         "%s: %d x %d image over %.1f-%.1f m, %.0f%% coverage",
         path.name,
@@ -345,7 +402,8 @@ def read_fmi(
         depth_m=depth_m,
         azimuth_deg=azimuth_axis,
         pad_mask=mask,
-        azimuth_reference=azimuth_reference,
+        azimuth_reference=options.azimuth_reference,
         well=str(well),
+        hole_diameter_m=options.hole_diameter_m,
         source_path=path,
     )
