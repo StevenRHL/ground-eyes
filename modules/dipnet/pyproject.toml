@@ -3,7 +3,9 @@ name = "dipnet"
 version = "0.1.0"
 description = "Fracture and bedding picks on FMI borehole images."
 requires-python = ">=3.11,<3.12"
-dependencies = []
+dependencies = [
+    "numpy>=2.4.6",
+]
 
 [build-system]
 requires = ["hatchling"]
