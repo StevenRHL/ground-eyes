@@ -7,7 +7,9 @@ suite never touches the network and CI never needs the real datasets.
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 import yaml
@@ -18,6 +20,7 @@ from dipnet.io.download import (
     download,
     main,
     plan_downloads,
+    requote,
     sha256_of,
 )
 from dipnet.io.manifest import MANIFEST_PATH, manifest_markdown
@@ -329,3 +332,37 @@ class TestChecksumRecording:
         first = path.read_text(encoding="utf-8")
         assert main(args) == 0
         assert path.read_text(encoding="utf-8") == first
+
+
+class TestUrlRequoting:
+    """The publishers' URLs contain literal spaces; http.client rejects those."""
+
+    def test_a_space_is_encoded(self) -> None:
+        assert requote("https://h/files/16A(78)-32 Schlumberger.zip").endswith(
+            "16A(78)-32%20Schlumberger.zip"
+        )
+
+    def test_requoting_an_encoded_url_changes_nothing(self) -> None:
+        url = "https://h/files/Univ%20of%20Utah%20Forge.las"
+        assert requote(url) == url
+
+    def test_requoting_is_idempotent(self) -> None:
+        url = "https://h/files/a b(c)/d e.zip"
+        assert requote(requote(url)) == requote(url)
+
+    def test_parentheses_and_query_characters_survive(self) -> None:
+        url = "https://h/files/1292/16A(78)-32.zip?x=1&y=2#frag"
+        assert requote(url) == url
+
+    def test_every_registered_url_is_fetchable_as_written(self) -> None:
+        # Guards the whole registry against the failure that stopped the 16A
+        # image download: a literal space in a published filename. http.client
+        # rejects any of \x00-\x20 or \x7f in the request path.
+        forbidden = re.compile(r"[\x00-\x20\x7f]")
+        for dataset, file in load_registry(DEFAULT_REGISTRY_PATH).iter_files():
+            path = urlsplit(requote(file.url)).path
+            assert not forbidden.search(path), f"{dataset.key}/{file.name}: {path!r}"
+
+    def test_a_malformed_url_fails_loudly_with_a_non_zero_exit(self, tmp_path: Path) -> None:
+        path = registry_file(tmp_path, url="https://example.invalid/a\nb.zip")
+        assert main(["--config", str(path), "--dest", str(tmp_path / "data")]) == 1
