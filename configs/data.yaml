@@ -1,0 +1,116 @@
+# Dataset registry for the Ground Eyes MVP (GE-0007).
+#
+# The download script (`python -m dipnet.io.download`) and `data/MANIFEST.md`
+# are both driven by this file, so the manifest can never drift from what the
+# script actually fetches. Regenerate the manifest with:
+#
+#     uv run python -m dipnet.io.manifest
+#
+# All sources are public. Nothing here is ever rehosted: we link and cite
+# (MVP.md section 11).
+#
+# `size_bytes` is derived from the size published on the landing page, which
+# uses decimal MB/GB. It is used only to total up a download and decide whether
+# the 2 GB confirmation gate applies.
+#
+# `sha256: null` means "not yet recorded": nobody has downloaded that file into
+# this repo, so there is no digest to publish. The script re-hashes such a file
+# on every run and prints the result rather than assuming it is intact; record
+# it with `--record-checksums`. Every digest in this file was produced that way
+# from a real download. None was written by hand.
+
+root: data/raw
+datasets:
+  forge-58-32-fmi:
+    title: 'Utah FORGE: Well 58-32 Schlumberger FMI Logs DLIS and XML files'
+    well: 58-32
+    use: Unlabelled pretraining, plus a small labelled check
+    licence: CC BY 4.0
+    doi: 10.15121/1464529
+    landing_page: https://gdr.openei.org/submissions/1076
+    citation: 'Nash, G., & Moore, J. (2017). Utah FORGE: Well 58-32 Schlumberger FMI Logs DLIS and XML
+      files [Data set]. Geothermal Data Repository. Energy and Geoscience Institute at the University
+      of Utah. https://doi.org/10.15121/1464529'
+    files:
+    - name: SchlumbergerData.zip
+      description: FMI run 3 logs (DLIS + XML)
+      url: https://gdr.openei.org/files/1076/SchlumbergerData.zip
+      size_bytes: 267720000
+      sha256: null
+      required: true
+    - name: 58-32FMI_DLIS_XML2.zip
+      description: FMI runs 1 and 2 logs (DLIS + XML)
+      url: https://gdr.openei.org/files/1076/58-32FMI_DLIS_XML2.zip
+      size_bytes: 2140000000
+      sha256: null
+      required: false
+    - name: University_of_Utah_MU_ESW1_FMI_HD_2226_7550ft_Dip_1stRun_Final.las
+      description: FMI dip log, first run, LAS format
+      url: https://gdr.openei.org/files/1076/University_of_Utah_MU_ESW1_FMI_HD_2226_7550ft_Dip_1stRun_Final.las
+      size_bytes: 874130
+      sha256: null
+      required: true
+  forge-16a-picks:
+    title: 'Utah FORGE: Updated FMI Fracture Log from Well 16A(78)-32'
+    well: 16A(78)-32
+    use: Expert picks for the primary real test set
+    licence: CC BY 4.0
+    doi: 10.15121/2339498
+    landing_page: https://gdr.openei.org/submissions/1595
+    citation: 'Handwerger, D. (2024). Utah FORGE: Updated FMI Fracture Log from Well 16A(78)-32 [Data
+      set]. Geothermal Data Repository. Energy and Geoscience Institute at the University of Utah. https://doi.org/10.15121/2339498'
+    files:
+    - name: 16A(78)-32 FMI_Handwerger reinterpretation_GDR upload.xlsx
+      description: 'Expert fracture picks: measured depth, true vertical depth, azimuth, dip direction,
+        dip and fracture type'
+      url: https://gdr.openei.org/files/1595/16A%2878%29-32%20FMI_Handwerger%20reinterpretation_GDR%20upload.xlsx
+      size_bytes: 62120
+      sha256: ab66c76ac97be96bf4a8b8a112e0977389a149cdc6ff84dd6a4e8217cc0611aa
+      required: true
+    - name: 16A_FMI_Appendix.zip
+      description: Appendix FMI graphics at various scales (reference images, not used for training)
+      url: https://gdr.openei.org/files/1595/16A_FMI_Appendix.zip
+      size_bytes: 308420000
+      sha256: null
+      required: false
+  forge-16a-logs:
+    title: 'Utah FORGE: Well 16A(78)-32 Logs'
+    well: 16A(78)-32
+    use: Raw FMI image logs (DLIS) for the primary real test set
+    licence: CC BY 4.0
+    doi: 10.15121/1777912
+    landing_page: https://gdr.openei.org/submissions/1292
+    citation: 'Gilmour, B., Wooden, J., Pulka, F., Rose, B., Barker, C., & Borchardt, E. (2021). Utah
+      FORGE: Well 16A(78)-32 Logs [Data set]. Geothermal Data Repository. Energy and Geoscience Institute
+      at the University of Utah. https://doi.org/10.15121/1777912'
+    files:
+    - name: 16A(78)-32 Schlumberger.zip
+      description: 'All Schlumberger logs for the well, including the through-bit FMI in DLIS format.
+        Large: expect the confirmation gate.'
+      url: https://gdr.openei.org/files/1292/16A(78)-32 Schlumberger.zip
+      size_bytes: 6340000000
+      sha256: null
+      required: true
+    - name: Forge 16A78-32 processed Anisotropy.zip
+      description: Processed anisotropy products (DLIS, LAS, PDF)
+      url: https://gdr.openei.org/files/1292/Forge 16A78-32 processed Anisotropy.zip
+      size_bytes: 1420000000
+      sha256: null
+      required: false
+  forge-16b-picks:
+    title: 'Utah FORGE: Well 16B(78)-32 Reinterpretation of Thrubit FMI Log'
+    well: 16B(78)-32
+    use: Expert picks for the cross-well test set (6,252-10,914 ft MD)
+    licence: CC BY 4.0
+    doi: null
+    landing_page: https://gdr.openei.org/submissions/1727
+    citation: 'Wray, A., & Hamilton, D. (2023). Utah FORGE: Well 16B(78)-32 Reinterpretation of Thrubit
+      FMI Log [Data set]. Geothermal Data Repository. Energy and Geoscience Institute at the University
+      of Utah. https://gdr.openei.org/submissions/1727'
+    files:
+    - name: Univ of Utah Forge 16B-78-32 TBFMI T3 TOH 6252-10914 DIPS Mar25 REV.las
+      description: Reinterpreted Thrubit FMI dip picks, LAS format
+      url: https://gdr.openei.org/files/1727/Univ%20of%20Utah%20Forge%2016B-78-32%20TBFMI%20T3%20TOH%206252-10914%20DIPS%20Mar25%20REV.las
+      size_bytes: 437720
+      sha256: 9d309eb59b8071cab44e66ac56dc6ffe73040be0d04ddf7fa4452c1792e2f93b
+      required: true
