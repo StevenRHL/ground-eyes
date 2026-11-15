@@ -101,3 +101,16 @@ and prints the result rather than assuming it is intact. Record digests with
 | File | Size | Required | sha256 | Contents |
 |---|---|---|---|---|
 | `Univ of Utah Forge 16B-78-32 TBFMI T3 TOH 6252-10914 DIPS Mar25 REV.las` | 437.72 kB | yes | `9d309eb59b8071cab44e66ac56dc6ffe73040be0d04ddf7fa4452c1792e2f93b` | Reinterpreted Thrubit FMI dip picks, LAS format |
+
+
+## Test fixtures
+
+CI never downloads anything, so a few kB of each published file is committed
+under `modules/dipnet/tests/fixtures/`. Each excerpt carries the licence and
+citation of the dataset it was cut from (CC BY 4.0, cited above); it is an
+excerpt of a CC BY 4.0 work, not a new work.
+
+| Fixture | Cut from | Contents |
+|---|---|---|
+| `modules/dipnet/tests/fixtures/16a_picks_sample.xlsx` | `forge-16a-picks` (Utah FORGE: Updated FMI Fracture Log from Well 16A(78)-32) | Six rows of the 16A pick spreadsheet, one per published label, with the original header. Regenerate with `uv run python -m dipnet.io.fixtures`. |
+| `modules/dipnet/tests/fixtures/16b_picks_head.las` | `forge-16b-picks` (Utah FORGE: Well 16B(78)-32 Reinterpretation of Thrubit FMI Log) | The 16B pick log's full header plus its first nine data rows. Regenerate with `uv run python -m dipnet.io.fixtures`. |

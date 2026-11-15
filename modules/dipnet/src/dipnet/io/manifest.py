@@ -16,7 +16,7 @@ from typing import Final
 
 from dipnet.io.registry import Registry, human_bytes, load_registry, repo_root
 
-__all__ = ["MANIFEST_PATH", "main", "manifest_markdown"]
+__all__ = ["CI_FIXTURES", "MANIFEST_PATH", "main", "manifest_markdown"]
 
 MANIFEST_PATH: Final = repo_root() / "data" / "MANIFEST.md"
 
@@ -51,6 +51,40 @@ and prints the result rather than assuming it is intact. Record digests with
 """
 
 
+CI_FIXTURES: Final = (
+    (
+        "modules/dipnet/tests/fixtures/16a_picks_sample.xlsx",
+        "forge-16a-picks",
+        "Six rows of the 16A pick spreadsheet, one per published label, with the "
+        "original header. Regenerate with `uv run python -m dipnet.io.fixtures`.",
+    ),
+    (
+        "modules/dipnet/tests/fixtures/16b_picks_head.las",
+        "forge-16b-picks",
+        "The 16B pick log's full header plus its first nine data rows. "
+        "Regenerate with `uv run python -m dipnet.io.fixtures`.",
+    ),
+)
+"""Small excerpts committed so CI can test the loaders without the full datasets.
+
+Each one inherits the licence and citation of the dataset it was cut from, which
+is why they are listed against it rather than described loosely.
+"""
+
+FIXTURE_HEADER: Final = """\
+
+## Test fixtures
+
+CI never downloads anything, so a few kB of each published file is committed
+under `modules/dipnet/tests/fixtures/`. Each excerpt carries the licence and
+citation of the dataset it was cut from (CC BY 4.0, cited above); it is an
+excerpt of a CC BY 4.0 work, not a new work.
+
+| Fixture | Cut from | Contents |
+|---|---|---|
+"""
+
+
 def manifest_markdown(registry: Registry) -> str:
     """Render the whole manifest."""
     parts = [HEADER]
@@ -77,6 +111,11 @@ def manifest_markdown(registry: Registry) -> str:
                 f"| {digest} | {file.description} |"
             )
         parts.append("")
+
+    parts.append(FIXTURE_HEADER.rstrip("\n"))
+    for path, dataset_key, description in CI_FIXTURES:
+        title = registry.datasets[dataset_key].title
+        parts.append(f"| `{path}` | `{dataset_key}` ({title}) | {description} |")
     return "\n".join(parts).rstrip() + "\n"
 
 

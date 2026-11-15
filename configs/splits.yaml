@@ -1,0 +1,56 @@
+# Data splits for the Ground Eyes MVP (drafted in GE-0009).
+#
+# STATUS: DRAFT - needs Steven's approval before any training run uses it.
+#
+# Fixed before any training, per MVP.md section 4. Split by well and by depth
+# block, never randomly: neighbouring image rows overlap, so a random split
+# leaks the test set into training and every number after that is inflated.
+#
+# Depths are metres measured depth (MD), matching `dipnet.io.picks`, which
+# converts the published feet. The ranges are half-open: [start, stop).
+
+train:
+  description: >-
+    Synthetic images only, plus unlabelled real FMI for optional
+    masked-autoencoder pretraining. No labelled real depth interval appears
+    here.
+  synthetic: true
+  unlabelled_wells: ["58-32", "16A(78)-32"]
+
+fine_tune:
+  description: >-
+    One fixed depth block of well 16A(78)-32, optional and small. Chosen
+    because it is the only 100 m block in the well where all three observed
+    classes are well represented (17 conductive, 23 resistive, 14 induced) and
+    it sits away from both ends of the log. 54 of the well's 893 usable picks,
+    about 6 per cent.
+  well: "16A(78)-32"
+  md_start_m: 1800.0
+  md_stop_m: 1900.0
+  # Nested prefixes for the label-efficiency experiment (MVP.md section 6.6
+  # experiment 5). Each is the shallowest part of the block above, so the
+  # curve measures "more labelled depth", not "different labelled depth".
+  label_efficiency_md_stops_m: [1800.0, 1810.0, 1825.0, 1850.0, 1900.0]
+
+test:
+  description: >-
+    Everything the model never saw: the rest of 16A(78)-32, plus all of
+    16B(78)-32 for the cross-well test.
+  primary:
+    well: "16A(78)-32"
+    exclude_md_range_m: [1800.0, 1900.0]
+  cross_well:
+    well: "16B(78)-32"
+    exclude_md_range_m: null
+
+# Recorded for reference, from the published pick logs as loaded by
+# dipnet.io.picks. Not inputs: a test asserts they still match the data.
+observed:
+  "16A(78)-32":
+    usable_picks: 893
+    md_range_m: [1681.5, 3310.2]
+    excluded: {"True Vertical Feature": 89, "Fault": 3}
+  "16B(78)-32":
+    usable_picks: 2087
+    md_range_m: [1906.3, 3303.7]
+    excluded: {}
