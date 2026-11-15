@@ -19,12 +19,14 @@ from __future__ import annotations
 import argparse
 import enum
 import hashlib
+import http.client
 import logging
 import re
 import shutil
 import ssl
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -64,6 +66,14 @@ CONFIRM_THRESHOLD_BYTES: Final = 2 * 1000**3
 
 CHUNK_BYTES: Final = 1024 * 1024
 """Read size for hashing and streaming: big enough to be fast, small enough to stream."""
+
+_URL_SAFE: Final = "/%:@&=+$,~!*'()[]#?"
+"""Characters left alone when requoting a URL.
+
+``%`` is in the list so that requoting an already-encoded URL is a no-op: the
+registry holds publisher URLs verbatim, and some arrive encoded while others
+contain literal spaces.
+"""
 
 DOWNLOAD_TIMEOUT_S: Final = 60.0
 """Per-read socket timeout: a stalled transfer should fail, not hang a session."""
@@ -168,6 +178,18 @@ def plan_downloads(
     return DownloadPlan(items=items, to_fetch=tuple(i for i in items if _needs_fetch(i)))
 
 
+def requote(url: str) -> str:
+    """Percent-encode the unsafe characters in a URL, leaving existing escapes alone.
+
+    The publishers' file URLs contain literal spaces (for example
+    ``.../16A(78)-32 Schlumberger.zip``). ``http.client`` rejects those outright
+    with "URL can't contain control characters", so they have to be encoded
+    before the request is made rather than stored pre-encoded: the registry is
+    also the human-readable record of where a file came from.
+    """
+    return urllib.parse.quote(url, safe=_URL_SAFE)
+
+
 def _tls_context() -> ssl.SSLContext:
     """TLS context using certifi's root bundle.
 
@@ -186,12 +208,16 @@ def _fetch(url: str, target: Path) -> None:
     try:
         with (
             urllib.request.urlopen(  # noqa: S310
-                url, timeout=DOWNLOAD_TIMEOUT_S, context=context
+                requote(url), timeout=DOWNLOAD_TIMEOUT_S, context=context
             ) as response,
             partial.open("wb") as handle,
         ):
             shutil.copyfileobj(response, handle, CHUNK_BYTES)
-    except (urllib.error.URLError, OSError) as error:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as error:
+        # http.client raises InvalidURL (an HTTPException, not an OSError) for a
+        # malformed URL, and a broken stream can surface as a bare ValueError.
+        # Letting either escape uncaught loses the .part cleanup and the
+        # non-zero exit code.
         partial.unlink(missing_ok=True)
         raise RuntimeError(f"could not download {url}: {error}") from error
     partial.replace(target)
