@@ -8,9 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import re
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 from urllib.parse import urlsplit
 
+import dipnet.io.download as download_module
 import pytest
 import yaml
 from dipnet.io.download import (
@@ -363,6 +368,118 @@ class TestUrlRequoting:
             path = urlsplit(requote(file.url)).path
             assert not forbidden.search(path), f"{dataset.key}/{file.name}: {path!r}"
 
-    def test_a_malformed_url_fails_loudly_with_a_non_zero_exit(self, tmp_path: Path) -> None:
-        path = registry_file(tmp_path, url="https://example.invalid/a\nb.zip")
+    def test_an_unreachable_url_fails_loudly_with_a_non_zero_exit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(download_module, "DOWNLOAD_ATTEMPTS", 1)
+        monkeypatch.setattr(download_module, "RETRY_BACKOFF_S", 0.0)
+        path = registry_file(tmp_path, url="https://example.invalid/a b.zip")
         assert main(["--config", str(path), "--dest", str(tmp_path / "data")]) == 1
+
+
+class RangeHandler(BaseHTTPRequestHandler):
+    """A server that honours ``Range``, so resuming can actually be tested.
+
+    ``SimpleHTTPRequestHandler`` ignores Range, which would make a resume test
+    pass for the wrong reason.
+    """
+
+    body: ClassVar[bytes] = b""
+    stall_after: ClassVar[int | None] = None
+    """Bytes to send before hanging up, simulating a stalled transfer."""
+
+    def log_message(self, *_args: object) -> None:  # keep the test output clean
+        return
+
+    def do_GET(self) -> None:  # noqa: N802  (BaseHTTPRequestHandler's interface)
+        start = 0
+        header = self.headers.get("Range")
+        if header and header.startswith("bytes="):
+            start = int(header.removeprefix("bytes=").split("-")[0])
+        chunk = type(self).body[start:]
+        partial = start > 0
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-Length", str(len(chunk)))
+        if partial:
+            total = len(type(self).body)
+            self.send_header("Content-Range", f"bytes {start}-{total - 1}/{total}")
+        self.end_headers()
+        limit = type(self).stall_after
+        if limit is not None:
+            self.wfile.write(chunk[:limit])
+            self.close_connection = True  # hang up mid-stream
+            return
+        self.wfile.write(chunk)
+
+
+@pytest.fixture
+def ranged_server() -> Iterator[tuple[str, type[RangeHandler]]]:
+    RangeHandler.body = CONTENT
+    RangeHandler.stall_after = None
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RangeHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/well.dlis", RangeHandler
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+class TestResume:
+    """A 6 GB file over public HTTP will stall; starting from zero never finishes."""
+
+    def test_a_clean_download_over_http_works(
+        self, tmp_path: Path, ranged_server: tuple[str, type[RangeHandler]]
+    ) -> None:
+        url, _handler = ranged_server
+        registry = load_registry(registry_file(tmp_path, url=url))
+        dest = tmp_path / "data"
+        results = download(plan_downloads(registry, dest_root=dest))
+        assert results[0].sha256 == DIGEST
+        assert (dest / "demo" / "well.dlis").read_bytes() == CONTENT
+
+    def test_an_interrupted_transfer_resumes_instead_of_restarting(
+        self,
+        tmp_path: Path,
+        ranged_server: tuple[str, type[RangeHandler]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        url, handler = ranged_server
+        monkeypatch.setattr(download_module, "RETRY_BACKOFF_S", 0.0)
+        handler.stall_after = 100  # hang up after 100 bytes on every attempt
+        registry = load_registry(registry_file(tmp_path, url=url))
+        dest = tmp_path / "data"
+
+        # Each attempt adds 100 more bytes, so the file completes across several.
+        results = download(plan_downloads(registry, dest_root=dest))
+        assert results[0].sha256 == DIGEST
+        assert (dest / "demo" / "well.dlis").read_bytes() == CONTENT
+
+    def test_a_partial_file_survives_a_failed_run_so_the_next_one_resumes(
+        self,
+        tmp_path: Path,
+        ranged_server: tuple[str, type[RangeHandler]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        url, handler = ranged_server
+        monkeypatch.setattr(download_module, "RETRY_BACKOFF_S", 0.0)
+        monkeypatch.setattr(download_module, "DOWNLOAD_ATTEMPTS", 2)
+        handler.stall_after = 10  # too slow to finish within two attempts
+        registry = load_registry(registry_file(tmp_path, url=url))
+        dest = tmp_path / "data"
+        with pytest.raises(RuntimeError, match="re-run to carry on"):
+            download(plan_downloads(registry, dest_root=dest))
+
+        partial = dest / "demo" / "well.dlis.part"
+        assert partial.exists(), "the partial file must survive, or resuming is impossible"
+        assert 0 < partial.stat().st_size < len(CONTENT)
+        assert not (dest / "demo" / "well.dlis").exists()
+
+        # Letting it run to completion picks up from the bytes already there.
+        handler.stall_after = None
+        monkeypatch.setattr(download_module, "DOWNLOAD_ATTEMPTS", 6)
+        download(plan_downloads(registry, dest_root=dest))
+        assert (dest / "demo" / "well.dlis").read_bytes() == CONTENT
+        assert not partial.exists()
