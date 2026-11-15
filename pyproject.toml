@@ -55,6 +55,13 @@ strict = true
 files = ["libs", "modules", "services", "apps", "tickets"]
 mypy_path = ["tickets"]
 
+[[tool.mypy.overrides]]
+# dlisio ships no py.typed marker. The reader keeps its dlisio contact surface
+# to a single function and models what it uses as a Protocol, so the untyped
+# boundary stays small and testable.
+module = ["dlisio.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = [
     "libs/contract/tests",

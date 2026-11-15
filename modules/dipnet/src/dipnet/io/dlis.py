@@ -1,0 +1,351 @@
+"""Read FMI image arrays out of DLIS files.
+
+An FMI tool presses pads of electrodes against the borehole wall and records
+resistivity all the way around. A DLIS file stores that as one channel per
+measurement position, which `dlisio` hands back as a 2-D array of shape
+``(depth, button)``. This module turns that into the four things the rest of
+DipNet needs (MVP.md section 3):
+
+* the image, ``(depth, azimuth)``, with no-data left as ``NaN``
+* the depth axis, metres measured depth, increasing downward
+* the azimuth axis, degrees, and whether it is referenced to north or to the
+  tool's own highside
+* a pad mask marking which samples are real measurements
+
+**Pad gaps are never filled.** The pads do not cover the whole wall, so an
+unrolled image has vertical stripes with no data in them. Interpolating across
+those stripes would invent features, so the gaps stay ``NaN`` and the mask says
+where they are; every consumer is expected to respect the mask.
+
+The `dlisio`-specific part is deliberately thin: :func:`read_fmi` does the file
+handling, and everything that needs testing works on the
+:class:`FmiImage` it produces or through the small :class:`ChannelLike`
+protocol, which a fake can satisfy. See the handoff note on GE-0008 for what
+still needs checking against the real 16A file.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import Final, Protocol, runtime_checkable
+
+import numpy as np
+import numpy.typing as npt
+
+from dipnet.geometry import FULL_TURN_DEG
+
+__all__ = [
+    "AzimuthReference",
+    "ChannelLike",
+    "DlisError",
+    "FmiImage",
+    "INCH_TO_M",
+    "assemble_image",
+    "depth_to_metres",
+    "read_fmi",
+]
+
+log = logging.getLogger(__name__)
+
+FloatArray = npt.NDArray[np.float64]
+BoolArray = npt.NDArray[np.bool_]
+
+INCH_TO_M: Final = 0.0254
+FEET_TO_M: Final = 0.3048
+
+_DEPTH_UNITS: Final = {
+    "m": 1.0,
+    "metre": 1.0,
+    "meter": 1.0,
+    "ft": FEET_TO_M,
+    "feet": FEET_TO_M,
+    "foot": FEET_TO_M,
+    "0.1 in": 0.1 * INCH_TO_M,
+    "in": INCH_TO_M,
+}
+"""Depth units seen in DLIS, mapped to metres. Anything else is an error.
+
+``0.1 in`` is not a typo: it is DLIS's common index unit, and silently treating
+it as inches would scale every depth by ten.
+"""
+
+# Channel names SLB's FMI processing uses for the image itself. Checked in
+# order; the first one present wins.
+_IMAGE_CHANNELS: Final = (
+    "FMI_DYN",
+    "FMI_STAT",
+    "IMAGE",
+    "FMI_IMAGE",
+    "DYN",
+    "STAT",
+)
+_DEPTH_CHANNELS: Final = ("TDEP", "DEPTH", "DEPT", "MD")
+
+_IMAGE_NDIM: Final = 2
+"""An unrolled strip is (depth, azimuth) and nothing else."""
+
+_MIN_ROWS_FOR_SPACING: Final = 2
+
+
+class DlisError(ValueError):
+    """The DLIS file is not what the reader needs, with a reason that says why."""
+
+
+class AzimuthReference(StrEnum):
+    """What the image's azimuth axis is measured from.
+
+    This is not a detail: a plane's dip azimuth is only meaningful once the
+    reference is known, and getting it wrong rotates every orientation the
+    model reports. A magnetically oriented tool gives north; an unoriented one
+    gives highside, which needs the hole deviation to convert.
+    """
+
+    NORTH = "north"
+    """Degrees clockwise from magnetic/true north; orientations are usable directly."""
+
+    HIGHSIDE = "highside"
+    """Degrees clockwise from borehole highside; needs HAzi/HDev to reach north."""
+
+    UNKNOWN = "unknown"
+    """The file does not say. Orientations must not be reported until it is resolved."""
+
+
+@runtime_checkable
+class ChannelLike(Protocol):
+    """The slice of `dlisio`'s ``Channel`` this module actually uses.
+
+    Declared so the assembly logic can be tested against a fake, instead of
+    being reachable only with a multi-gigabyte DLIS file to hand.
+    """
+
+    name: str
+    units: str
+
+    def curves(self) -> npt.NDArray[np.generic]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class FmiImage:
+    """One unrolled FMI image strip with its axes and mask."""
+
+    image: FloatArray
+    """``(depth, azimuth)`` resistivity. No-data samples are ``NaN``."""
+
+    depth_m: FloatArray
+    """Measured depth per row, metres, strictly increasing."""
+
+    azimuth_deg: FloatArray
+    """Azimuth per column, degrees, in ``[0, 360)``."""
+
+    pad_mask: BoolArray
+    """``True`` where a sample is a real measurement; ``False`` in pad gaps."""
+
+    azimuth_reference: AzimuthReference
+    well: str = ""
+    hole_diameter_m: float | None = None
+    source_path: Path | None = None
+
+    def __post_init__(self) -> None:
+        rows, columns = self.image.shape
+        if self.depth_m.shape != (rows,):
+            raise DlisError(
+                f"depth axis has {self.depth_m.shape} entries for an image of {rows} rows"
+            )
+        if self.azimuth_deg.shape != (columns,):
+            raise DlisError(
+                f"azimuth axis has {self.azimuth_deg.shape} entries "
+                f"for an image of {columns} columns"
+            )
+        if self.pad_mask.shape != self.image.shape:
+            raise DlisError(
+                f"pad mask shape {self.pad_mask.shape} does not match image {self.image.shape}"
+            )
+        if rows >= _MIN_ROWS_FOR_SPACING and not bool(np.all(np.diff(self.depth_m) > 0.0)):
+            raise DlisError("depth axis must increase downward with no repeats")
+        if np.any(np.isfinite(self.image) & ~self.pad_mask):
+            raise DlisError("a sample is marked as a pad gap but still carries a value")
+
+    @property
+    def coverage(self) -> float:
+        """Fraction of the image that is real measurement rather than pad gap."""
+        return float(self.pad_mask.mean())
+
+    @property
+    def md_range_m(self) -> tuple[float, float]:
+        return float(self.depth_m[0]), float(self.depth_m[-1])
+
+    @property
+    def sample_spacing_m(self) -> float:
+        """Median depth step. FMI is typically 0.1 in, about 2.5 mm."""
+        if self.depth_m.size < _MIN_ROWS_FOR_SPACING:
+            return 0.0
+        return float(np.median(np.diff(self.depth_m)))
+
+    def crop(self, start_m: float, stop_m: float) -> FmiImage:
+        """The part of the strip within ``[start_m, stop_m)``.
+
+        How a depth block is taken for evaluation or for a CI fixture.
+        """
+        rows = (self.depth_m >= start_m) & (self.depth_m < stop_m)
+        if not rows.any():
+            raise DlisError(
+                f"no samples in {start_m}-{stop_m} m; strip covers "
+                f"{self.md_range_m[0]:.1f}-{self.md_range_m[1]:.1f} m"
+            )
+        return FmiImage(
+            image=self.image[rows],
+            depth_m=self.depth_m[rows],
+            azimuth_deg=self.azimuth_deg,
+            pad_mask=self.pad_mask[rows],
+            azimuth_reference=self.azimuth_reference,
+            well=self.well,
+            hole_diameter_m=self.hole_diameter_m,
+            source_path=self.source_path,
+        )
+
+
+def depth_to_metres(values: npt.ArrayLike, unit: str) -> FloatArray:
+    """Convert a depth axis to metres, refusing units we do not recognise."""
+    key = unit.strip().lower()
+    if key not in _DEPTH_UNITS:
+        raise DlisError(
+            f"depth unit {unit!r} is not one this reader knows "
+            f"({', '.join(sorted(_DEPTH_UNITS))}). Refusing to guess: a wrong "
+            "factor here would shift every pick."
+        )
+    return np.asarray(values, dtype=np.float64) * _DEPTH_UNITS[key]
+
+
+def assemble_image(
+    raw: npt.ArrayLike,
+    *,
+    no_data: float | None = None,
+    azimuth_deg: npt.ArrayLike | None = None,
+) -> tuple[FloatArray, FloatArray, BoolArray]:
+    """Turn a raw ``(depth, button)`` array into an image, azimuth axis and mask.
+
+    ``no_data`` is the file's null value, if it declares one; samples equal to
+    it become ``NaN``. ``NaN`` in the raw array is treated as no-data too,
+    which is how `dlisio` represents absent samples.
+
+    When no azimuth axis is given, buttons are assumed to be evenly spaced
+    around the hole, which is what an unrolled, already-regridded FMI product
+    looks like. Pass the real axis when the file provides one.
+    """
+    image = np.asarray(raw, dtype=np.float64)
+    if image.ndim != _IMAGE_NDIM:
+        raise DlisError(f"expected a 2-D (depth, button) array, got shape {image.shape}")
+    if image.size == 0:
+        raise DlisError("the image array is empty")
+
+    missing = ~np.isfinite(image)
+    if no_data is not None and np.isfinite(no_data):
+        missing |= image == no_data
+    image = np.where(missing, np.nan, image)
+
+    columns = image.shape[1]
+    if azimuth_deg is None:
+        axis = np.linspace(0.0, FULL_TURN_DEG, columns, endpoint=False)
+    else:
+        axis = np.asarray(azimuth_deg, dtype=np.float64) % FULL_TURN_DEG
+        if axis.shape != (columns,):
+            raise DlisError(f"azimuth axis has {axis.shape} entries for {columns} image columns")
+    return image, axis, ~missing
+
+
+def _find_channel(channels: Sequence[ChannelLike], names: Sequence[str], what: str) -> ChannelLike:
+    by_name = {channel.name.upper(): channel for channel in channels}
+    for name in names:
+        if name in by_name:
+            return by_name[name]
+    raise DlisError(
+        f"no {what} channel found. Looked for {', '.join(names)}; "
+        f"the frame has {', '.join(sorted(by_name)) or 'none'}. "
+        "Pass the channel name explicitly if this file uses another."
+    )
+
+
+def read_fmi(
+    path: Path | str,
+    *,
+    image_channel: str | None = None,
+    depth_channel: str | None = None,
+    azimuth_reference: AzimuthReference = AzimuthReference.UNKNOWN,
+    frame_index: int = 0,
+) -> FmiImage:
+    """Read one FMI image frame from a DLIS file.
+
+    Thin on purpose: it locates the frame and channels, hands the arrays to
+    :func:`assemble_image` and :func:`depth_to_metres`, and does no
+    interpretation of its own.
+
+    ``azimuth_reference`` is a parameter rather than something guessed from the
+    file, because getting it wrong silently rotates every orientation. Leave it
+    ``UNKNOWN`` until it has been confirmed for the file in hand.
+    """
+    from dlisio import dlis  # noqa: PLC0415  (deferred: importing dlisio is slow)
+
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"{path} does not exist")
+
+    try:
+        handle = dlis.load(str(path))
+    except (RuntimeError, OSError) as error:
+        # dlisio raises a bare RuntimeError that does not name the file, e.g.
+        # "could not find visible record envelope pattern". MVP.md section 9
+        # asks for clear errors on bad DLIS input, so say which file and why.
+        raise DlisError(f"{path} is not readable as DLIS: {error}") from error
+
+    with handle as files:
+        if not files:
+            raise DlisError(f"{path} holds no logical files")
+        logical = files[0]
+        frames = list(logical.frames)
+        if not frames:
+            raise DlisError(f"{path} holds no frames")
+        if frame_index >= len(frames):
+            raise DlisError(f"{path} has {len(frames)} frame(s); asked for index {frame_index}")
+        frame = frames[frame_index]
+        if frame.encrypted:
+            raise DlisError(f"{path} frame {frame_index} is encrypted")
+
+        channels: list[ChannelLike] = list(frame.channels)
+        image = (
+            _find_channel(channels, [image_channel.upper()], "image")
+            if image_channel
+            else _find_channel(channels, _IMAGE_CHANNELS, "image")
+        )
+        depth = (
+            _find_channel(channels, [depth_channel.upper()], "depth")
+            if depth_channel
+            else _find_channel(channels, _DEPTH_CHANNELS, "depth")
+        )
+        well = next((origin.well_name or "" for origin in logical.origins), "")
+        raw_image = image.curves()
+        raw_depth = depth.curves()
+        depth_unit = depth.units
+
+    pixels, azimuth_axis, mask = assemble_image(raw_image)
+    depth_m = depth_to_metres(raw_depth, depth_unit)
+    log.info(
+        "%s: %d x %d image over %.1f-%.1f m, %.0f%% coverage",
+        path.name,
+        *pixels.shape,
+        depth_m[0],
+        depth_m[-1],
+        100.0 * mask.mean(),
+    )
+    return FmiImage(
+        image=pixels,
+        depth_m=depth_m,
+        azimuth_deg=azimuth_axis,
+        pad_mask=mask,
+        azimuth_reference=azimuth_reference,
+        well=str(well),
+        source_path=path,
+    )

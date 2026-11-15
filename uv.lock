@@ -98,6 +98,7 @@ version = "0.1.0"
 source = { editable = "modules/dipnet" }
 dependencies = [
     { name = "certifi" },
+    { name = "dlisio" },
     { name = "numpy" },
     { name = "openpyxl" },
     { name = "pyyaml" },
@@ -106,6 +107,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "certifi", specifier = ">=2026.10.23" },
+    { name = "dlisio", specifier = ">=1.0.5" },
     { name = "numpy", specifier = ">=2.4.6" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pyyaml", specifier = ">=6.0.3" },
@@ -118,6 +120,23 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/68/bc/d36966de7304047a1001a7559fbf266c464bb5d8cc85464536ef8c9bcc32/distlib-0.4.4.tar.gz", hash = "sha256:ca4175b4ac7f71223cc30ed7248c45d2b38c2439d8ee6e498ab67ed63cf3508d", size = 621304, upload-time = "2026-10-16T13:56:34.203Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c1/2b/238f02a4927fa2e27aa995371d240a468b52e42eae44a678434aff736b38/distlib-0.4.4-py2.py3-none-any.whl", hash = "sha256:cf09d55b1e85a89576b036aeb71550bfd68320f3f21761ca329eadadad918638", size = 472099, upload-time = "2026-10-16T13:56:32.053Z" },
+]
+
+[[package]]
+name = "dlisio"
+version = "1.0.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/10/8e/1aec05b54fee0f1c6c239a41660a0169c5db185a7dfa569081e5ff2aa12a/dlisio-1.0.5-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:414e7dc8cae6874c28a2b80fc8bd813b084648e8fa4a9ebfb5511807023428a0", size = 606094, upload-time = "2026-11-06T13:40:20.492Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/4d/b62bb405be0cf1d60b05f27f717ab14e7c9e71f669afd787e872214c28dc/dlisio-1.0.5-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:850513cdcb94069aad481188c6ec2ab42bc61dc1517f2b4a7ecaf9ce40f77e85", size = 703188, upload-time = "2026-11-06T13:40:22.567Z" },
+    { url = "https://files.pythonhosted.org/packages/08/40/e4df9d4ccc652947f7bf38e7f8b8d67d1c556eb75c10123c1e76ebb30af1/dlisio-1.0.5-cp311-cp311-manylinux_2_27_i686.manylinux_2_28_i686.whl", hash = "sha256:3f5d8c130f05713c87bea6c53b0e547454977349f0ec2883a3582b77da6afc02", size = 795971, upload-time = "2026-11-06T13:40:24.171Z" },
+    { url = "https://files.pythonhosted.org/packages/98/35/028dfae074c07a0dfa6660213e8970c9e354d810515a58a42109936758cd/dlisio-1.0.5-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e38bcd514624f348a12f4ec8eb482467dfbcd0877427db7747893dcbe4f2e4d7", size = 763649, upload-time = "2026-11-06T13:40:25.831Z" },
+    { url = "https://files.pythonhosted.org/packages/15/24/4764e9773558f17da050a6085eb523a45961fce9e75880ba599185a3911c/dlisio-1.0.5-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:d41b9b210e85b0a6d9da1641ae91529b4f1bd60e6bd6fabca23c8e2cbad02339", size = 1820202, upload-time = "2026-11-06T13:40:27.444Z" },
+    { url = "https://files.pythonhosted.org/packages/f2/0c/e695f710db1c0f579f1e5dd92cddc654d7d94b4f799dec40cc8cecf75039/dlisio-1.0.5-cp311-cp311-win32.whl", hash = "sha256:2c25334f964649047e2d412659b379ef31988675ac5b622a661055712f558f45", size = 633902, upload-time = "2026-11-06T13:40:28.964Z" },
+    { url = "https://files.pythonhosted.org/packages/db/bf/4e4ae4f2b09931ae0c0d3e8c0d28fa0b79544499617a7c82818ee1cf7378/dlisio-1.0.5-cp311-cp311-win_amd64.whl", hash = "sha256:3a27657b680449f90adb6132fe32c7a75a5f64c1e79046f4db5ea4c04dc1f444", size = 682276, upload-time = "2026-11-06T13:40:30.88Z" },
 ]
 
 [[package]]
