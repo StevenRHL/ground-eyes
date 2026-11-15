@@ -25,13 +25,14 @@ import re
 import shutil
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import certifi
 import yaml
@@ -75,8 +76,21 @@ registry holds publisher URLs verbatim, and some arrive encoded while others
 contain literal spaces.
 """
 
-DOWNLOAD_TIMEOUT_S: Final = 60.0
+DOWNLOAD_TIMEOUT_S: Final = 120.0
 """Per-read socket timeout: a stalled transfer should fail, not hang a session."""
+
+DOWNLOAD_ATTEMPTS: Final = 6
+"""How many times to resume a transfer before giving up.
+
+A multi-gigabyte file over a public HTTP endpoint will hit a stall sooner or
+later. Starting again from zero each time is how a 6 GB download never
+finishes, so a stalled read resumes from what is already on disk instead.
+"""
+
+RETRY_BACKOFF_S: Final = 3.0
+"""Pause before resuming, so a server having a bad moment gets one."""
+
+_HTTP_PARTIAL_CONTENT: Final = 206
 
 # Line shapes `record_checksums` edits in place, so the registry keeps its comments.
 _DATASET_LINE: Final = re.compile(r"^  ([\w.-]+):\s*$")
@@ -200,27 +214,97 @@ def _tls_context() -> ssl.SSLContext:
     return ssl.create_default_context(cafile=certifi.where())
 
 
+class _TruncatedError(OSError):
+    """The server sent fewer bytes than it said it would."""
+
+
+def _expected_total(response: Any, offset: int) -> int | None:
+    """Total size of the file, from the response headers, if it declares one."""
+    content_range = response.headers.get("Content-Range")
+    if content_range and "/" in content_range:
+        total = content_range.rsplit("/", 1)[1].strip()
+        if total.isdigit():
+            return int(total)
+    length = response.headers.get("Content-Length")
+    if length and length.strip().isdigit():
+        return offset + int(length)
+    return None
+
+
+def _open_stream(url: str, *, offset: int) -> tuple[Any, bool]:
+    """Open ``url``, asking to resume from ``offset``. Returns (response, resuming)."""
+    request = urllib.request.Request(requote(url))  # noqa: S310
+    if offset:
+        request.add_header("Range", f"bytes={offset}-")
+    context = _tls_context() if url.startswith("https:") else None
+    response = urllib.request.urlopen(  # noqa: S310
+        request, timeout=DOWNLOAD_TIMEOUT_S, context=context
+    )
+    status = getattr(response, "status", None)
+    # A server that ignores Range replies 200 with the whole file; honouring
+    # that as a resume would corrupt the output, so start the file again.
+    return response, bool(offset) and status == _HTTP_PARTIAL_CONTENT
+
+
 def _fetch(url: str, target: Path) -> None:
-    """Stream a URL to ``target`` via a ``.part`` file, so a crash leaves no half-file."""
+    """Stream a URL to ``target``, resuming a part-finished transfer if there is one.
+
+    Bytes land in a ``.part`` file and are only moved into place once the whole
+    transfer completes, so an interrupted run never leaves something that looks
+    like a finished file. The ``.part`` is kept between attempts: that is what
+    makes resuming possible.
+    """
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(target.name + ".part")
-    context = _tls_context() if url.startswith("https:") else None
-    try:
-        with (
-            urllib.request.urlopen(  # noqa: S310
-                requote(url), timeout=DOWNLOAD_TIMEOUT_S, context=context
-            ) as response,
-            partial.open("wb") as handle,
-        ):
-            shutil.copyfileobj(response, handle, CHUNK_BYTES)
-    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as error:
-        # http.client raises InvalidURL (an HTTPException, not an OSError) for a
-        # malformed URL, and a broken stream can surface as a bare ValueError.
-        # Letting either escape uncaught loses the .part cleanup and the
-        # non-zero exit code.
-        partial.unlink(missing_ok=True)
-        raise RuntimeError(f"could not download {url}: {error}") from error
-    partial.replace(target)
+    last_error: Exception | None = None
+
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        offset = partial.stat().st_size if partial.exists() else 0
+        try:
+            response, resuming = _open_stream(url, offset=offset)
+            if offset and not resuming:
+                log.info("%s: server ignored Range, restarting from zero", target.name)
+                offset = 0
+            if offset:
+                log.info("%s: resuming at %s", target.name, human_bytes(offset))
+            with response as stream, partial.open("ab" if offset else "wb") as handle:
+                expected = _expected_total(stream, offset)
+                shutil.copyfileobj(stream, handle, CHUNK_BYTES)
+            got = partial.stat().st_size
+            if expected is not None and got < expected:
+                # A server that hangs up mid-stream just looks like EOF to
+                # copyfileobj. Without this check a truncated file would be
+                # renamed into place and treated as complete - and for a file
+                # with no recorded digest, nothing downstream would catch it.
+                raise _TruncatedError(f"got {human_bytes(got)} of {human_bytes(expected)}")
+        except (urllib.error.HTTPError, http.client.InvalidURL) as error:
+            # A bad URL or a 4xx will not come good by trying again.
+            partial.unlink(missing_ok=True)
+            raise RuntimeError(f"could not download {url}: {error}") from error
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as error:
+            # Transient: a stalled read, a reset connection, a truncated
+            # stream. Keep the .part file and pick up where it stopped.
+            last_error = error
+            got = partial.stat().st_size if partial.exists() else 0
+            log.warning(
+                "%s: attempt %d/%d stopped at %s (%s); retrying",
+                target.name,
+                attempt,
+                DOWNLOAD_ATTEMPTS,
+                human_bytes(got),
+                error,
+            )
+            if got <= offset:
+                # No progress at all this time round: give the server a moment.
+                time.sleep(RETRY_BACKOFF_S)
+            continue
+        partial.replace(target)
+        return
+
+    raise RuntimeError(
+        f"could not download {url} after {DOWNLOAD_ATTEMPTS} attempts: {last_error}. "
+        f"The partial file is kept at {partial.name}; re-run to carry on from there."
+    )
 
 
 def download(plan: DownloadPlan, *, dry_run: bool = False) -> list[Result]:
