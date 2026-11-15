@@ -126,6 +126,13 @@ class Pick:
     hole_deviation_deg: float | None = None
     hole_azimuth_deg: float | None = None
     hole_diameter_m: float | None = None
+    confidence: float | None = None
+    """Calibrated confidence for a predicted pick; ``None`` for an expert pick.
+
+    Expert picks carry no confidence because the published log states none.
+    They are a reference interpretation rather than perfect truth, and that is
+    a caveat for the write-up, not a number we are entitled to invent.
+    """
 
     def as_plane(self) -> Plane:
         """The pick as a :class:`~dipnet.geometry.Plane` in true orientation."""
@@ -136,9 +143,9 @@ class Pick:
     ) -> UncertaintyRecord:
         """The pick as a contract record, so expert and predicted picks compare directly.
 
-        Confidence is 1.0: this is the reference interpretation. That it is a
-        reference rather than perfect truth is a caveat for the write-up, not a
-        number we can put on it.
+        An expert pick carries no confidence of its own, so it records 1.0: it
+        is the reference interpretation. That a reference is not the same as
+        perfect truth is a caveat for the write-up, not a number we can invent.
         """
         return UncertaintyRecord(
             source=source,
@@ -150,7 +157,7 @@ class Pick:
                 azimuth_deg=self.azimuth_deg,
                 type=self.feature_type,
             ),
-            confidence=1.0,
+            confidence=1.0 if self.confidence is None else self.confidence,
         )
 
 

@@ -1,0 +1,24 @@
+# Evaluation settings for DipNet (GE-0013).
+#
+# Every reported number comes from this file plus a run; no tolerance or bin
+# count is hard-coded anywhere in `dipnet.eval` (MVP.md section 9: configs in
+# YAML, no magic numbers in code).
+#
+# The baseline and the model are scored with exactly the same settings. That is
+# the point of having one evaluation module: a comparison where the two sides
+# were measured differently is not a comparison.
+
+# Depth tolerances for matching a predicted pick to an expert pick, in metres.
+# MVP.md section 6.5 fixes the headline at +/- 0.3 m. The others are reported
+# alongside it, because a single tolerance hides whether a miss was a few
+# centimetres out or entirely absent - and the published picks are themselves
+# only located to some finite precision.
+depth_tolerances_m: [0.1, 0.3, 0.5, 1.0]
+
+# The tolerance the headline numbers are quoted at. Must be one of the above.
+headline_tolerance_m: 0.3
+
+# Bins for expected calibration error. Ten is the usual choice; with only a few
+# hundred matched picks per well, many more than that leaves bins too sparse to
+# mean anything.
+calibration_bins: 10
