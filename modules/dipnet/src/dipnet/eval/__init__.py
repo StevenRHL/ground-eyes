@@ -23,6 +23,7 @@ from dipnet.eval.metrics import (
     pick_f1,
 )
 from dipnet.eval.report import RESULTS_PATH, EvalReport, evaluate
+from dipnet.eval.results import record_result, results_header
 
 __all__ = [
     "DEFAULT_CONFIG_PATH",
@@ -41,4 +42,6 @@ __all__ = [
     "match_picks",
     "orientation_errors_deg",
     "pick_f1",
+    "record_result",
+    "results_header",
 ]

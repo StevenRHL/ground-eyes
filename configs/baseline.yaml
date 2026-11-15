@@ -1,0 +1,39 @@
+# Classical Hough baseline (GE-0014).
+#
+# The point of this baseline is to be a fair, honest opponent: it is scored by
+# the same `dipnet.eval` code and the same `configs/eval.yaml` as the model, so
+# "the model beats the baseline" means something. It is not meant to be weak.
+#
+# The accumulator is a grid over the three sinusoid parameters. Resolution is a
+# trade: finer bins locate a feature better but spread its votes thinner, so a
+# faint fracture stops out-voting the noise.
+
+edges:
+  # Depth-direction gradient. A planar feature is a depth-wise contrast, so the
+  # across-azimuth gradient mostly picks up pad edges and button striping.
+  smoothing_rows: 3
+  smoothing_columns: 3
+  # Keep the strongest edges only; the rest is texture.
+  edge_percentile: 90.0
+
+accumulator:
+  dip_bins: 24          # 0 to 85 degrees
+  azimuth_bins: 36      # 10 degree steps
+  dip_deg: [0.0, 85.0]
+
+peaks:
+  # A peak must beat this many standard deviations above the accumulator mean.
+  #
+  # Chosen by sweeping sigma and separation for best F1 on *synthetic* strips
+  # (0.5 / 0.05 m gave F1 0.776, against 0.507 at the first guess of 3.0). The
+  # sweep deliberately used synthetic data, never the real test set: a baseline
+  # tuned on the data it is then scored on would be a rigged comparison in the
+  # other direction, and the model gets the same protocol.
+  #
+  # The operating point trades precision for recall (0.69 / 0.89). That suits a
+  # screening tool whose misses are expensive and whose false positives a human
+  # can reject, which is the same framing as the review queue in experiment 7.
+  threshold_sigma: 0.5
+  # Two peaks closer than this in depth are the same feature.
+  min_separation_m: 0.05
+  max_picks: 200
