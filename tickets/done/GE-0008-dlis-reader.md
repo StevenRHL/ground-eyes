@@ -18,8 +18,9 @@ Load FMI image arrays with depth, azimuth and pad mask from DLIS using `dlisio`.
 - [x] Tested on a small fixture (until GE-0011 lands, a synthetic DLIS or a skipped real-data test)
 
 ## Notes / handoff
-Implemented in `dipnet/io/dlis.py`, **but not yet verified against a real DLIS
-file**: the only FMI image archive is the 6.34 GB
+**Verified against the real file** (see the follow-up commit "verified against
+the real 16A image"). Originally implemented in `dipnet/io/dlis.py` without
+real data, because: the only FMI image archive is the 6.34 GB
 `forge-16a-logs/16A(78)-32 Schlumberger.zip`, which trips the MVP.md section 11
 download gate and needs Steven's go-ahead:
 

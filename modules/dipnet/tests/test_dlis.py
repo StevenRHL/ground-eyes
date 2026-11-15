@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 from dipnet.geometry import FULL_TURN_DEG
 from dipnet.io.dlis import (
+    DLIS_ABSENT_VALUE,
     FEET_TO_M,
     INCH_TO_M,
     AzimuthReference,
@@ -25,9 +26,6 @@ from dipnet.io.dlis import (
     depth_to_metres,
     read_fmi,
 )
-from dipnet.io.registry import load_registry, repo_root
-
-from .conftest import real_data_available
 
 ROWS, BUTTONS = 40, 16
 PAD_GAP_COLUMNS = (4, 5, 12)
@@ -263,23 +261,41 @@ class TestReadFmi:
             read_fmi(path)
 
 
-@pytest.mark.skipif(
-    not real_data_available("forge-16a-logs"),
-    reason=(
-        "16A image archive not downloaded (6.34 GB, needs sign-off): "
-        "uv run python -m dipnet.io.download --dataset forge-16a-logs --yes"
-    ),
-)
 class TestRealDlis:
-    """Runs only once the gated archive is present. See the GE-0008 handoff."""
+    """Runs only once the gated archive is present and unpacked.
 
-    def test_reads_an_image_with_axes_and_gaps(self) -> None:
-        directory = repo_root() / load_registry().root / "forge-16a-logs"
-        candidates = sorted(directory.rglob("*.dlis")) + sorted(directory.rglob("*.DLIS"))
-        if not candidates:
-            pytest.skip(f"archive in {directory} has not been unpacked to .dlis files yet")
-        image = read_fmi(candidates[0])
+    These are the tests that could not exist until the 6.8 GB archive was
+    downloaded; each one pins a behaviour the real file turned out to need.
+    """
+
+    def test_reads_an_image_with_axes_and_gaps(self, real_16a_image: FmiImage) -> None:
+        image = real_16a_image
         assert image.image.ndim == IMAGE_NDIM
         assert image.depth_m.size == image.image.shape[0]
         assert 0.0 < image.coverage <= 1.0
-        assert image.md_range_m[0] < image.md_range_m[1]
+        assert image.well.startswith("Forge 16A")
+
+    def test_depth_increases_downward_even_though_the_log_runs_bottom_up(
+        self, real_16a_image: FmiImage
+    ) -> None:
+        # The real 16A image is recorded coming out of the hole, so TDEP runs
+        # from 3320 m back to 447 m. Depth increases downward by definition
+        # here, so the reader flips it.
+        image = real_16a_image
+        assert np.all(np.diff(image.depth_m) > 0.0)
+        low, high = image.md_range_m
+        assert low < high
+
+    def test_the_absent_value_becomes_a_pad_gap(self, real_16a_image: FmiImage) -> None:
+        # The file does not declare one, so -999.25 is opt-in; without it those
+        # samples would be read as an extreme resistivity.
+        image = real_16a_image
+        assert image.coverage < 1.0, "a real FMI has pad gaps"
+        assert not np.any(image.image[image.pad_mask] == DLIS_ABSENT_VALUE)
+
+    def test_the_depth_unit_is_tenths_of_an_inch_and_is_handled(
+        self, real_16a_image: FmiImage
+    ) -> None:
+        image = real_16a_image
+        # 0.1 in sampling: about 2.5 mm per row.
+        assert image.sample_spacing_m == pytest.approx(0.1 * INCH_TO_M, rel=0.2)
