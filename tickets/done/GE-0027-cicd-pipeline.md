@@ -39,7 +39,7 @@ not depend on them is here.
       versioned images, changelog, GitHub release
 - [x] `docs/ci-cd.md` documents every trigger, job, input and output, and what
       still needs a person
-- [ ] Verified by actually running: `ci` green on the PR, `release` green on a
+- [x] Verified by actually running: `ci` green on the PR, `release` green on a
       throwaway prerelease tag, `cd` green on the merge, `nightly-eval` green
       on a manual dispatch
 
@@ -63,9 +63,28 @@ Verified by running, not by reading:
 - **`verify / image` was skipped in that run**, which is the point:
   `github.workflow` is the caller's name in a reusable run, so `cd`/`release`
   do not rebuild what they are about to build themselves.
-- **`cd`** — pending the merge (it only triggers on `main`).
-- **`nightly-eval`** — pending the merge (`workflow_dispatch` needs the file on
-  the default branch).
+- **`cd`** — green on the merge of #22 (run 43830858472): the gate, then all
+  three images pushed to GHCR as `latest`, `main` and `sha-653d227…`, each one
+  then *pulled back by digest and run* ("Unable to find image … locally"
+  followed by the package's own line in the log), so the smoke test was
+  against what shipped rather than a local build. The deploy job took its
+  `configured=false` branch and reported "Deploy skipped" in the run summary,
+  as designed while no target exists.
+- **The merge produced no `ci` run of its own**, only `cd` — so the "one run
+  per merge, not two" claim holds.
+- **`nightly-eval`** — green by dispatch on `main` (run 43830901418): every
+  threshold passed, the metrics artifact uploaded, no issue raised.
+- **The nightly failure path is verified too**, which was worth doing properly
+  because it is the part nobody would notice was broken. Two dispatches with
+  `strips=0` (which scores nothing, so every synthetic threshold breaches and
+  an unmeasurable metric is confirmed to fail rather than pass): the first
+  failed the job, still wrote the report, uploaded the artifact, created the
+  `nightly-gate` label and opened issue #23; the second commented on #23
+  instead of opening a duplicate. Issue closed with an explanation of what it
+  was.
+
+The gate's numbers are identical on ubuntu/x86 and macOS/arm64 to three
+decimal places, so `configs/nightly.yaml` is not pinned to one machine.
 
 Gate thresholds are the Hough baseline's current numbers with a little slack
 (`configs/nightly.yaml` records what was measured and when). They are
