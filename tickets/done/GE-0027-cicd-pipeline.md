@@ -91,6 +91,13 @@ Gate thresholds are the Hough baseline's current numbers with a little slack
 deliberately unambitious: raise them as GE-0016 onwards lands, and never lower
 one to make a night pass.
 
+One bug this found in itself: naming the `checks` job "lint, types, tests"
+renamed its check run, and `main`'s branch protection requires the context
+`checks` by string — so every future PR would have sat waiting for a context
+nobody reported. No job in `ci.yml` overrides its name now, and
+`docs/ci-cd.md` says why, with the command to require the other jobs too if
+Steven wants them required.
+
 Left on purpose:
 
 - The three service images still run a placeholder `CMD` that imports the
@@ -101,8 +108,8 @@ Left on purpose:
 - `DEPLOY_HOOK_URL` is not set, so `cd.yml`'s deploy job is a no-op that says
   so. Adding the secret turns it on with no code change
   (`infra/docker/README.md`).
-- Branch protection on `main` (require `ci / lint, types, tests` + one
-  approval) still needs repository admin in the GitHub UI. Outstanding since
-  GE-0004.
+- `main`'s protection already requires `checks`, one approval and a CODEOWNERS
+  review. Requiring `fixture-eval` and the three `images` jobs as well is a
+  settings change for Steven; `docs/ci-cd.md` has the one-liner.
 - `docs/model-card.md` does not exist, so the release notes say why instead of
   linking it. GE-0025.

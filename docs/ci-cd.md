@@ -108,8 +108,27 @@ uv run python experiments/nightly_eval.py --strips 12 --json metrics.json
 | What | Why it needs a person |
 |---|---|
 | `DEPLOY_HOOK_URL` secret | There is no deploy target yet, and choosing one is Steven's call. Add it at **Settings → Secrets and variables → Actions**, and `cd.yml` starts deploying on the next merge with no code change. |
-| Branch protection on `main` | Requires repository admin: require the `ci / lint, types, tests` check and one approval (MVP.md section 9). Still outstanding from GE-0004. |
+| Extra required status checks | `main` is already protected: strict, one approval, CODEOWNERS review, and the required context **`checks`**. Requiring `fixture-eval` and `images (api|worker|viewer)` too is a settings change only an admin can make — see below. |
 | GHCR package visibility | Packages inherit the repository's private visibility. Making one public, if ever wanted, is a per-package setting. |
+
+## Required status checks
+
+A job's check-run name is what branch protection matches, by string. `main`
+requires the context `checks`, which is why no job in `ci.yml` overrides its
+name with `name:` — a prettier display string would rename the check run and
+leave the branch rule waiting forever for a context nobody reports.
+
+The other jobs are reported but not required. To require them as well:
+
+```bash
+gh api -X PATCH /repos/StevenRHL/ground-eyes/branches/main/protection/required_status_checks \
+  -f strict=true \
+  -f 'contexts[]=checks' -f 'contexts[]=fixture-eval' \
+  -f 'contexts[]=images (api)' -f 'contexts[]=images (worker)' \
+  -f 'contexts[]=images (viewer)'
+```
+
+Every one of those runs on `pull_request`, so each reports on every PR.
 
 ## Notes
 
