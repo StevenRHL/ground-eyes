@@ -22,6 +22,7 @@ from dipnet.eval import (
     match_picks,
     orientation_errors_deg,
     pick_f1,
+    record_note,
 )
 from dipnet.io.picks import Pick
 from dipnet.io.registry import repo_root
@@ -343,3 +344,48 @@ class TestResultsPath:
 
         assert repo_root() / "docs" / "results.md" == RESULTS_PATH
         assert isinstance(RESULTS_PATH, Path)
+
+
+class TestRecordNote:
+    """Findings that have no row in the summary table (GE-0010)."""
+
+    def test_it_writes_a_section_into_a_fresh_document(self, tmp_path: Path) -> None:
+        path = tmp_path / "results.md"
+        record_note("16A alignment", "The gate passes on depth.", path=path)
+        text = path.read_text(encoding="utf-8")
+        assert "### 16A alignment" in text
+        assert "The gate passes on depth." in text
+        assert "_Run " in text
+
+    def test_rerunning_replaces_the_section_rather_than_repeating_it(self, tmp_path: Path) -> None:
+        path = tmp_path / "results.md"
+        record_note("16A alignment", "first answer", path=path)
+        record_note("16A alignment", "second answer", path=path)
+        text = path.read_text(encoding="utf-8")
+        assert text.count("### 16A alignment") == 1
+        assert "first answer" not in text
+        assert "second answer" in text
+
+    def test_it_leaves_another_run_s_section_alone(self, tmp_path: Path) -> None:
+        path = tmp_path / "results.md"
+        record_note("one", "first finding", path=path)
+        record_note("two", "second finding", path=path)
+        text = path.read_text(encoding="utf-8")
+        assert "first finding" in text
+        assert "second finding" in text
+
+    def test_a_note_adds_no_row_to_the_summary_table(self, tmp_path: Path) -> None:
+        path = tmp_path / "results.md"
+        record_note("one", "a finding", path=path)
+        rows = [
+            line
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.startswith("|") and "---" not in line and "run |" not in line
+        ]
+        assert rows == []
+
+    def test_an_unnamed_note_is_refused(self, tmp_path: Path) -> None:
+        # Without a name there is nothing to key the section by, so a re-run
+        # would append a second copy instead of replacing the first.
+        with pytest.raises(ValueError, match="name"):
+            record_note("  ", "a finding", path=tmp_path / "results.md")

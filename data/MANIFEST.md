@@ -81,7 +81,7 @@ and prints the result rather than assuming it is intact. Record digests with
 
 | File | Size | Required | sha256 | Contents |
 |---|---|---|---|---|
-| `16A(78)-32 Schlumberger.zip` | 6.34 GB | yes | `a86317f7e83810f564204ec62bfadffe143828ebdd94131dcbaf34962b0da1d2` | All Schlumberger logs for the well, including the through-bit FMI in DLIS format. Large: expect the confirmation gate. |
+| `16A(78)-32 Schlumberger.zip` | 6.34 GB | yes | `a86317f7e83810f564204ec62bfadffe143828ebdd94131dcbaf34962b0da1d2` | All Schlumberger logs for the well. Holds the FMI twice: the raw TBEI button log unpacks directly, and the processed 360-column image is a zip within this zip (unpack it with `python -m dipnet.io.forge`). Only the processed one is an image; see `dipnet/io/forge.py`. Large: expect the confirmation gate. |
 | `Forge 16A78-32 processed Anisotropy.zip` | 1.42 GB | optional | not recorded | Processed anisotropy products (DLIS, LAS, PDF) |
 
 

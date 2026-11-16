@@ -7,13 +7,11 @@ logs are marked and skip when the data is absent.
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
-import numpy as np
 import pytest
 import yaml
-from dipnet.geometry import FULL_TURN_DEG, MAX_DIP_DEG
+from dipnet.geometry import FULL_TURN_DEG, MAX_DIP_DEG, apparent_to_true
 from dipnet.io.las import LasError, read_las
 from dipnet.io.picks import (
     FEET_TO_M,
@@ -43,6 +41,25 @@ SHALLOWEST_M, DEEPEST_M = 1000.0, 4000.0
 # 16B was drilled with a 9.5 in bit, so the calliper reads about 0.24 m.
 MIN_HOLE_D_M, MAX_HOLE_D_M = 0.2, 0.25
 MIN_INDUCED_DIP_RESIDUAL_DEG = 1.0
+
+
+def _true_attitude(pick: Pick) -> tuple[float, float]:
+    """The pick's published apparent pair rotated into the earth frame.
+
+    Every caller would otherwise repeat the same four narrowing asserts: the
+    apparent fields are optional on :class:`Pick` because 16A does not publish
+    them, but each test below reads picks from 16B, where they are always set.
+    """
+    assert pick.apparent_dip_deg is not None
+    assert pick.apparent_azimuth_deg is not None
+    assert pick.hole_deviation_deg is not None
+    assert pick.hole_azimuth_deg is not None
+    return apparent_to_true(
+        pick.apparent_dip_deg,
+        pick.apparent_azimuth_deg,
+        pick.hole_deviation_deg,
+        pick.hole_azimuth_deg,
+    )
 
 
 def write_16a_workbook(path: Path, rows: list[list[object]], *, header: bool = True) -> Path:
@@ -197,10 +214,6 @@ class TestLoad16B:
 
     def test_keeps_the_apparent_pair_and_the_hole_geometry(self, las_16b: Path) -> None:
         pick = load_16b_picks(las_16b).picks[0]
-        assert pick.apparent_dip_deg is not None
-        assert pick.apparent_azimuth_deg is not None
-        assert pick.hole_deviation_deg is not None
-        assert pick.hole_azimuth_deg is not None
         # AvgCali is in inches; the hole diameter must come out in metres.
         assert pick.hole_diameter_m is not None
         assert MIN_HOLE_D_M < pick.hole_diameter_m < MAX_HOLE_D_M
@@ -219,12 +232,10 @@ class TestLoad16B:
         """
         for pick in load_16b_picks(las_16b):
             assert pick.apparent_dip_deg is not None
-            dip, azimuth = _rotate_to_earth(
-                pick.apparent_dip_deg,
-                pick.apparent_azimuth_deg,
-                pick.hole_deviation_deg,
-                pick.hole_azimuth_deg,
-            )
+            assert pick.apparent_azimuth_deg is not None
+            assert pick.hole_deviation_deg is not None
+            assert pick.hole_azimuth_deg is not None
+            dip, azimuth = _true_attitude(pick)
             delta = (azimuth - pick.azimuth_deg + 180.0) % 360.0 - 180.0
             assert abs(delta) < MAX_ORIENTATION_RESIDUAL_DEG, pick.label
             if pick.feature_type != "induced_fracture":
@@ -236,42 +247,6 @@ class TestLoad16B:
         path.write_text(text)
         with pytest.raises(ValueError, match="expected 'ft'"):
             load_16b_picks(path)
-
-
-def _rotate_to_earth(
-    apparent_dip_deg: float,
-    apparent_azimuth_deg: float | None,
-    deviation_deg: float | None,
-    hole_azimuth_deg: float | None,
-) -> tuple[float, float]:
-    """Apparent (borehole-frame, azimuth from highside) -> true (earth-frame)."""
-    assert apparent_azimuth_deg is not None
-    assert deviation_deg is not None and hole_azimuth_deg is not None
-    deviation, hole_azimuth = math.radians(deviation_deg), math.radians(hole_azimuth_deg)
-    axis = np.array(
-        [
-            math.sin(deviation) * math.cos(hole_azimuth),
-            math.sin(deviation) * math.sin(hole_azimuth),
-            math.cos(deviation),
-        ]
-    )
-    up = np.array([0.0, 0.0, -1.0])
-    highside = up - float(np.dot(up, axis)) * axis
-    highside /= float(np.linalg.norm(highside))
-    across = np.cross(axis, highside)
-
-    dip, azimuth = math.radians(apparent_dip_deg), math.radians(apparent_azimuth_deg)
-    local = (
-        math.sin(dip) * math.cos(azimuth),
-        math.sin(dip) * math.sin(azimuth),
-        -math.cos(dip),
-    )
-    normal = local[0] * highside + local[1] * across + local[2] * axis
-    if normal[2] > 0.0:  # fold to the upward pole, so the azimuth is the dip azimuth
-        normal = -normal
-    true_dip = math.degrees(math.acos(min(1.0, abs(float(normal[2])))))
-    true_azimuth = math.degrees(math.atan2(float(normal[1]), float(normal[0]))) % 360.0
-    return true_dip, true_azimuth
 
 
 class TestContractIntegration:
@@ -395,13 +370,7 @@ class TestReal16B:
     def test_the_azimuth_convention_holds_across_every_published_row(self) -> None:
         worst = 0.0
         for pick in load_picks("16B(78)-32"):
-            assert pick.apparent_dip_deg is not None
-            _, azimuth = _rotate_to_earth(
-                pick.apparent_dip_deg,
-                pick.apparent_azimuth_deg,
-                pick.hole_deviation_deg,
-                pick.hole_azimuth_deg,
-            )
+            _, azimuth = _true_attitude(pick)
             worst = max(worst, abs((azimuth - pick.azimuth_deg + 180.0) % 360.0 - 180.0))
         assert worst < MAX_ORIENTATION_RESIDUAL_DEG, worst
 
@@ -410,13 +379,7 @@ class TestReal16B:
         for pick in load_picks("16B(78)-32"):
             if pick.feature_type == "induced_fracture":
                 continue
-            assert pick.apparent_dip_deg is not None
-            dip, _ = _rotate_to_earth(
-                pick.apparent_dip_deg,
-                pick.apparent_azimuth_deg,
-                pick.hole_deviation_deg,
-                pick.hole_azimuth_deg,
-            )
+            dip, _ = _true_attitude(pick)
             worst = max(worst, abs(dip - pick.dip_deg))
         assert worst < MAX_ORIENTATION_RESIDUAL_DEG, worst
 
@@ -430,13 +393,7 @@ class TestReal16B:
         assert induced
         residuals = []
         for pick in induced:
-            assert pick.apparent_dip_deg is not None
-            dip, _ = _rotate_to_earth(
-                pick.apparent_dip_deg,
-                pick.apparent_azimuth_deg,
-                pick.hole_deviation_deg,
-                pick.hole_azimuth_deg,
-            )
+            dip, _ = _true_attitude(pick)
             residuals.append(abs(dip - pick.dip_deg))
         assert min(residuals) > MIN_INDUCED_DIP_RESIDUAL_DEG, (
             "if these now agree, the log changed; update the doc"

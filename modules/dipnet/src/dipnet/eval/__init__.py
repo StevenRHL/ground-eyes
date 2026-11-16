@@ -4,12 +4,20 @@ A comparison where the two sides were measured differently is not a
 comparison, so everything that produces a number goes through here (MVP.md
 section 6.2).
 
+* :mod:`dipnet.eval.alignment` - do expert picks sit on the image? (the GE-0010 gate)
 * :mod:`dipnet.eval.config` - tolerances and bins, from ``configs/eval.yaml``
 * :mod:`dipnet.eval.matching` - pairing predicted picks with expert picks
 * :mod:`dipnet.eval.metrics` - F1, orientation error, type confusion, calibration
 * :mod:`dipnet.eval.report` - one run, and the row it writes to ``docs/results.md``
 """
 
+from dipnet.eval.alignment import (
+    AlignmentConfig,
+    AlignmentReport,
+    PickTrace,
+    align_picks,
+    picks_in_image,
+)
 from dipnet.eval.config import DEFAULT_CONFIG_PATH, EvalConfig
 from dipnet.eval.matching import Match, MatchResult, match_picks
 from dipnet.eval.metrics import (
@@ -23,10 +31,12 @@ from dipnet.eval.metrics import (
     pick_f1,
 )
 from dipnet.eval.report import RESULTS_PATH, EvalReport, evaluate
-from dipnet.eval.results import record_result, results_header
+from dipnet.eval.results import record_note, record_result, results_header
 
 __all__ = [
     "DEFAULT_CONFIG_PATH",
+    "AlignmentConfig",
+    "AlignmentReport",
     "FEATURE_TYPES",
     "RESULTS_PATH",
     "ConfusionMatrix",
@@ -36,12 +46,16 @@ __all__ = [
     "MatchResult",
     "OrientationErrors",
     "PickScore",
+    "PickTrace",
+    "align_picks",
     "calibration_error",
     "confusion_matrix",
     "evaluate",
     "match_picks",
     "orientation_errors_deg",
     "pick_f1",
+    "picks_in_image",
+    "record_note",
     "record_result",
     "results_header",
 ]
