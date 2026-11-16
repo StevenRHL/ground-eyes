@@ -28,7 +28,11 @@ Four fixtures, and why each is the shape it is:
 
 from __future__ import annotations
 
+import datetime
+import io
+import re
 import sys
+import zipfile
 from pathlib import Path
 from typing import Final
 
@@ -76,6 +80,55 @@ _WELL_16A: Final = "16A(78)-32"
 _WELL_16B: Final = "16B(78)-32"
 _IMAGE_CHANNEL: Final = "TB_IMAGE_DYNAMIC_FINAL"
 
+_FIXTURE_EPOCH: Final = datetime.datetime(2020, 1, 1, tzinfo=datetime.UTC)
+"""Timestamp written into every generated spreadsheet.
+
+An arbitrary fixed instant. Its only job is to not be "now": see
+:func:`_save_workbook`.
+"""
+
+_CORE_PROPERTIES: Final = "docProps/core.xml"
+_MODIFIED_PATTERN: Final = re.compile(rb'(?<=<dcterms:modified xsi:type="dcterms:W3CDTF">)[^<]*')
+
+
+def _save_workbook(workbook: Workbook, target: Path) -> None:
+    """Save a workbook so that regenerating it gives the same bytes.
+
+    An ``.xlsx`` is a zip of XML, and a plain ``Workbook.save`` stamps the
+    current time into three places: the zip entries' mtimes, and ``created``
+    and ``modified`` in ``docProps/core.xml``. The fixtures are committed, so
+    a clock-dependent save means every regeneration dirties the working tree
+    with a diff that carries no change in the data - which is exactly what
+    GE-0011's "a script regenerates the fixtures" is meant to rule out.
+
+    ``created`` can be pinned on the workbook, but openpyxl overwrites
+    ``modified`` while saving, so it is substituted afterwards. The archive is
+    then rewritten with a fixed mtime per entry, preserving entry order so the
+    result is still a valid package.
+    """
+    workbook.properties.created = _FIXTURE_EPOCH
+    workbook.properties.modified = _FIXTURE_EPOCH
+
+    held = io.BytesIO()
+    workbook.save(held)
+    held.seek(0)
+
+    stamp = _FIXTURE_EPOCH.strftime("%Y-%m-%dT%H:%M:%SZ").encode()
+    entry_time = _FIXTURE_EPOCH.timetuple()[:6]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        zipfile.ZipFile(held) as source,
+        zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out,
+    ):
+        for entry in source.infolist():
+            data = source.read(entry.filename)
+            if entry.filename == _CORE_PROPERTIES:
+                data = _MODIFIED_PATTERN.sub(stamp, data)
+            pinned = zipfile.ZipInfo(entry.filename, date_time=entry_time)
+            pinned.compress_type = zipfile.ZIP_DEFLATED
+            pinned.external_attr = entry.external_attr
+            out.writestr(pinned, data)
+
 
 def write_16a_fixture(target: Path) -> Path:
     """One row per published label, with the original header row."""
@@ -97,8 +150,7 @@ def write_16a_fixture(target: Path) -> Path:
     sheet.append(list(header[:6]))
     for trimmed in per_label.values():
         sheet.append(trimmed)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    out.save(target)
+    _save_workbook(out, target)
     return target
 
 
@@ -179,8 +231,7 @@ def write_window_picks_fixture(target: Path = WINDOW_PICKS_FIXTURE) -> Path:
             kept += 1
     if kept == 0:
         raise ValueError(f"no published pick falls in {start}-{stop} m; the window is useless")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    out.save(target)
+    _save_workbook(out, target)
     return target
 
 

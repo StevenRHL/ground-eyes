@@ -10,6 +10,7 @@ repository generated itself.
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -20,10 +21,12 @@ from dipnet.io.fixtures import (
     IMAGE_FIXTURE,
     IMAGE_WINDOW_M,
     WINDOW_PICKS_FIXTURE,
+    _save_workbook,
     load_image_fixture,
     load_survey_fixture,
     load_window_picks,
 )
+from openpyxl import Workbook, load_workbook
 
 MAX_FIXTURE_BYTES = 4_000_000
 """MVP.md section 9: a few MB at most, so a clone stays small."""
@@ -87,6 +90,40 @@ class TestTheFixturesThemselves:
             "resistive_fracture",
             "induced_fracture",
         }
+
+
+class TestTheSpreadsheetWriterIsReproducible:
+    """GE-0011 promises a regeneration script, which is only worth having if
+    re-running it on unchanged data leaves the tree clean.
+    """
+
+    @staticmethod
+    def _build(target: Path) -> bytes:
+        workbook = Workbook()
+        sheet = workbook.create_sheet("Sheet1", 0)
+        sheet.append(["MD", "Dip", "Azimuth"])
+        sheet.append([10580.5, 62.0, 118.0])
+        _save_workbook(workbook, target)
+        return target.read_bytes()
+
+    def test_saving_the_same_rows_twice_gives_the_same_bytes(self, tmp_path: Path) -> None:
+        # A plain Workbook.save stamps the clock into the zip entries and into
+        # docProps/core.xml, so this failed before _save_workbook existed.
+        first = self._build(tmp_path / "first.xlsx")
+        second = self._build(tmp_path / "second.xlsx")
+        assert first == second
+
+    def test_the_saved_workbook_is_still_readable(self, tmp_path: Path) -> None:
+        target = tmp_path / "readable.xlsx"
+        self._build(target)
+        workbook = load_workbook(target, read_only=True, data_only=True)
+        try:
+            rows = [
+                list(row) for row in workbook[workbook.sheetnames[0]].iter_rows(values_only=True)
+            ]
+        finally:
+            workbook.close()
+        assert rows == [["MD", "Dip", "Azimuth"], [10580.5, 62.0, 118.0]]
 
 
 class TestWhatCiCanNowRun:
