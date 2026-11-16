@@ -59,6 +59,20 @@ CI_FIXTURES: Final = (
         "original header. Regenerate with `uv run python -m dipnet.io.fixtures`.",
     ),
     (
+        "modules/dipnet/tests/fixtures/16a_window_picks.xlsx",
+        "forge-16a-picks",
+        "Every published 16A pick inside 3226-3231 m, the interval the image "
+        "fixture covers, in the original spreadsheet format. Regenerate with "
+        "`uv run python -m dipnet.io.fixtures`.",
+    ),
+    (
+        "modules/dipnet/tests/fixtures/16a_image_window.npz",
+        "forge-16a-logs",
+        "Five metres (3226-3231 m) of the processed 16A FMI image with its "
+        "axes, pad mask and survey, as arrays rather than DLIS because nothing "
+        "writes DLIS. Regenerate with `uv run python -m dipnet.io.fixtures`.",
+    ),
+    (
         "modules/dipnet/tests/fixtures/16b_picks_head.las",
         "forge-16b-picks",
         "The 16B pick log's full header plus its first nine data rows. "
@@ -75,10 +89,11 @@ FIXTURE_HEADER: Final = """\
 
 ## Test fixtures
 
-CI never downloads anything, so a few kB of each published file is committed
-under `modules/dipnet/tests/fixtures/`. Each excerpt carries the licence and
-citation of the dataset it was cut from (CC BY 4.0, cited above); it is an
-excerpt of a CC BY 4.0 work, not a new work.
+CI never downloads anything, so a small excerpt of each published file is
+committed under `modules/dipnet/tests/fixtures/` - a few kB of each pick log
+and about 1.4 MB of image. Each excerpt carries the licence and citation of the
+dataset it was cut from (CC BY 4.0, cited above); it is an excerpt of a CC BY
+4.0 work, not a new work.
 
 | Fixture | Cut from | Contents |
 |---|---|---|
