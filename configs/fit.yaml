@@ -1,0 +1,33 @@
+# Settings for turning a predicted mask into picks (GE-0017).
+#
+# Nothing below is hard-coded in `dipnet.fit`: the fitter is the step where a
+# wrong threshold silently changes how many features a well appears to have,
+# so every threshold is here where it can be seen and changed with the run.
+
+# How close a masked pixel must sit to a candidate sinusoid to support it, in
+# metres. The image samples every 2.5 mm and a picked trace is a few
+# millimetres wide, so 15 mm is a few pixels of slack for a mask that is
+# approximately, not exactly, on the feature.
+inlier_tolerance_m: 0.015
+
+# Pixels a candidate needs before it is called a feature. Three determine a
+# sinusoid exactly, so three would fit noise perfectly every time; this is the
+# main guard against reporting features that are not there.
+min_inliers: 60
+
+# How much of the wall a candidate's support must span, in degrees. A sinusoid
+# fitted to one short arc is unconstrained in amplitude - the fit can trade dip
+# against depth freely - so its dip would be a guess presented as a measurement.
+min_azimuth_span_deg: 120.0
+
+# Steepest feature fitted. Above about 80 degrees the sinusoid is taller than
+# any sensible window and near-vertical features (drilling-induced ones in
+# particular) are better treated as their own problem.
+max_dip_deg: 80.0
+
+# Most features read off one strip, and RANSAC samples per feature. The
+# iteration count is what makes the fit reproducible rather than approximate:
+# with the seed below, the same mask always gives the same picks.
+max_features: 40
+iterations: 400
+seed: 0
