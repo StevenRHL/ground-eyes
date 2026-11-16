@@ -19,3 +19,18 @@ Run the whole stack locally with one command and automate deploys, nightly evals
 
 ## Notes / handoff
 Deploy target choice is Steven's.
+
+GE-0027 took everything here that did not depend on GE-0022 and GE-0023: the
+Dockerfile and its three targets, `infra/compose.yaml`, `cd.yml`,
+`nightly-eval.yml`, `release.yml`, and the real image build in CI. All four
+criteria above are met *except* the parts that need the services to exist.
+
+What is left for this ticket:
+
+- Replace the placeholder `CMD`s in `infra/docker/Dockerfile` with the real
+  server and viewer commands, add their dependencies, uncomment the compose
+  healthcheck, and only then claim "`docker compose up` runs everything".
+- Pick a deploy host and add the `DEPLOY_HOOK_URL` secret (or swap the single
+  `curl` step in `cd.yml` for that host's CLI).
+- Point `nightly-eval.yml` at a model run once there is a model to run, and
+  raise `configs/nightly.yaml` off the baseline's numbers.

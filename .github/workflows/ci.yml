@@ -1,12 +1,34 @@
+# Every push and PR, and the shared gate the other workflows reuse.
+#
+# `cd.yml` and `release.yml` call this workflow instead of repeating its steps,
+# so nothing ships that has not passed exactly the checks a PR passes
+# (MVP.md section 9).
 name: ci
 
 on:
+  # Pushes to main are covered by cd.yml, which calls this workflow - so the
+  # checks run once per merge, not twice.
   push:
-    branches: ["**"]
+    branches-ignore: [main]
   pull_request:
+  workflow_call:
+
+# One run per ref per caller: a new push supersedes the one still running,
+# while a run reused by cd.yml or release.yml keeps its own group and is never
+# cancelled by a plain branch push.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.8"
 
 jobs:
   checks:
+    name: lint, types, tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,9 +36,11 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:
-          version: "0.13.8"
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
 
+      # --locked fails if uv.lock does not match pyproject.toml, so a
+      # dependency change that was not locked cannot reach main.
       - name: Sync workspace
         run: uv sync --locked
 
@@ -30,18 +54,80 @@ jobs:
         run: uv run mypy
 
       - name: Tests
-        run: uv run pytest
+        run: uv run pytest -q
 
       - name: Ticket frontmatter check
         run: uv run python tickets/validate_tickets.py
 
-      - name: Docker build check (placeholder)
-        # No Dockerfiles exist until GE-0024 adds infra/docker/. This step
-        # documents the slot in the pipeline; replace it with real
-        # `docker build` calls in GE-0024.
+  fixture-eval:
+    name: scoring pipeline on fixtures
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Sync workspace
+        run: uv sync --locked
+
+      # The same gate the nightly run uses, on the committed fixtures: it
+      # proves the data path (real FORGE pixels -> baseline -> dipnet.eval ->
+      # thresholds) still runs end to end, and catches a threshold edit that
+      # would have failed the next night.
+      - name: Nightly gate (on fixtures)
         run: |
-          if ls infra/docker/Dockerfile* >/dev/null 2>&1; then
-            echo "Dockerfiles found but build not wired up; update ci.yml (GE-0024)"
-            exit 1
-          fi
-          echo "no Dockerfiles yet (arrives with GE-0024); skipping"
+          uv run python experiments/nightly_eval.py \
+            --json nightly-metrics.json \
+            --summary nightly-summary.md
+
+      - name: Report
+        if: always()
+        run: cat nightly-summary.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fixture-eval-metrics
+          path: |
+            nightly-metrics.json
+            nightly-summary.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  images:
+    name: image (${{ matrix.target }})
+    # Private-repo Actions minutes are finite, so images build on pull
+    # requests rather than on every push to every branch; a branch push still
+    # gets the full checks job above. `github.workflow` is the *caller's* name
+    # in a reusable run, so this also skips the build when cd.yml or
+    # release.yml calls us - those build and push the images themselves.
+    if: github.workflow == 'ci' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [api, worker, viewer]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.target }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          target: ${{ matrix.target }}
+          push: false
+          load: true
+          tags: ground-eyes/${{ matrix.target }}:ci
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
+      # A built image that cannot import its own package is not a built image.
+      - name: Smoke test ${{ matrix.target }}
+        run: docker run --rm ground-eyes/${{ matrix.target }}:ci

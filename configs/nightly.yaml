@@ -1,0 +1,33 @@
+# Thresholds for the nightly regression gate, checked by
+# experiments/nightly_eval.py and run by .github/workflows/nightly-eval.yml.
+#
+# Each key is `min_<metric>` (a floor) or `max_<metric>` (a ceiling) on a
+# metric the gate measures: f1, precision, recall, orientation_median_deg,
+# orientation_p90_deg, matched, expert. Metrics are taken at the headline
+# tolerance in configs/eval.yaml.
+#
+# These are *regression* bounds, not targets. They sit a little below (or
+# above, for errors) what the classical Hough baseline measures today, so a
+# genuine degradation fails the night it lands while ordinary noise does not.
+# They are deliberately unambitious: the baseline is the thing DipNet has to
+# beat, and MVP.md section 6.6 keeps the real targets in docs/results.md.
+#
+# Raise them when a better pipeline lands (GE-0016 onwards). Never lower one to
+# make a night pass - that hides exactly what this file exists to catch.
+#
+# Measured 2026-11-16, Hough baseline, 6 synthetic strips at seed 0 and the
+# committed 5 m window of real 16A FMI:
+#   synthetic  f1 0.731  recall 0.905  orientation median 42.6  P90 82.9
+#   fixture    f1 0.551  recall 0.613  orientation median 61.2  P90 77.9
+runs:
+  nightly-hough-synthetic:
+    min_f1: 0.70
+    min_recall: 0.85
+    max_orientation_median_deg: 48.0
+    max_orientation_p90_deg: 88.0
+  nightly-hough-fixture:
+    min_f1: 0.52
+    min_recall: 0.58
+    min_expert: 31
+    max_orientation_median_deg: 66.0
+    max_orientation_p90_deg: 84.0

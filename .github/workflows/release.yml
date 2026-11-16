@@ -1,0 +1,218 @@
+# Tag `v*`: the full gate, versioned images, wheels, a changelog and a GitHub
+# release (MVP.md section 9).
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# A tag whose version does not match `pyproject.toml` fails before anything is
+# published. A tag with a suffix (`v0.1.0-rc.1`) releases as a prerelease
+# against the same base version, which is also how this workflow is tested
+# without burning a real version number.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Cheap and first: a mistyped tag should not cost a full test run.
+  version:
+    name: tag vs pyproject
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against the declared version
+        id: check
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, sys, tomllib
+
+          tag = os.environ["TAG"]
+          match = re.fullmatch(r"v(\d+\.\d+\.\d+)(?:-(.+))?", tag)
+          if match is None:
+              sys.exit(f"tag {tag!r} is not vMAJOR.MINOR.PATCH[-suffix]")
+          base, suffix = match.group(1), match.group(2)
+
+          declared = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"]
+          if declared != base:
+              sys.exit(
+                  f"tag {tag!r} says {base}, but pyproject.toml says {declared}. "
+                  "Bump the version in the same commit you tag."
+              )
+
+          # The workspace members carry their own versions; a member left
+          # behind would ship an image labelled with a version its package
+          # does not claim.
+          members = [
+              "libs/contract", "modules/dipnet",
+              "services/api", "services/worker", "apps/viewer",
+          ]
+          behind = {
+              member: tomllib.loads(
+                  (pathlib.Path(member) / "pyproject.toml").read_text()
+              )["project"]["version"]
+              for member in members
+          }
+          mismatched = {m: v for m, v in behind.items() if v != base}
+          if mismatched:
+              sys.exit(f"these members are not at {base}: {mismatched}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={base}\n")
+              out.write(f"prerelease={'true' if suffix else 'false'}\n")
+          print(f"{tag}: version {base}, prerelease={bool(suffix)}")
+          PY
+
+  verify:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  wheels:
+    name: wheels
+    needs: [version, verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.8"
+          enable-cache: true
+
+      - name: Build every workspace package
+        run: uv build --all-packages --out-dir dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels
+          path: dist/*
+          if-no-files-found: error
+
+  images:
+    name: publish ${{ matrix.target }} ${{ needs.version.outputs.version }}
+    needs: [version, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [api, worker, viewer]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/${{ matrix.target }}
+          # `latest` only moves for a real release, never for a prerelease.
+          tags: |
+            type=raw,value=${{ github.ref_name }}
+            type=raw,value=${{ needs.version.outputs.version }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.prerelease == 'false' }}
+            type=sha,format=long
+          labels: |
+            org.opencontainers.image.version=${{ needs.version.outputs.version }}
+            org.opencontainers.image.title=ground-eyes-${{ matrix.target }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          target: ${{ matrix.target }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
+  publish:
+    name: github release
+    needs: [version, wheels, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the changelog needs the history and the previous tag
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels
+          path: dist
+
+      - name: Changelog since the previous tag
+        id: changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          previous=$(git tag --list 'v*' --sort=-v:refname | grep -v "^${TAG}$" | head -n1 || true)
+          if [ -n "$previous" ]; then
+            range="${previous}..${TAG}"
+            echo "changelog from $range"
+          else
+            range="$TAG"
+            echo "no previous tag; changelog covers the whole history"
+          fi
+          {
+            echo "## Changes"
+            echo
+            git log --no-merges --pretty='- %s' "$range"
+            echo
+            echo "## Images"
+            echo
+            for target in api worker viewer; do
+              repo=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+              echo "- \`ghcr.io/${repo}/${target}:${TAG}\`"
+            done
+            echo
+            echo "## Model card"
+            echo
+            if [ -f docs/model-card.md ]; then
+              echo "See \`docs/model-card.md\` at this tag."
+            else
+              echo "Not written yet: there is no trained model in this release"
+              echo "(MVP.md section 10, GE-0016 onwards). \`docs/results.md\` carries"
+              echo "every number this release can claim."
+            fi
+          } > NOTES.md
+          cat NOTES.md
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          flags=""
+          if [ "$PRERELEASE" = "true" ]; then flags="--prerelease"; fi
+          files="dist/*"
+          if [ -f docs/model-card.md ]; then files="$files docs/model-card.md"; fi
+          # shellcheck disable=SC2086
+          gh release create "$TAG" --title "$TAG" --notes-file NOTES.md $flags $files

@@ -1,0 +1,127 @@
+# CI/CD
+
+Four workflows in `.github/workflows/`, matching MVP.md section 9. `ci.yml` is
+the gate; the other three call it rather than repeating its steps, so nothing
+is published that has not passed exactly what a pull request passes.
+
+```
+push to a branch ──► ci.yml        checks · fixture gate
+open a PR ─────────► ci.yml        checks · fixture gate · image builds
+merge to main ─────► cd.yml ──► ci.yml ──► push images to GHCR ──► deploy hook
+tag v* ────────────► release.yml ──► version check ──► ci.yml ──► images · wheels · release
+03:00 Sydney ──────► nightly-eval.yml   score the fixtures against configs/nightly.yaml
+```
+
+## `ci.yml` — the gate
+
+| Trigger | Runs |
+|---|---|
+| push to any branch except `main` | `checks`, `fixture-eval` |
+| pull request | `checks`, `fixture-eval`, `images` |
+| called by `cd.yml` / `release.yml` | `checks`, `fixture-eval` (the caller builds the images itself) |
+
+Pushes to `main` are deliberately *not* a trigger: `cd.yml` calls this
+workflow on the merge commit, so the checks run once per merge instead of
+twice. In a reusable run `github.workflow` is the caller's name, which is how
+the `images` job knows to stand aside.
+
+- **`checks`** — `uv sync --locked`, `ruff check`, `ruff format --check`,
+  `mypy`, `pytest`, `tickets/validate_tickets.py`. `--locked` means a
+  dependency change that was not locked fails here.
+- **`fixture-eval`** — the nightly gate (below) on the committed fixtures.
+  Proves the data path still runs end to end, and catches a bad threshold edit
+  before 03:00 rather than after. Writes the metrics table to the run summary
+  and uploads `nightly-metrics.json`.
+- **`images`** — builds all three targets of `infra/docker/Dockerfile` and runs
+  each built image. Build only, nothing is pushed. On pull requests only:
+  private-repo Actions minutes are finite.
+
+## `cd.yml` — merge to `main`
+
+1. `verify` — `ci.yml` on the merge commit.
+2. `images` — builds and pushes `api`, `worker` and `viewer` to GHCR as
+   `ghcr.io/stevenrhl/ground-eyes/<target>` tagged `latest`, `main` and
+   `sha-<full sha>`, then pulls the pushed digest and runs it, so the smoke
+   test is against what was published rather than a local build.
+   Authentication is the repository's own `GITHUB_TOKEN` — no secret, no
+   account setup.
+3. `deploy` — POSTs to the `DEPLOY_HOOK_URL` secret if it exists, and
+   otherwise says in the run summary that no target is configured and
+   succeeds. The deploy target is Steven's call (GE-0024); the secret is the
+   switch. See `infra/docker/README.md`.
+
+`workflow_dispatch` runs the same thing by hand, with a `deploy` input to skip
+the hook.
+
+## `release.yml` — tag `v*`
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+1. `version` — the tag must be `vMAJOR.MINOR.PATCH[-suffix]` and its base must
+   equal `project.version` in the root `pyproject.toml` *and* in all five
+   workspace members. A mistyped or un-bumped tag fails in seconds, before a
+   full test run. A suffix (`v0.1.0-rc.1`) makes it a prerelease: same base
+   version, and `latest` does not move.
+2. `verify` — `ci.yml`.
+3. `wheels` — `uv build --all-packages`, uploaded as an artifact and attached
+   to the release.
+4. `images` — the same three images, tagged with the tag, the bare version,
+   the commit, and `latest` for a real release.
+5. `publish` — a changelog from the commits since the previous `v*` tag, the
+   image coordinates, and the model card if `docs/model-card.md` exists (it
+   does not yet: there is no trained model, GE-0016 onwards).
+
+## `nightly-eval.yml` — 16:00 UTC, 03:00 Sydney
+
+Runs `experiments/nightly_eval.py`, which scores two runs through
+`dipnet.eval` with `configs/eval.yaml` and checks them against the floors and
+ceilings in `configs/nightly.yaml`:
+
+| Run | What |
+|---|---|
+| `nightly-hough-synthetic` | the Hough baseline over 6 synthetic strips at seed 0, exact truth |
+| `nightly-hough-fixture` | the same baseline over the committed 5 m of real 16A FMI, scored against the published expert picks in that window |
+
+CI never touches the real datasets (MVP.md section 9), so the real-data side
+runs on the committed fixture window. **That makes this a regression gate, not
+a result.** It answers "did anything get worse?" and nothing else; every
+reported number stays in `docs/results.md`, written by the numbered
+experiments. The thresholds sit just below what the classical baseline
+measures today — raise them as better pipelines land, and never lower one to
+make a night pass.
+
+A failed scheduled night comments on the open `nightly-gate` issue, or opens
+one if there is none, so a slip does not sit unread in a tab nobody opens.
+
+Run it by hand:
+
+```bash
+uv run python experiments/nightly_eval.py          # the committed thresholds
+uv run python experiments/nightly_eval.py --strips 12 --json metrics.json
+```
+
+## Manual setup (not automatable from here)
+
+| What | Why it needs a person |
+|---|---|
+| `DEPLOY_HOOK_URL` secret | There is no deploy target yet, and choosing one is Steven's call. Add it at **Settings → Secrets and variables → Actions**, and `cd.yml` starts deploying on the next merge with no code change. |
+| Branch protection on `main` | Requires repository admin: require the `ci / lint, types, tests` check and one approval (MVP.md section 9). Still outstanding from GE-0004. |
+| GHCR package visibility | Packages inherit the repository's private visibility. Making one public, if ever wanted, is a per-package setting. |
+
+## Notes
+
+- `uv` is pinned to `0.13.8` in every workflow and in the Dockerfile, so an
+  image never resolves dependencies differently from a test run.
+- Actions are pinned by major tag (`actions/checkout@v4`,
+  `docker/build-push-action@v6`); Docker layers are cached per target through
+  the GitHub Actions cache.
+- Workflow permissions are least-privilege per job: `contents: read`
+  everywhere by default, `packages: write` only where images are pushed,
+  `contents: write` only to create a release, `issues: write` only on the
+  nightly gate.
+- The history of getting Actions to run on this repository at all is in
+  `docs/ci-troubleshooting.md`. The lesson worth keeping: if a new workflow
+  produces no runs *and* no check suite, the problem is activation or
+  permissions, not the YAML.
