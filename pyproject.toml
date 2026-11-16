@@ -70,5 +70,6 @@ testpaths = [
     "services/worker/tests",
     "apps/viewer/tests",
     "tickets/tests",
+    "experiments/tests",
 ]
 addopts = "--import-mode=importlib"

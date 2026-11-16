@@ -1,0 +1,104 @@
+# Nightly: score the pipeline on the committed fixtures and fail if a metric
+# has slipped past its threshold (MVP.md section 9).
+#
+# The numbers come from experiments/nightly_eval.py and the thresholds from
+# configs/nightly.yaml. CI never touches the real datasets, so this runs on the
+# five committed metres of real 16A FMI plus a fixed batch of synthetic strips:
+# it answers "did anything get worse?", and the reported results stay in
+# docs/results.md, written by the numbered experiments.
+name: nightly-eval
+
+on:
+  schedule:
+    # 16:00 UTC = 03:00 Sydney, well clear of the working day.
+    - cron: "0 16 * * *"
+  workflow_dispatch:
+    inputs:
+      strips:
+        description: "Synthetic strips to score"
+        type: string
+        default: "6"
+      file_issue:
+        description: "Open an issue if the gate fails"
+        type: boolean
+        default: false
+
+concurrency:
+  group: nightly-eval
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: eval gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.8"
+          enable-cache: true
+
+      - name: Sync workspace
+        run: uv sync --locked
+
+      - name: Run the gate
+        id: gate
+        run: |
+          uv run python experiments/nightly_eval.py \
+            --strips "${{ inputs.strips || '6' }}" \
+            --json nightly-metrics.json \
+            --summary nightly-summary.md
+
+      # Written whether the gate passed or failed: a failing night is exactly
+      # when the table is worth reading.
+      - name: Report
+        if: always()
+        run: |
+          if [ -f nightly-summary.md ]; then
+            cat nightly-summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The gate did not get as far as producing a report." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-eval-${{ github.run_number }}
+          path: |
+            nightly-metrics.json
+            nightly-summary.md
+          if-no-files-found: warn
+          retention-days: 30
+
+      # Nobody watches a scheduled run, so a failed night has to come find
+      # someone. One issue is reused for the whole slip rather than one per
+      # night: a new comment on the open issue, or a new issue if none is open.
+      - name: Open or update the gate issue
+        if: ${{ failure() && (github.event_name == 'schedule' || inputs.file_issue) }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body=$(printf '%s\n\n%s\n\n%s\n' \
+            "The nightly eval gate failed on \`${GITHUB_SHA}\`." \
+            "Run: ${RUN_URL}" \
+            "$(cat nightly-summary.md 2>/dev/null || echo 'No report was produced.')")
+          existing=$(gh issue list --state open --label nightly-gate \
+            --json number --jq '.[0].number' || true)
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+            echo "commented on issue #$existing"
+          else
+            gh label create nightly-gate --color B60205 \
+              --description "Nightly eval gate regressions" 2>/dev/null || true
+            gh issue create --title "Nightly eval gate failed" \
+              --label nightly-gate --body "$body"
+          fi

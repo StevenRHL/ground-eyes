@@ -1,0 +1,139 @@
+# Merge to main: re-run the full gate, publish images, deploy if a target is
+# configured (MVP.md section 9).
+#
+# Images go to GitHub Container Registry with the repository's own
+# GITHUB_TOKEN, so publishing needs no secret and no account setup. Deploying
+# does: see the `deploy` job and infra/docker/README.md.
+name: cd
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Call the deploy hook (if DEPLOY_HOOK_URL is set)"
+        type: boolean
+        default: true
+
+# Deploys are serialised and never cancelled: two overlapping deploys of the
+# same service is worse than waiting.
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The same checks a PR runs, on the merge commit, before anything is
+  # published. Nothing downstream runs if this fails.
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    name: publish ${{ matrix.target }}
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [api, worker, viewer]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # metadata-action lowercases the image name for us: `ghcr.io` rejects
+      # the capitals in `StevenRHL/ground-eyes`.
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/${{ matrix.target }}
+          tags: |
+            type=raw,value=latest
+            type=raw,value=main
+            type=sha,format=long
+          labels: |
+            org.opencontainers.image.title=ground-eyes-${{ matrix.target }}
+            org.opencontainers.image.description=Ground Eyes ${{ matrix.target }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          target: ${{ matrix.target }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
+      # Pull the digest that was just pushed and run it, so what is published
+      # is what gets smoke tested - not a local build that happened to work.
+      - name: Smoke test the published image
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.target }}@${{ steps.build.outputs.digest }}
+        run: |
+          image=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
+          docker run --rm "$image"
+          echo "published $image" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: deploy
+    needs: images
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'push' || inputs.deploy }}
+    steps:
+      # The deploy target is Steven's call (GE-0024). Until one is chosen this
+      # job is a no-op that says so, rather than a red X on every merge: the
+      # secret is the switch. Any host with a deploy webhook works - Render
+      # ("Deploy Hook"), Railway, Fly via a proxy - because all this does is
+      # POST to it and report the status.
+      - name: Is a deploy target configured?
+        id: target
+        env:
+          HOOK: ${{ secrets.DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$HOOK" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Deploy skipped"
+              echo
+              echo "No \`DEPLOY_HOOK_URL\` secret is set, so there is nothing to deploy to."
+              echo "The images for this commit are published to GHCR and can be pulled by hand."
+              echo "Add the secret to turn this job on: see \`infra/docker/README.md\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Call the deploy hook
+        if: steps.target.outputs.configured == 'true'
+        env:
+          HOOK: ${{ secrets.DEPLOY_HOOK_URL }}
+        run: |
+          status=$(curl --silent --show-error --fail-with-body \
+            --retry 3 --retry-delay 5 --max-time 60 \
+            --output response.txt --write-out '%{http_code}' \
+            -X POST "$HOOK")
+          echo "deploy hook returned HTTP $status"
+          head -c 2000 response.txt || true
+          {
+            echo "### Deployed"
+            echo
+            echo "Deploy hook returned HTTP $status for \`${{ github.sha }}\`."
+          } >> "$GITHUB_STEP_SUMMARY"

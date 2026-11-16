@@ -1,0 +1,50 @@
+# The whole stack, locally (GE-0027):
+#
+#   docker compose -f infra/compose.yaml up --build
+#
+# All three images build from infra/docker/Dockerfile, one target each, with
+# the repo root as the build context. Today each container runs its image's
+# placeholder check and exits 0, because the service, worker and viewer are
+# still empty packages (GE-0022, GE-0023). The ports, names and wiring are
+# here so those tickets only have to replace a `command`.
+name: ground-eyes
+
+services:
+  api:
+    build: &build
+      context: ..
+      dockerfile: infra/docker/Dockerfile
+      target: api
+    image: ground-eyes/api:dev
+    ports:
+      - "8000:8000"
+    environment:
+      GE_LOG_LEVEL: ${GE_LOG_LEVEL:-info}
+    # GE-0022 replaces this with the server, and uncomments the healthcheck
+    # against the /health endpoint from MVP.md section 6.7.
+    # healthcheck:
+    #   test: ["CMD", "python", "-c", "import urllib.request;
+    #          urllib.request.urlopen('http://localhost:8000/health')"]
+    #   interval: 10s
+
+  worker:
+    build:
+      <<: *build
+      target: worker
+    image: ground-eyes/worker:dev
+    environment:
+      GE_LOG_LEVEL: ${GE_LOG_LEVEL:-info}
+    depends_on:
+      - api
+
+  viewer:
+    build:
+      <<: *build
+      target: viewer
+    image: ground-eyes/viewer:dev
+    ports:
+      - "8501:8501"
+    environment:
+      GE_API_URL: http://api:8000
+    depends_on:
+      - api
