@@ -22,7 +22,8 @@ notebooks and the caches out of it.
 (MVP.md section 10: the FastAPI service is GE-0022, the viewer GE-0023). Each
 image's `CMD` therefore imports its package, prints a line and exits 0 — which
 is a genuine check that the image is installed correctly, and is what CI's
-smoke test and `docker compose up` run today.
+smoke test and `docker compose up` run today. Every image drops to the
+non-root `ground` user before its `CMD`.
 
 When those tickets land, replace the `CMD` with the real one
 (`uvicorn ge_api.app:app --host 0.0.0.0 --port 8000`,
@@ -45,7 +46,7 @@ docker pull ghcr.io/stevenrhl/ground-eyes/api:latest
 |---|---|
 | `latest`, `main`, `sha-<sha>` | `cd.yml`, on merge to `main` |
 | `v0.1.0`, `0.1.0`, `latest` | `release.yml`, on a release tag |
-| `v0.1.0-rc.1`, `0.1.0` | `release.yml`, on a prerelease tag (`latest` does not move) |
+| `v0.1.0-rc.1` only | `release.yml`, on a prerelease tag: neither `0.1.0` nor `latest` moves |
 
 ## Turning the deploy on
 

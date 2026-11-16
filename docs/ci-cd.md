@@ -63,12 +63,13 @@ git tag v0.1.0 && git push origin v0.1.0
    equal `project.version` in the root `pyproject.toml` *and* in all five
    workspace members. A mistyped or un-bumped tag fails in seconds, before a
    full test run. A suffix (`v0.1.0-rc.1`) makes it a prerelease: same base
-   version, and `latest` does not move.
+   version, and neither the bare version nor `latest` moves - `0.1.0` has to
+   mean the release, not a release candidate.
 2. `verify` — `ci.yml`.
 3. `wheels` — `uv build --all-packages`, uploaded as an artifact and attached
    to the release.
-4. `images` — the same three images, tagged with the tag, the bare version,
-   the commit, and `latest` for a real release.
+4. `images` — the same three images, tagged with the tag and the commit, plus
+   the bare version and `latest` for a real release.
 5. `publish` — a changelog from the commits since the previous `v*` tag, the
    image coordinates, and the model card if `docs/model-card.md` exists (it
    does not yet: there is no trained model, GE-0016 onwards).
@@ -117,6 +118,7 @@ uv run python experiments/nightly_eval.py --strips 12 --json metrics.json
 - Actions are pinned by major tag (`actions/checkout@v4`,
   `docker/build-push-action@v6`); Docker layers are cached per target through
   the GitHub Actions cache.
+- Images run as the non-root `ground` user (uid 10001).
 - Workflow permissions are least-privilege per job: `contents: read`
   everywhere by default, `packages: write` only where images are pushed,
   `contents: write` only to create a release, `issues: write` only on the

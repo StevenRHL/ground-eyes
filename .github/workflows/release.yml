@@ -129,10 +129,11 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}/${{ matrix.target }}
-          # `latest` only moves for a real release, never for a prerelease.
+          # Neither the bare version nor `latest` moves for a prerelease:
+          # `0.1.0` has to mean the release, not a release candidate.
           tags: |
             type=raw,value=${{ github.ref_name }}
-            type=raw,value=${{ needs.version.outputs.version }}
+            type=raw,value=${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.prerelease == 'false' }}
             type=raw,value=latest,enable=${{ needs.version.outputs.prerelease == 'false' }}
             type=sha,format=long
           labels: |

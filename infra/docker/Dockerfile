@@ -30,6 +30,9 @@ ENV UV_LINK_MODE=copy \
     PYTHONDONTWRITEBYTECODE=1 \
     PATH=/app/.venv/bin:$PATH
 WORKDIR /app
+# A published image should not run as root. uv still syncs as root (it writes
+# /app/.venv), and each target drops to this user for its CMD.
+RUN useradd --create-home --uid 10001 ground
 COPY . .
 
 # One stage per deployable. `--package` installs just that member and its
@@ -46,13 +49,16 @@ COPY . .
 FROM base AS api
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --package ge-api
 EXPOSE 8000
+USER ground
 CMD ["python", "-c", "import ge_api; print('ge-api image ok; the FastAPI app lands with GE-0022')"]
 
 FROM base AS worker
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --package ge-worker
+USER ground
 CMD ["python", "-c", "import ge_worker; print('ge-worker image ok; the job runner lands with GE-0022')"]
 
 FROM base AS viewer
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --package ge-viewer
 EXPOSE 8501
+USER ground
 CMD ["python", "-c", "import ge_viewer; print('ge-viewer image ok; the Streamlit app lands with GE-0023')"]
