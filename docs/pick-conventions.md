@@ -98,20 +98,33 @@ pad in the same stress field. So:
 The two wells are therefore loaded into one consistent frame, which is what
 makes a cross-well test meaningful at all.
 
-## Still to confirm at the GE-0010 gate
+## What the GE-0010 gate settled, and what it did not
 
-This is derived from the pick logs alone. The alignment check draws these picks
-as sinusoids over the real FMI images, which tests the conclusion directly: a
-90-degree azimuth error puts the deepest point of every sinusoid a quarter turn
-from the feature it should sit on, and a 180-degree error puts it half a turn
-away. If the overlay disagrees with what is written here, **the overlay wins**
-and this document gets corrected.
+The alignment check (experiment 2, `docs/results.md`) drew these picks as
+sinusoids over the real processed 16A image. Two things came out of it.
 
-The apparent/true distinction matters there too: the image shows apparent dip,
-so drawing a true dip straight onto an image from a hole deviated 30 degrees
-will not fit. 16B publishes both; 16A publishes only the true pair, so its
-apparent values have to be computed from `HDev`/`HAzi`, which are in the well's
-log set rather than the pick spreadsheet.
+**Depths line up; no shift is applied.** Conductive picks land on anomalously
+conductive pixels and resistive picks on anomalously resistive ones, at a
+depth shift indistinguishable from zero (t = +3.8 over 286 picks). The pick
+log and the image share a depth reference, so neither loader applies a
+correction.
+
+**The azimuth convention is still unconfirmed by the image.** Turning each
+sinusoid half a turn - which keeps every depth the trace passes through and
+changes only which way it faces - scores the same. The same measurement, run
+unchanged over synthetic strips with planted traces, does recover the azimuth,
+so this is a property of the real image rather than of the method. Candidates
+for why, in the order worth trying: the image's own azimuth reference is
+highside rather than north and the relative bearing has to be applied first;
+the trace is thinner than the band being scored, so a half-turn error still
+samples the same disturbed rock; or the published azimuths are offset by
+something other than half a turn.
+
+So everything above still rests on the 16B log's internal consistency, which
+is strong evidence but is not the image. Until that is closed out, the
+reader's `azimuth_reference` for the 16A image stays `unknown` rather than
+being assumed, and no orientation number should be reported as validated
+against the image.
 
 ## Class mapping
 

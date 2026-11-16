@@ -1,0 +1,41 @@
+# Settings for the pick-alignment gate (GE-0010).
+#
+# This is the check that the real data is usable at all: expert picks drawn as
+# sinusoids have to sit on the features they claim. Every number below changes
+# what "sit on" means, so none of them is hard-coded in `dipnet.eval.alignment`.
+
+# Half-height of the image window scored around each pick, in metres. Wide
+# enough that a whole sinusoid fits at any shift searched, narrow enough that
+# the window's own statistics are local to the pick.
+half_window_m: 1.2
+
+# How close a pixel must be to the predicted trace to count as on it, in
+# metres. The image samples every 2.5 mm, so +/- 5 mm is about four rows: a
+# real fracture trace is a few millimetres wide, and a tighter band would be
+# measuring the picker's depth precision rather than the feature.
+trace_tolerance_m: 0.005
+
+# Depth shifts searched between the pick log and the image, in metres. A
+# constant shift per well is the thing GE-0010 exists to fit.
+shift_limit_m: 0.6
+shift_step_m: 0.01
+
+# Dips scored. Below the minimum a sinusoid is nearly a straight line, so its
+# azimuth carries no information; above the maximum its amplitude is taller
+# than the window and most of the trace is missing. Induced fractures are
+# excluded in code: they are near-vertical by definition.
+min_dip_deg: 20.0
+max_dip_deg: 70.0
+
+# A window needs this fraction of live pixels to be worth scoring. The
+# processed 16A image has four pads covering about half the wall, so this is
+# deliberately below a half.
+min_coverage: 0.4
+
+# A trace needs this many live pixels before its mean says anything.
+min_trace_pixels: 100
+
+# Whether high pixel values mean conductive. The processed 16A image is in
+# 1/OHMM, so they do; a resistivity image would set this false and the
+# expected polarity of every pick type flips with it.
+image_is_conductivity: true

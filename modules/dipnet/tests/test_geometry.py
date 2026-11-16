@@ -21,11 +21,14 @@ from dipnet.geometry import (
     MAX_DIP_DEG,
     Plane,
     amplitude_m,
+    apparent_to_true,
+    borehole_frame,
     dip_from_amplitude_deg,
     orientation_error_deg,
     plane_from_sinusoid,
     plane_normal,
     sinusoid_depth_m,
+    true_to_apparent,
     wrap_azimuth_deg,
 )
 from hypothesis import assume, given, settings
@@ -34,6 +37,10 @@ from hypothesis import strategies as st
 HOLE_D = 0.2159  # 8.5 in in metres, a common FMI hole size
 MAX_SYNTH_DIP_DEG = 85.0  # the generator's dip range (MVP.md section 6.1)
 FLAT_DIP_TOL_DEG = 1e-6  # below this, azimuth carries no information
+HALF_TURN = 180.0
+ROUND_TRIP_TOL_DEG = 1e-6
+MIN_DEVIATION_EFFECT_DEG = 10.0
+MAX_HOLE_DEVIATION_DEG = 80.0
 
 dips = st.floats(min_value=0.0, max_value=MAX_SYNTH_DIP_DEG, allow_nan=False)
 azimuths = st.floats(min_value=0.0, max_value=360.0, exclude_max=True, allow_nan=False)
@@ -243,3 +250,85 @@ class TestPlaneValidation:
         plane = Plane(z0_m=0.0, dip_deg=10.0, azimuth_deg=0.0)
         with pytest.raises(AttributeError):
             plane.dip_deg = 20.0  # type: ignore[misc]
+
+
+class TestBoreholeFrame:
+    """Apparent (borehole-frame) and true (geological) attitudes.
+
+    A deviated hole shows a feature at an apparent attitude that is not its
+    geological one. FORGE 16A reaches 69 degrees of deviation, so this is the
+    difference between a sinusoid that sits on the feature and one that does
+    not.
+    """
+
+    def test_the_frame_is_orthonormal(self) -> None:
+        highside, across, axis = borehole_frame(30.0, 110.0)
+        for vector in (highside, across, axis):
+            assert float(np.linalg.norm(vector)) == pytest.approx(1.0)
+        assert float(np.dot(highside, across)) == pytest.approx(0.0, abs=1e-12)
+        assert float(np.dot(highside, axis)) == pytest.approx(0.0, abs=1e-12)
+        assert float(np.dot(across, axis)) == pytest.approx(0.0, abs=1e-12)
+
+    def test_highside_points_upward(self) -> None:
+        highside, _, _ = borehole_frame(40.0, 250.0)
+        assert highside[2] < 0.0, "down is positive, so highside has a negative z"
+
+    def test_a_vertical_hole_has_axis_straight_down(self) -> None:
+        _, _, axis = borehole_frame(0.0, 0.0)
+        assert np.allclose(axis, [0.0, 0.0, 1.0])
+
+    def test_a_vertical_hole_still_returns_a_usable_frame(self) -> None:
+        # There is no highside in a vertical hole; the frame must not be NaN.
+        highside, across, _ = borehole_frame(0.0, 123.0)
+        assert np.isfinite(highside).all()
+        assert np.isfinite(across).all()
+
+    @pytest.mark.parametrize("bad", [-1.0, 181.0])
+    def test_an_impossible_deviation_is_rejected(self, bad: float) -> None:
+        with pytest.raises(ValueError, match="deviation"):
+            borehole_frame(bad, 0.0)
+
+    def test_in_a_vertical_hole_apparent_equals_true(self) -> None:
+        for dip, azimuth in ((0.0, 0.0), (35.0, 120.0), (80.0, 350.0)):
+            assert apparent_to_true(dip, azimuth, 0.0, 0.0) == pytest.approx((dip, azimuth))
+            assert true_to_apparent(dip, azimuth, 0.0, 0.0) == pytest.approx((dip, azimuth))
+
+    @given(
+        dip=st.floats(min_value=0.0, max_value=MAX_SYNTH_DIP_DEG),
+        azimuth=azimuths,
+        deviation=st.floats(min_value=0.0, max_value=MAX_HOLE_DEVIATION_DEG),
+        hole_azimuth=azimuths,
+    )
+    @settings(max_examples=200)
+    def test_the_two_conversions_are_inverses(
+        self, dip: float, azimuth: float, deviation: float, hole_azimuth: float
+    ) -> None:
+        apparent_dip, apparent_azimuth = true_to_apparent(dip, azimuth, deviation, hole_azimuth)
+        back_dip, back_azimuth = apparent_to_true(
+            apparent_dip, apparent_azimuth, deviation, hole_azimuth
+        )
+        # Compared as planes, not as a dip and an azimuth separately. Azimuth
+        # is ill-conditioned for a near-flat plane and in a near-vertical hole,
+        # so asserting on it directly would be testing floating point rather
+        # than the conversion. This is the same reason the headline orientation
+        # metric is the angle between normals (MVP.md section 3).
+        original = Plane(z0_m=0.0, dip_deg=dip, azimuth_deg=azimuth)
+        recovered = Plane(z0_m=0.0, dip_deg=back_dip, azimuth_deg=back_azimuth)
+        assert orientation_error_deg(original, recovered) < ROUND_TRIP_TOL_DEG
+
+    def test_it_reproduces_the_published_16b_conversion(self) -> None:
+        """The row that proved the convention in docs/pick-conventions.md.
+
+        Apparent 47.1969 deg at 157.1090 deg from highside, in a hole deviated
+        30.0895 deg towards 110.9364, is published as true dip 75.5790 towards
+        273.7982.
+        """
+        dip, azimuth = apparent_to_true(47.1969, 157.1090, 30.0895, 110.9364)
+        assert dip == pytest.approx(75.5790, abs=1e-3)
+        assert azimuth == pytest.approx(273.7982, abs=1e-3)
+
+    def test_a_deviated_hole_really_does_change_the_attitude(self) -> None:
+        # Guards against the conversion quietly becoming a no-op.
+        straight = true_to_apparent(40.0, 90.0, 0.0, 0.0)
+        deviated = true_to_apparent(40.0, 90.0, 60.0, 0.0)
+        assert abs(deviated[0] - straight[0]) > MIN_DEVIATION_EFFECT_DEG

@@ -39,6 +39,7 @@ import numpy.typing as npt
 from dipnet.geometry import FULL_TURN_DEG
 
 __all__ = [
+    "ABSENT_VALUES",
     "DLIS_ABSENT_VALUE",
     "AzimuthReference",
     "ReadOptions",
@@ -76,8 +77,12 @@ it as inches would scale every depth by ten.
 """
 
 # Channel names SLB's FMI processing uses for the image itself. Checked in
-# order; the first one present wins.
+# order; the first one present wins. The TB_IMAGE_* pair comes first because
+# it is the processed FORGE 16A deliverable, and its dynamic version is the
+# one the published picks were made on (:mod:`dipnet.io.forge`).
 _IMAGE_CHANNELS: Final = (
+    "TB_IMAGE_DYNAMIC_FINAL",
+    "TB_IMAGE_STATIC_FINAL",
     "FMI_DYN",
     "FMI_STAT",
     "IMAGE",
@@ -99,6 +104,14 @@ parameter saying so, and nothing in DLIS requires it. So it is never applied
 automatically - a caller passes ``no_data=DLIS_ABSENT_VALUE`` once they have
 confirmed it for the file in hand. Applying it unasked would punch holes in any
 log that legitimately records that value.
+"""
+
+ABSENT_VALUES: Final = (DLIS_ABSENT_VALUE, -9999.0)
+"""Every absent-sample sentinel seen in the FORGE products.
+
+The raw 16A button log uses ``-999.25``; the processed image uses ``-9999``.
+Neither file declares its own, so the pair is offered as a convenience for a
+caller who has confirmed which applies - it is still never applied unasked.
 """
 
 _IMAGE_NDIM: Final = 2
@@ -239,13 +252,13 @@ def depth_to_metres(values: npt.ArrayLike, unit: str) -> FloatArray:
 def assemble_image(
     raw: npt.ArrayLike,
     *,
-    no_data: float | None = None,
+    no_data: float | Sequence[float] | None = None,
     azimuth_deg: npt.ArrayLike | None = None,
 ) -> tuple[FloatArray, FloatArray, BoolArray]:
     """Turn a raw ``(depth, button)`` array into an image, azimuth axis and mask.
 
-    ``no_data`` is the file's null value, if it declares one; samples equal to
-    it become ``NaN``. ``NaN`` in the raw array is treated as no-data too,
+    ``no_data`` is the file's null value, or several of them, if it declares
+    any; samples equal to one become ``NaN``. ``NaN`` in the raw array is treated as no-data too,
     which is how `dlisio` represents absent samples.
 
     When no azimuth axis is given, buttons are assumed to be evenly spaced
@@ -259,8 +272,10 @@ def assemble_image(
         raise DlisError("the image array is empty")
 
     missing = ~np.isfinite(image)
-    if no_data is not None and np.isfinite(no_data):
-        missing |= image == no_data
+    sentinels = (no_data,) if isinstance(no_data, (int, float)) else (no_data or ())
+    for sentinel in sentinels:
+        if np.isfinite(sentinel):
+            missing |= image == sentinel
     image = np.where(missing, np.nan, image)
 
     columns = image.shape[1]
@@ -311,8 +326,8 @@ class ReadOptions:
     depth_channel: str | None = None
     azimuth_reference: AzimuthReference = AzimuthReference.UNKNOWN
     frame_index: int = 0
-    no_data: float | None = None
-    """Absent-sample sentinel. See :data:`DLIS_ABSENT_VALUE`."""
+    no_data: float | Sequence[float] | None = None
+    """Absent-sample sentinel, or several. See :data:`DLIS_ABSENT_VALUE`."""
 
     hole_diameter_m: float | None = None
     """Bit or calliper diameter, needed to turn an amplitude into a dip."""

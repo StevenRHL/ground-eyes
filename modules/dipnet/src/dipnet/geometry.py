@@ -36,11 +36,14 @@ __all__ = [
     "MAX_DIP_DEG",
     "Plane",
     "amplitude_m",
+    "apparent_to_true",
+    "borehole_frame",
     "dip_from_amplitude_deg",
     "orientation_error_deg",
     "plane_from_sinusoid",
     "plane_normal",
     "sinusoid_depth_m",
+    "true_to_apparent",
     "wrap_azimuth_deg",
 ]
 
@@ -54,6 +57,9 @@ FULL_TURN_DEG = 360.0
 
 HALF_TURN_DEG = 180.0
 """Half a turn: the azimuth shift that negating a sinusoid's amplitude amounts to."""
+
+_VERTICAL_HOLE_TOLERANCE = 1e-9
+"""Below this, a hole is vertical and has no highside direction."""
 
 
 def wrap_azimuth_deg(azimuth_deg: float) -> float:
@@ -197,3 +203,106 @@ def orientation_error_deg(predicted: Plane, expert: Plane) -> float:
     return math.degrees(
         2.0 * math.atan2(float(np.linalg.norm(a - b)), float(np.linalg.norm(a + b)))
     )
+
+
+def borehole_frame(
+    deviation_deg: float,
+    hole_azimuth_deg: float,
+) -> tuple[FloatArray, FloatArray, FloatArray]:
+    """Unit vectors of the borehole frame, as ``(highside, across, axis)``.
+
+    ``axis`` points along the hole in the drilling direction, ``highside`` is
+    the up-facing direction perpendicular to it, and ``across`` completes a
+    right-handed set. All in earth coordinates ``(north, east, down)``.
+
+    This is the frame an unrolled image is actually drawn in: a feature's trace
+    on the image is its apparent attitude relative to the hole, not its
+    geological attitude. For a vertical hole the two coincide, which is why the
+    distinction is easy to miss and expensive to get wrong - FORGE 16A reaches
+    69 degrees of deviation.
+    """
+    if not 0.0 <= deviation_deg <= HALF_TURN_DEG:
+        raise ValueError(f"hole deviation must be in [0, 180], got {deviation_deg}")
+    deviation = math.radians(deviation_deg)
+    hole_azimuth = math.radians(wrap_azimuth_deg(hole_azimuth_deg))
+    axis = np.array(
+        [
+            math.sin(deviation) * math.cos(hole_azimuth),
+            math.sin(deviation) * math.sin(hole_azimuth),
+            math.cos(deviation),
+        ],
+        dtype=np.float64,
+    )
+    up = np.array([0.0, 0.0, -1.0])
+    highside = up - float(np.dot(up, axis)) * axis
+    norm = float(np.linalg.norm(highside))
+    # A perfectly vertical hole has no highside; north stands in for it, which
+    # is the convention an unoriented tool in a vertical hole uses.
+    highside = np.array([1.0, 0.0, 0.0]) if norm < _VERTICAL_HOLE_TOLERANCE else highside / norm
+    return highside, np.cross(axis, highside), axis
+
+
+def apparent_to_true(
+    apparent_dip_deg: float,
+    apparent_azimuth_deg: float,
+    deviation_deg: float,
+    hole_azimuth_deg: float,
+) -> tuple[float, float]:
+    """Convert a borehole-frame attitude to a geological one.
+
+    ``apparent_azimuth_deg`` is measured clockwise from borehole highside, and
+    ``apparent_dip_deg`` from the plane perpendicular to the hole axis - the
+    convention the published FORGE logs use, verified against well 16B to
+    within 1e-4 degrees (``docs/pick-conventions.md``).
+
+    Returns ``(true dip, true dip azimuth)`` in degrees.
+    """
+    highside, across, axis = borehole_frame(deviation_deg, hole_azimuth_deg)
+    theta = math.radians(apparent_dip_deg)
+    alpha = math.radians(apparent_azimuth_deg)
+    local = (
+        math.sin(theta) * math.cos(alpha),
+        math.sin(theta) * math.sin(alpha),
+        -math.cos(theta),
+    )
+    normal = local[0] * highside + local[1] * across + local[2] * axis
+    return _attitude_from_normal(normal)
+
+
+def true_to_apparent(
+    dip_deg: float,
+    azimuth_deg: float,
+    deviation_deg: float,
+    hole_azimuth_deg: float,
+) -> tuple[float, float]:
+    """Convert a geological attitude to the borehole frame the image is drawn in.
+
+    The inverse of :func:`apparent_to_true`. This is what an expert pick has to
+    go through before it can be drawn over an image from a deviated hole.
+    """
+    plane = Plane(z0_m=0.0, dip_deg=dip_deg, azimuth_deg=azimuth_deg)
+    normal = plane_normal(plane)
+    highside, across, axis = borehole_frame(deviation_deg, hole_azimuth_deg)
+    local = np.array(
+        [
+            float(np.dot(normal, highside)),
+            float(np.dot(normal, across)),
+            float(np.dot(normal, axis)),
+        ]
+    )
+    return _attitude_from_normal(local)
+
+
+def _attitude_from_normal(normal: npt.ArrayLike) -> tuple[float, float]:
+    """Dip and dip azimuth of the plane with this normal, in degrees.
+
+    The normal is folded into the upward half first. Without that, the same
+    plane yields azimuths 180 degrees apart depending on which pole was
+    handed in - a discrepancy that shows up on roughly a third of real picks.
+    """
+    vector = np.asarray(normal, dtype=np.float64)
+    if vector[2] > 0.0:
+        vector = -vector
+    dip = math.degrees(math.acos(min(1.0, abs(float(vector[2])))))
+    azimuth = wrap_azimuth_deg(math.degrees(math.atan2(float(vector[1]), float(vector[0]))))
+    return dip, azimuth
