@@ -26,9 +26,12 @@ permissions:
 env:
   UV_VERSION: "0.13.8"
 
+# Job ids are deliberately also the check names: branch protection on `main`
+# matches required status checks by string, and `main` requires `checks`. A
+# `name:` here would rename the check run and leave that requirement waiting
+# forever for a context nobody reports.
 jobs:
   checks:
-    name: lint, types, tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +63,6 @@ jobs:
         run: uv run python tickets/validate_tickets.py
 
   fixture-eval:
-    name: scoring pipeline on fixtures
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -99,7 +101,6 @@ jobs:
           retention-days: 14
 
   images:
-    name: image (${{ matrix.target }})
     # Private-repo Actions minutes are finite, so images build on pull
     # requests rather than on every push to every branch; a branch push still
     # gets the full checks job above. `github.workflow` is the *caller's* name

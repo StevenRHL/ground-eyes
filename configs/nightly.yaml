@@ -15,6 +15,11 @@
 # Raise them when a better pipeline lands (GE-0016 onwards). Never lower one to
 # make a night pass - that hides exactly what this file exists to catch.
 #
+# The synthetic bounds assume the default 6 strips at seed 0, which is what
+# the schedule runs; a different --strips is a different population and will
+# read differently (fewer strips are noisier, not easier). The fixture run has
+# no such knob - it is one fixed window.
+#
 # Measured 2026-11-16, Hough baseline, 6 synthetic strips at seed 0 and the
 # committed 5 m window of real 16A FMI:
 #   synthetic  f1 0.731  recall 0.905  orientation median 42.6  P90 82.9
