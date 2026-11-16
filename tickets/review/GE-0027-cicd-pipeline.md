@@ -49,13 +49,23 @@ pass and fail paths, `uv build --all-packages`). Docker is not installed on
 this machine, so the images are built and smoke-tested in Actions rather than
 here.
 
-Verification status — **this section gets the run links once each has run**:
+Verified by running, not by reading:
 
-- `ci` on the PR: pending.
-- `release` on a throwaway prerelease tag: pending.
-- `cd` on the merge to `main`: pending (needs the merge).
-- `nightly-eval` by manual dispatch: pending (`workflow_dispatch` only becomes
-  available once the file is on the default branch).
+- **`ci`** — green on PR #22 (run 43830093749): `checks`, `fixture-eval`, and
+  all three `images` builds with their smoke runs. The gate's numbers on
+  ubuntu/x86 match the macOS/arm64 numbers in `configs/nightly.yaml` to three
+  decimal places, so the thresholds are not platform-local.
+- **`release`** — green on throwaway prerelease tag `v0.1.0-ci-verify` (run
+  43830109238): the tag-vs-version check, the gate, 10 wheels and sdists
+  attached, three images pushed to GHCR, a changelog, and the model-card
+  section correctly saying why there is no model card. Release and tag deleted
+  afterwards; `gh release list` and `git ls-remote --tags` are both empty.
+- **`verify / image` was skipped in that run**, which is the point:
+  `github.workflow` is the caller's name in a reusable run, so `cd`/`release`
+  do not rebuild what they are about to build themselves.
+- **`cd`** — pending the merge (it only triggers on `main`).
+- **`nightly-eval`** — pending the merge (`workflow_dispatch` needs the file on
+  the default branch).
 
 Gate thresholds are the Hough baseline's current numbers with a little slack
 (`configs/nightly.yaml` records what was measured and when). They are
