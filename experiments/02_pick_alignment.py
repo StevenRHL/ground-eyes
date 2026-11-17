@@ -346,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.interval
         else busiest_intervals(picks, image)
     )
-    overlay = overlay_figure(image, picks, survey, intervals)  # type: ignore[arg-type]
+    overlay = overlay_figure(image, picks, survey, intervals)
     shift = shift_figure(report)
     print(f"\n{report.as_markdown()}\n")
     print(f"figures: {overlay}, {shift}")

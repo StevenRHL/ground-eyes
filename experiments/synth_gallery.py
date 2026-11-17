@@ -32,6 +32,7 @@ import numpy as np  # noqa: E402
 from dipnet.io.dlis import FmiImage, read_fmi  # noqa: E402
 from dipnet.io.registry import load_registry, repo_root  # noqa: E402
 from dipnet.synth import SynthConfig, generate  # noqa: E402
+from matplotlib.axes import Axes  # noqa: E402
 
 log = logging.getLogger("synth_gallery")
 
@@ -43,7 +44,7 @@ GREY: Final = "YlOrBr_r"
 """FMI products are conventionally shown on a warm scale, dark = conductive."""
 
 
-def _show(axis: plt.Axes, strip: FmiImage, title: str) -> None:
+def _show(axis: Axes, strip: FmiImage, title: str) -> None:
     """Draw one strip, leaving pad gaps blank rather than interpolated."""
     image = np.ma.masked_invalid(strip.image)
     finite = strip.image[np.isfinite(strip.image)]

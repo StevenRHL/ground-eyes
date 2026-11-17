@@ -31,15 +31,26 @@ import argparse
 import json
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 import yaml
 from dipnet.baseline import BaselineConfig, run_baseline
-from dipnet.eval import EvalConfig, EvalReport, evaluate
-from dipnet.io.fixtures import IMAGE_WINDOW_M, load_image_fixture, load_window_picks
+from dipnet.eval import (
+    BOREHOLE_FRAME,
+    EvalConfig,
+    EvalReport,
+    evaluate,
+    to_borehole_frame,
+)
+from dipnet.io.fixtures import (
+    IMAGE_WINDOW_M,
+    load_image_fixture,
+    load_survey_fixture,
+    load_window_picks,
+)
 from dipnet.io.picks import Pick
 from dipnet.io.registry import repo_root
 from dipnet.synth import SynthConfig, SyntheticStrip, generate
@@ -61,6 +72,52 @@ The DLIS header spells the same well ``Forge 16A(78)-32``, and matching refuses
 to pair picks whose well names differ, so the pick log's spelling wins here
 (the same choice the fixture tests make).
 """
+
+
+class GateScore(Protocol):
+    """The detection numbers a threshold may name."""
+
+    @property
+    def f1(self) -> float: ...
+    @property
+    def precision(self) -> float: ...
+    @property
+    def recall(self) -> float: ...
+    @property
+    def n_matched(self) -> int: ...
+    @property
+    def n_expert(self) -> int: ...
+
+
+class GateOrientation(Protocol):
+    """The orientation numbers a threshold may name."""
+
+    @property
+    def median_deg(self) -> float: ...
+    @property
+    def p90_deg(self) -> float: ...
+    @property
+    def within_deg(self) -> Mapping[float, float]: ...
+
+
+class GateReport(Protocol):
+    """Everything the gate reads off a run, and nothing else.
+
+    Stated as a protocol rather than as `EvalReport` because this is the gate's
+    actual dependency: four pieces of surface. Writing it down means a test can
+    hand the gate a small stand-in honestly instead of silencing the type
+    checker, and it keeps the gate from quietly growing a dependency on the
+    whole report.
+    """
+
+    @property
+    def name(self) -> str: ...
+    @property
+    def headline(self) -> GateScore: ...
+    @property
+    def orientation(self) -> GateOrientation: ...
+
+    def as_markdown(self) -> str: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,23 +187,45 @@ def run_synthetic(*, seed: int, strips: int, config: BaselineConfig) -> EvalRepo
         predicted += [_shifted(pick, base) for pick in result.picks]
         expected += [_shifted(pick, base) for pick in truth_picks(strip, well)]
         offset += (high - low) + STRIP_GAP_M
-    return evaluate(predicted, expected, config=EvalConfig.from_yaml(), name=RUN_SYNTHETIC)
+    # The generator draws its planes onto the image directly, so its truth is
+    # already in the borehole frame and needs no rotation.
+    return evaluate(
+        predicted,
+        expected,
+        config=EvalConfig.from_yaml(),
+        name=RUN_SYNTHETIC,
+        frame=BOREHOLE_FRAME,
+    )
 
 
 def run_fixture(*, config: BaselineConfig) -> EvalReport:
-    """The baseline over the committed real 16A window and its published picks."""
+    """The baseline over the committed real 16A window and its published picks.
+
+    The published picks are geological attitudes and the baseline reads the
+    image, so the picks are rotated into the borehole frame before anything is
+    compared. Skipping that step was GE-0028: over this window the rotation
+    moves each pick's normal by a median of 75 degrees, so the orientation
+    figure it produced was not an error measurement at all.
+    """
     image = load_image_fixture()
-    expert = list(load_window_picks())
+    survey = load_survey_fixture()
+    expert = to_borehole_frame(load_window_picks(), survey)
     result = run_baseline(image, config, well=FIXTURE_WELL)
     low, high = IMAGE_WINDOW_M
     log.info(
-        "fixture window %.1f-%.1f m: %d expert pick(s), %d predicted",
+        "fixture window %.1f-%.1f m: %d expert pick(s) rotated to the borehole frame, %d predicted",
         low,
         high,
         len(expert),
         len(result.picks),
     )
-    return evaluate(list(result.picks), expert, config=EvalConfig.from_yaml(), name=RUN_FIXTURE)
+    return evaluate(
+        list(result.picks),
+        expert,
+        config=EvalConfig.from_yaml(),
+        name=RUN_FIXTURE,
+        frame=BOREHOLE_FRAME,
+    )
 
 
 def load_thresholds(path: Path = THRESHOLDS_PATH) -> dict[str, dict[str, float]]:
@@ -162,10 +241,10 @@ def load_thresholds(path: Path = THRESHOLDS_PATH) -> dict[str, dict[str, float]]
     return runs
 
 
-def _measured(report: EvalReport) -> dict[str, float]:
+def _measured(report: GateReport) -> dict[str, float]:
     """The metrics a threshold may be written against."""
     score = report.headline
-    return {
+    measured: dict[str, float] = {
         "f1": score.f1,
         "precision": score.precision,
         "recall": score.recall,
@@ -174,9 +253,16 @@ def _measured(report: EvalReport) -> dict[str, float]:
         "matched": float(score.n_matched),
         "expert": float(score.n_expert),
     }
+    # The share within each configured angle, as `orientation_within_<n>deg`.
+    # These are the orientation metrics worth gating on: the median moves with
+    # which side of a bimodal gap it lands on rather than with quality
+    # (GE-0028), so it is reported above but should not carry a bound.
+    for tolerance, share in report.orientation.within_deg.items():
+        measured[f"orientation_within_{tolerance:g}deg"] = share
+    return measured
 
 
-def check_run(report: EvalReport, limits: dict[str, float]) -> list[Check]:
+def check_run(report: GateReport, limits: dict[str, float]) -> list[Check]:
     """Compare one run against its thresholds. Unknown metric names are an error."""
     measured = _measured(report)
     checks: list[Check] = []
@@ -199,7 +285,7 @@ def check_run(report: EvalReport, limits: dict[str, float]) -> list[Check]:
     return sorted(checks, key=lambda check: check.metric)
 
 
-def summary(reports: Sequence[EvalReport], checks: Sequence[Check]) -> str:
+def summary(reports: Sequence[GateReport], checks: Sequence[Check]) -> str:
     """A markdown report for the workflow's job summary."""
     lines = [
         "## Nightly eval gate",

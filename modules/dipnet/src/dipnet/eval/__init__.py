@@ -17,6 +17,7 @@ from dipnet.eval.alignment import (
     PickTrace,
     align_picks,
     picks_in_image,
+    to_borehole_frame,
 )
 from dipnet.eval.config import DEFAULT_CONFIG_PATH, EvalConfig
 from dipnet.eval.matching import Match, MatchResult, match_picks
@@ -30,11 +31,28 @@ from dipnet.eval.metrics import (
     orientation_errors_deg,
     pick_f1,
 )
-from dipnet.eval.report import RESULTS_PATH, EvalReport, evaluate
-from dipnet.eval.results import record_note, record_result, results_header
+from dipnet.eval.report import (
+    BOREHOLE_FRAME,
+    EARTH_FRAME,
+    FRAMES,
+    HEADLINE_WITHIN_DEG,
+    RESULTS_PATH,
+    EvalReport,
+    evaluate,
+)
+from dipnet.eval.results import (
+    ResultsSchemaError,
+    record_note,
+    record_result,
+    results_header,
+)
 
 __all__ = [
+    "BOREHOLE_FRAME",
     "DEFAULT_CONFIG_PATH",
+    "EARTH_FRAME",
+    "FRAMES",
+    "HEADLINE_WITHIN_DEG",
     "AlignmentConfig",
     "AlignmentReport",
     "FEATURE_TYPES",
@@ -47,6 +65,7 @@ __all__ = [
     "OrientationErrors",
     "PickScore",
     "PickTrace",
+    "ResultsSchemaError",
     "align_picks",
     "calibration_error",
     "confusion_matrix",
@@ -58,4 +77,5 @@ __all__ = [
     "record_note",
     "record_result",
     "results_header",
+    "to_borehole_frame",
 ]

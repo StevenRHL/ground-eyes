@@ -20,10 +20,24 @@ min_inliers: 60
 # against depth freely - so its dip would be a guess presented as a measurement.
 min_azimuth_span_deg: 120.0
 
-# Steepest feature fitted. Above about 80 degrees the sinusoid is taller than
-# any sensible window and near-vertical features (drilling-induced ones in
-# particular) are better treated as their own problem.
-max_dip_deg: 80.0
+# Steepest feature fitted. Truly axial features - drilling-induced fractures
+# running parallel to the hole - are still better treated as their own problem
+# than fitted as a sine, because their trace is taller than any window they
+# appear in. But 80 degrees drew that line too low and was costing real
+# features: the generator puts induced fractures at 82-89.5 degrees, and on the
+# held-out synthetic block, raising the ceiling to 85 lifted F1 at 0.1 m from
+# 0.835 to 0.869, recall from 0.742 to 0.799, orientations within 5 degrees
+# from 0.89 to 0.92, and the share of masked pixels explained from 0.88 to
+# 0.92. The fit was underfitting, not being careful.
+#
+# A ceiling of 88 measured better still (F1 0.880, recall 0.819) and is NOT
+# taken. At 88 degrees the amplitude is 3.1 m, nearly five times the height of
+# the strip it is fitted in, so the fit is extrapolating a long way from
+# 120 degrees of azimuth span. That freedom is harmless against the exact mask
+# used here and is exactly what would misfire on a real, noisy predicted mask -
+# which cannot be tested until there is a model to produce one (GE-0016).
+# Revisit this value then, with a real mask, rather than on the simulator.
+max_dip_deg: 85.0
 
 # Most features read off one strip, and RANSAC samples per feature. The
 # iteration count is what makes the fit reproducible rather than approximate:

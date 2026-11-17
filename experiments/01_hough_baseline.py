@@ -30,10 +30,21 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from dipnet.baseline import BaselineConfig, HoughResult, run_baseline  # noqa: E402
-from dipnet.eval import EvalConfig, EvalReport, evaluate, record_result  # noqa: E402
-from dipnet.io.dlis import FmiImage, read_fmi  # noqa: E402
+from dipnet.eval import (  # noqa: E402
+    BOREHOLE_FRAME,
+    EvalConfig,
+    EvalReport,
+    evaluate,
+    picks_in_image,
+    record_result,
+    to_borehole_frame,
+)
+from dipnet.io import forge  # noqa: E402
+from dipnet.io.dlis import ABSENT_VALUES, ReadOptions, read_fmi  # noqa: E402
+from dipnet.io.forge import ForgeDataError  # noqa: E402
 from dipnet.io.picks import Pick, load_picks  # noqa: E402
-from dipnet.io.registry import load_registry, repo_root  # noqa: E402
+from dipnet.io.registry import repo_root  # noqa: E402
+from dipnet.io.survey import read_survey  # noqa: E402
 from dipnet.synth import SynthConfig, SyntheticStrip, generate  # noqa: E402
 
 log = logging.getLogger("experiment-01")
@@ -42,6 +53,8 @@ FIGURE_PATH: Final = repo_root() / "docs" / "figures" / "hough-baseline.png"
 SYNTHETIC_STRIPS: Final = 12
 RUN_NAME_SYNTHETIC: Final = "01-hough-synthetic"
 RUN_NAME_REAL: Final = "01-hough-real"
+IMAGE_CHANNEL: Final = "TB_IMAGE_DYNAMIC_FINAL"
+"""The processed deliverable's image channel: 360 columns of one degree."""
 
 
 def truth_picks(strip: SyntheticStrip, well: str) -> list[Pick]:
@@ -84,7 +97,15 @@ def run_on_synthetic(
         offset += span + 100.0  # a gap no tolerance could bridge
 
     assert first is not None
-    report = evaluate(predicted, expected, config=EvalConfig.from_yaml(), name=RUN_NAME_SYNTHETIC)
+    # The generator draws its planes straight onto the image, so its truth is
+    # already in the frame the image is read in.
+    report = evaluate(
+        predicted,
+        expected,
+        config=EvalConfig.from_yaml(),
+        name=RUN_NAME_SYNTHETIC,
+        frame=BOREHOLE_FRAME,
+    )
     return report, first[0], first[1]
 
 
@@ -100,32 +121,51 @@ def _shifted(pick: Pick, base: float) -> Pick:
     )
 
 
-def real_strip(well_key: str) -> FmiImage | None:
-    directory = repo_root() / load_registry().root / well_key
-    candidates = sorted(directory.rglob("*.dlis")) + sorted(directory.rglob("*.DLIS"))
-    if not candidates:
+def real_image_path() -> Path | None:
+    """The processed 360-column deliverable, or ``None`` if it is not unpacked.
+
+    Not the first DLIS in the directory. Well 16A publishes its through-bit FMI
+    twice, and the file that falls straight out of the archive is the raw button
+    log: 156 numbers per depth in button order, which is not an azimuth axis at
+    all (`dipnet.io.forge`, and the alignment section of `docs/results.md`).
+    Running a Hough transform over sinusoid space on those columns measures
+    nothing.
+    """
+    try:
+        return forge.require_processed_image()
+    except ForgeDataError as error:
         log.warning(
-            "no DLIS under %s; skipping the real-data run. Fetch it with: "
-            "uv run python -m dipnet.io.download --dataset %s --yes",
-            directory,
-            well_key,
+            "%s; skipping the real-data run. Fetch and unpack it with: "
+            "uv run python -m dipnet.io.download --dataset forge-16a-logs --yes "
+            "&& uv run python -m dipnet.io.forge",
+            error,
         )
         return None
-    return read_fmi(candidates[0])
 
 
 def run_on_real(well: str, *, config: BaselineConfig) -> EvalReport | None:
-    """Score the baseline against the published expert picks for one well."""
-    image = real_strip("forge-16a-logs")
-    if image is None:
+    """Score the baseline against the published expert picks for one well.
+
+    The picks are rotated into the borehole frame first. They are published as
+    geological attitudes and the baseline measures the image, and 16A is
+    deviated far enough that comparing the two directly is not an orientation
+    measurement at all (GE-0028).
+    """
+    path = real_image_path()
+    if path is None:
         return None
+    image = read_fmi(path, ReadOptions(image_channel=IMAGE_CHANNEL, no_data=ABSENT_VALUES))
+    survey = read_survey(path)
     result = run_baseline(image, config, well=well)
-    expert = list(load_picks(well))
+    in_window = picks_in_image(list(load_picks(well)), image)
     low, high = image.md_range_m
-    in_window = [pick for pick in expert if low <= pick.md_m <= high]
     log.info("%d expert pick(s) fall inside the image's %.1f-%.1f m", len(in_window), low, high)
     return evaluate(
-        list(result.picks), in_window, config=EvalConfig.from_yaml(), name=RUN_NAME_REAL
+        list(result.picks),
+        to_borehole_frame(in_window, survey),
+        config=EvalConfig.from_yaml(),
+        name=RUN_NAME_REAL,
+        frame=BOREHOLE_FRAME,
     )
 
 
@@ -189,6 +229,12 @@ calibrated it is.
 REAL_NOTE: Final = """\
 The same baseline, unchanged, against the published expert picks for the well.
 Scored with the same `configs/eval.yaml` as every other run.
+
+Orientations are compared in the borehole frame: the published picks are
+geological attitudes, the baseline measures the unrolled image, and 16A is
+deviated about 68 degrees, so the two frames differ by a median of 75 degrees
+over the logged interval. Scoring them against each other unrotated reads as
+roughly chance no matter how good the predictions are (GE-0028).
 """
 
 

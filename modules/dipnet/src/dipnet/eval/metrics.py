@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, get_args
 
 import numpy as np
@@ -31,6 +31,7 @@ __all__ = [
     "ConfusionMatrix",
     "OrientationErrors",
     "PickScore",
+    "STRAIGHT_ANGLE_DEG",
     "calibration_error",
     "confusion_matrix",
     "orientation_errors_deg",
@@ -41,6 +42,10 @@ FEATURE_TYPES: Final[tuple[FeatureType, ...]] = get_args(FeatureType)
 """The four classes, taken from the contract so the two cannot diverge."""
 
 P90: Final = 90.0
+STRAIGHT_ANGLE_DEG: Final = 180.0
+"""An orientation error cannot exceed a right angle, so a tolerance at or above
+this is not a tolerance. The bound is generous on purpose: it rejects nonsense
+without pretending to know which angles are interesting."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +81,28 @@ class OrientationErrors:
     p90_deg: float
     count: int
     """Matched picks the statistics are over. Unmatched picks have no error."""
+
+    within_deg: Mapping[float, float] = field(default_factory=dict)
+    """Tolerance in degrees -> share of matched picks at or inside it.
+
+    The statistic to gate on, and the reason it exists. These errors are
+    sharply bimodal: a pick either lands on the feature, within a few degrees,
+    or it is unrelated to it and lands anywhere. The deciles of one real run
+    are 2, 3, 4, 6, 13, 37, 58, 68, 82 - a tight cluster and a junk tail, with
+    almost nothing between them.
+
+    A median in that gap measures which side of the gap it fell on, not
+    quality: the same configuration measured 13, 29 and 43 degrees on three
+    different seed blocks of the same generator. A share within a fixed angle
+    moves with the thing that actually changed, so it is what
+    ``configs/nightly.yaml`` gates on. The median and P90 stay because they
+    describe the shape, but they are indicative, not bounds.
+    """
+
+    @property
+    def is_measured(self) -> bool:
+        """False when nothing matched, so there is no error to report."""
+        return self.count > 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,19 +148,42 @@ def pick_f1(result: MatchResult, *, tolerance_m: float = math.nan) -> PickScore:
     )
 
 
-def orientation_errors_deg(result: MatchResult) -> OrientationErrors:
-    """Median and P90 of the angle between matched plane normals."""
+def orientation_errors_deg(
+    result: MatchResult, *, tolerances_deg: Sequence[float] = ()
+) -> OrientationErrors:
+    """Median, P90, and the share of matched picks inside each tolerance.
+
+    ``tolerances_deg`` is inclusive at the bound, matching how the depth
+    tolerances treat theirs. With none given, only the median and P90 are
+    measured; nothing is invented to fill the gap.
+
+    Over an empty match set every statistic is ``NaN``, including the shares. A
+    model that matched nothing has an unmeasured orientation, not a perfect one
+    and not a zero one.
+    """
+    for tolerance in tolerances_deg:
+        if not 0.0 < tolerance < STRAIGHT_ANGLE_DEG:
+            raise ValueError(
+                f"an orientation tolerance must be in (0, {STRAIGHT_ANGLE_DEG:g}) degrees, "
+                f"got {tolerance}"
+            )
     errors = [
         orientation_error_deg(match.predicted.as_plane(), match.expert.as_plane())
         for match in result.matches
     ]
     if not errors:
-        return OrientationErrors(median_deg=math.nan, p90_deg=math.nan, count=0)
+        return OrientationErrors(
+            median_deg=math.nan,
+            p90_deg=math.nan,
+            count=0,
+            within_deg={float(t): math.nan for t in tolerances_deg},
+        )
     values = np.asarray(errors, dtype=np.float64)
     return OrientationErrors(
         median_deg=float(np.median(values)),
         p90_deg=float(np.percentile(values, P90)),
         count=len(errors),
+        within_deg={float(t): float(np.mean(values <= t)) for t in sorted(tolerances_deg)},
     )
 
 
