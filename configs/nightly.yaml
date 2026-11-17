@@ -3,8 +3,8 @@
 #
 # Each key is `min_<metric>` (a floor) or `max_<metric>` (a ceiling) on a
 # metric the gate measures: f1, precision, recall, orientation_median_deg,
-# orientation_p90_deg, matched, expert. Metrics are taken at the headline
-# tolerance in configs/eval.yaml.
+# orientation_p90_deg, orientation_within_<n>deg, matched, expert. Metrics are
+# taken at the headline tolerance in configs/eval.yaml.
 #
 # These are *regression* bounds, not targets. They sit a little below (or
 # above, for errors) what the classical Hough baseline measures today, so a
@@ -15,24 +15,59 @@
 # Raise them when a better pipeline lands (GE-0016 onwards). Never lower one to
 # make a night pass - that hides exactly what this file exists to catch.
 #
+# Both runs are deterministic - fixed seed, fixed strips, one fixed window - so
+# there is no run-to-run noise for a bound to absorb. The margins below exist
+# for harmless refactoring, not for variance.
+#
 # The synthetic bounds assume the default 6 strips at seed 0, which is what
 # the schedule runs; a different --strips is a different population and will
 # read differently (fewer strips are noisier, not easier). The fixture run has
 # no such knob - it is one fixed window.
 #
-# Measured 2026-11-16, Hough baseline, 6 synthetic strips at seed 0 and the
-# committed 5 m window of real 16A FMI:
-#   synthetic  f1 0.731  recall 0.905  orientation median 42.6  P90 82.9
-#   fixture    f1 0.551  recall 0.613  orientation median 61.2  P90 77.9
+# ---------------------------------------------------------------------------
+# Orientation bounds were rewritten by GE-0028, and this is the one case where
+# a ceiling got looser without the pipeline getting worse. Read it before
+# assuming the rule above was broken.
+#
+# The old fixture bounds were floored against a comparison between two
+# different reference frames: predictions measured off the image (borehole
+# frame) against published geological attitudes (earth frame), which over this
+# window differ by a median of 75 degrees. That comparison was not a loose
+# measurement of orientation, it was not one at all, and it happened to land
+# near an isotropic null (60 degrees) and so looked plausible. Measured
+# properly the same baseline reads 74.3 degrees median, not 61.2.
+#
+# The old numbers, kept so the change is auditable rather than silent:
+#   fixture    max_orientation_median_deg 66.0   max_orientation_p90_deg 84.0
+#   synthetic  max_orientation_median_deg 48.0   max_orientation_p90_deg 88.0
+#
+# Neither run gates on the median any more. Orientation errors are sharply
+# bimodal, so a median sits in the empty gap between the modes and reports
+# which side it fell on: one unchanged configuration measured 13, 29 and 43
+# degrees across three seed blocks of the same generator. Gating on that is a
+# flaky gate. The share within a fixed angle is stable, so that is the bound,
+# and the median and P90 stay in the report to describe the shape.
+#
+# The fixture carries no orientation bound at all, on purpose. The baseline
+# recovers 0.000 of this window's orientations within 20 degrees - it has no
+# orientation skill on real FMI whatsoever - and a floor at zero cannot fail,
+# so writing one would only look like protection. Add one the day a run
+# measures something above zero to protect.
+#
+# Measured 2026-11-17, Hough baseline, 6 synthetic strips at seed 0 and the
+# committed 5 m window of real 16A FMI, orientations in the borehole frame:
+#   synthetic  f1 0.713  recall 0.976  within 5/10/20 deg 0.366/0.537/0.610
+#              orientation median 6.8  P90 77.9
+#   fixture    f1 0.611  recall 0.710  within 5/10/20 deg 0.000/0.000/0.000
+#              orientation median 74.3  P90 87.3
 runs:
   nightly-hough-synthetic:
     min_f1: 0.70
     min_recall: 0.85
-    max_orientation_median_deg: 48.0
-    max_orientation_p90_deg: 88.0
+    min_orientation_within_5deg: 0.28
+    min_orientation_within_10deg: 0.45
+    min_orientation_within_20deg: 0.52
   nightly-hough-fixture:
     min_f1: 0.52
     min_recall: 0.58
     min_expert: 31
-    max_orientation_median_deg: 66.0
-    max_orientation_p90_deg: 84.0

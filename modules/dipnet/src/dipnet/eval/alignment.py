@@ -51,6 +51,7 @@ __all__ = [
     "apparent_plane",
     "normalised_ranks",
     "picks_in_image",
+    "to_borehole_frame",
     "TraceScorer",
 ]
 
@@ -417,3 +418,40 @@ def picks_in_image(picks: Sequence[Pick], image: FmiImage) -> list[Pick]:
     """The picks that fall inside the image's depth range."""
     low, high = image.md_range_m
     return [pick for pick in picks if low <= pick.md_m <= high]
+
+
+def to_borehole_frame(picks: Iterable[Pick], survey: Survey) -> list[Pick]:
+    """Published geological attitudes, rotated into the frame the image draws.
+
+    This is the conversion that has to happen before a predicted pick and an
+    expert pick can be compared at all. A model reading an unrolled image
+    measures dip from the sinusoid's amplitude and azimuth from its phase: that
+    is the borehole frame. A published pick is a geological attitude in the
+    earth frame. In a vertical hole the two coincide and the distinction is
+    invisible; at 16A's 68 degrees of deviation they differ by a median of 75
+    degrees, which is more than the whole range an orientation error can
+    meaningfully take.
+
+    Scoring one against the other without this step is not a strict measurement
+    of a weak model - it is not a measurement of anything, and it reads as
+    roughly chance however good the model is (GE-0028).
+
+    Only the orientation changes. Depth, class and confidence are the pick's
+    own and are carried through untouched, so the result still matches and
+    scores like any other pick.
+    """
+    converted = []
+    for pick in picks:
+        plane, _ = apparent_plane(pick, survey)
+        converted.append(
+            Pick(
+                well=pick.well,
+                md_m=pick.md_m,
+                dip_deg=plane.dip_deg,
+                azimuth_deg=plane.azimuth_deg,
+                label=pick.label,
+                feature_type=pick.feature_type,
+                confidence=pick.confidence,
+            )
+        )
+    return converted

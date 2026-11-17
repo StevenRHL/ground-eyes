@@ -7,33 +7,69 @@
 # The accumulator is a grid over the three sinusoid parameters. Resolution is a
 # trade: finer bins locate a feature better but spread its votes thinner, so a
 # faint fracture stops out-voting the noise.
+#
+# Every number below was chosen by sweeping on SYNTHETIC strips only - tuned on
+# seeds 0-19, selected on seeds 1000-1039, then confirmed once on seeds
+# 2000-2039, which the sweep never saw. The real 16A window was used only as a
+# do-no-harm check, never to choose a value: it holds 31 picks, which is far too
+# few to tune on, and a baseline tuned on the data it is then scored on would be
+# a rigged comparison in the other direction. The model gets the same protocol.
 
 edges:
   # Depth-direction gradient. A planar feature is a depth-wise contrast, so the
   # across-azimuth gradient mostly picks up pad edges and button striping.
-  smoothing_rows: 3
-  smoothing_columns: 3
-  # Keep the strongest edges only; the rest is texture.
+  #
+  # No smoothing along depth. A feature is 2-20 mm thick and the image samples
+  # every 2.5 mm, so a 3-row average blurs the feature across its own width and
+  # the trace stops landing on a sharp edge: turning it off took the share of
+  # orientations recovered within 10 degrees from 0.46 to 0.50 and recall from
+  # 0.71 to 0.80. Smoothing ACROSS azimuth was the more promising half - button
+  # noise is a per-column effect - but it measured no better than none at all,
+  # so it is off too rather than carried on faith.
+  smoothing_rows: 1
+  smoothing_columns: 1
+  # Keep the strongest edges only; the rest is texture. Swept over 80-97; 90 was
+  # the best of them and the original guess, so it stays.
   edge_percentile: 90.0
 
 accumulator:
-  dip_bins: 24          # 0 to 85 degrees
+  dip_bins: 64
   azimuth_bins: 36      # 10 degree steps
-  dip_deg: [0.0, 85.0]
+  # Ceiling lowered from 85 to 80 degrees. Above 80 the amplitude is over 0.6 m
+  # in an 8.5 inch hole, which is most of the height of a strip: those
+  # candidates spend much of their length outside the window, win on thin
+  # evidence, and scatter orientations.
+  #
+  # The fitter's ceiling is 85 (`configs/fit.yaml`) and the difference is not an
+  # inconsistency. The fitter puts a sinusoid through pixels that are already
+  # known to belong to one feature, so a tall trace is still pinned by its own
+  # inliers. The baseline scores every candidate trace in a grid against the
+  # whole edge map, where a trace taller than the window is mostly guesswork
+  # competing on a short visible arc. The same dip is worth measuring in one and
+  # not in the other.
+  dip_deg: [0.0, 80.0]
+  # How the dip axis is spaced: `dip` steps uniformly in degrees, `amplitude`
+  # uniformly in tan(dip), which is uniform in sinusoid amplitude.
+  #
+  # Uniform-in-degrees is the obvious choice and the wrong one. What a bin costs
+  # is how far it moves the trace, and that is set by amplitude: with 24 bins
+  # over 0-85 degrees one step moved the trace 2.7 rows at dip 0 and 144 rows at
+  # dip 80, against a feature 1-8 rows thick. No grid orientation landed on a
+  # steep feature, so 42% of all picks came back in the zero-amplitude bin - the
+  # only one exact everywhere - while the truth had nothing below 7 degrees.
+  # See `AXIS_SPACINGS` in `dipnet.baseline.hough`.
+  spacing: amplitude
 
 peaks:
   # A peak must beat this many standard deviations above the accumulator mean.
+  # Swept over 0.0-1.5: higher buys precision and costs more recall than it buys
+  # (1.5 drops recall to 0.48), lower floods the strip. 0.5 stays.
   #
-  # Chosen by sweeping sigma and separation for best F1 on *synthetic* strips
-  # (0.5 / 0.05 m gave F1 0.776, against 0.507 at the first guess of 3.0). The
-  # sweep deliberately used synthetic data, never the real test set: a baseline
-  # tuned on the data it is then scored on would be a rigged comparison in the
-  # other direction, and the model gets the same protocol.
-  #
-  # The operating point trades precision for recall (0.69 / 0.89). That suits a
+  # The operating point trades precision for recall (0.57 / 0.80). That suits a
   # screening tool whose misses are expensive and whose false positives a human
   # can reject, which is the same framing as the review queue in experiment 7.
   threshold_sigma: 0.5
-  # Two peaks closer than this in depth are the same feature.
+  # Two peaks closer than this in depth are the same feature. Swept over
+  # 0.02-0.10 m; 0.02 floods (precision 0.34), 0.10 costs recall, 0.05 stays.
   min_separation_m: 0.05
   max_picks: 200

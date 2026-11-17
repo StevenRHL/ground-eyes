@@ -83,7 +83,7 @@ ceilings in `configs/nightly.yaml`:
 | Run | What |
 |---|---|
 | `nightly-hough-synthetic` | the Hough baseline over 6 synthetic strips at seed 0, exact truth |
-| `nightly-hough-fixture` | the same baseline over the committed 5 m of real 16A FMI, scored against the published expert picks in that window |
+| `nightly-hough-fixture` | the same baseline over the committed 5 m of real 16A FMI, scored against the published expert picks in that window, rotated into the borehole frame |
 
 CI never touches the real datasets (MVP.md section 9), so the real-data side
 runs on the committed fixture window. **That makes this a regression gate, not
@@ -92,6 +92,25 @@ reported number stays in `docs/results.md`, written by the numbered
 experiments. The thresholds sit just below what the classical baseline
 measures today — raise them as better pipelines land, and never lower one to
 make a night pass.
+
+Two things about the orientation thresholds, both from GE-0028.
+
+The fixture run rotates the published picks into the borehole frame before
+scoring them. The baseline measures the unrolled image, the pick log publishes
+geological attitudes, and 16A is deviated about 68 degrees, so over this window
+the two frames differ by a median of 75 degrees. Comparing them directly is not
+a strict measurement of orientation — it is not a measurement of orientation,
+and it lands near chance however good the predictions are.
+
+Neither run bounds the orientation *median*. Orientation errors are sharply
+bimodal: a pick either lands on the feature within a few degrees, or is
+unrelated to it and lands anywhere. A median falls in the empty gap between the
+two modes and reports which side of the gap it fell on, so one unchanged
+configuration measured 13, 29 and 43 degrees across three seed blocks of the
+same generator. The gate uses the share of matched picks within a fixed angle
+(`min_orientation_within_10deg` and friends, angles from `configs/eval.yaml`),
+which moves only when something really changed. The median and P90 stay in the
+report to describe the shape.
 
 A failed scheduled night comments on the open `nightly-gate` issue, or opens
 one if there is none, so a slip does not sit unread in a tab nobody opens.

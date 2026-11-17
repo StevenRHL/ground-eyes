@@ -18,6 +18,22 @@ depth_tolerances_m: [0.1, 0.3, 0.5, 1.0]
 # The tolerance the headline numbers are quoted at. Must be one of the above.
 headline_tolerance_m: 0.3
 
+# Angles, in degrees, to report the share of matched picks inside. Inclusive at
+# the bound.
+#
+# This is the orientation statistic the nightly gate uses, and it exists
+# because the median cannot do the job. Orientation errors are sharply
+# bimodal - a pick either lands on the feature within a few degrees or is
+# unrelated to it - so a median falls in the empty gap between the two modes
+# and reports which side of the gap it landed on. One configuration measured
+# 13, 29 and 43 degrees on three seed blocks of the same generator without
+# changing at all. A share within a fixed angle does not do that (GE-0028).
+#
+# 5 degrees is "on the feature": the fitter reaches it from an exact mask.
+# 10 and 20 show how quickly the quality falls away; 20 is already generous
+# against an isotropic null, whose median is 60 degrees.
+orientation_tolerances_deg: [5.0, 10.0, 20.0]
+
 # Bins for expected calibration error. Ten is the usual choice; with only a few
 # hundred matched picks per well, many more than that leaves bins too sparse to
 # mean anything.

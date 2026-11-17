@@ -13,6 +13,9 @@ from pathlib import Path
 import pytest
 import yaml
 from dipnet.eval import (
+    BOREHOLE_FRAME,
+    EARTH_FRAME,
+    HEADLINE_WITHIN_DEG,
     RESULTS_PATH,
     EvalConfig,
     MatchResult,
@@ -23,7 +26,11 @@ from dipnet.eval import (
     orientation_errors_deg,
     pick_f1,
     record_note,
+    record_result,
 )
+from dipnet.eval.metrics import STRAIGHT_ANGLE_DEG, OrientationErrors
+from dipnet.eval.report import MARKDOWN_DIVIDER, MARKDOWN_HEADER
+from dipnet.eval.results import ResultsSchemaError, results_header
 from dipnet.io.picks import Pick
 from dipnet.io.registry import repo_root
 
@@ -31,6 +38,10 @@ CONFIG_PATH = repo_root() / "configs" / "eval.yaml"
 HOLE_D = 0.2159
 DEFAULT_TOLERANCE_M = 0.3
 EXPECTED_MATCHES = 2
+BIMODAL_LOWER_MODE_DEG = 10.0
+"""Top of the "landed on the feature" cluster in the bimodal fixture below."""
+BIMODAL_UPPER_MODE_DEG = 70.0
+"""Bottom of the junk tail. A median between the two describes no pick at all."""
 SKEWED_OUTLIER_INDEX = 9
 MARKDOWN_ROW_MIN_PIPES = 7
 
@@ -72,6 +83,45 @@ class TestConfig:
     def test_too_few_calibration_bins_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="bins"):
             EvalConfig(depth_tolerances_m=(0.3,), calibration_bins=1)
+
+    def test_committed_config_sets_orientation_tolerances(self) -> None:
+        config = EvalConfig.from_yaml(CONFIG_PATH)
+        assert config.orientation_tolerances_deg
+        assert HEADLINE_WITHIN_DEG in config.orientation_tolerances_deg
+        assert list(config.orientation_tolerances_deg) == sorted(config.orientation_tolerances_deg)
+
+    def test_orientation_tolerances_come_from_the_file(self) -> None:
+        raw = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+        assert "orientation_tolerances_deg" in raw
+
+    @pytest.mark.parametrize("angle", [0.0, -1.0, STRAIGHT_ANGLE_DEG, 400.0])
+    def test_an_impossible_orientation_tolerance_is_rejected(self, angle: float) -> None:
+        with pytest.raises(ValueError, match="orientation tolerance"):
+            EvalConfig(
+                depth_tolerances_m=(0.3,),
+                calibration_bins=10,
+                orientation_tolerances_deg=(angle,),
+            )
+
+    def test_duplicate_orientation_tolerances_are_rejected(self) -> None:
+        with pytest.raises(ValueError, match="distinct"):
+            EvalConfig(
+                depth_tolerances_m=(0.3,),
+                calibration_bins=10,
+                orientation_tolerances_deg=(10.0, 10.0),
+            )
+
+    def test_orientation_tolerances_are_sorted(self) -> None:
+        config = EvalConfig(
+            depth_tolerances_m=(0.3,),
+            calibration_bins=10,
+            orientation_tolerances_deg=(20.0, 5.0, 10.0),
+        )
+        assert config.orientation_tolerances_deg == (5.0, 10.0, 20.0)
+
+    def test_no_orientation_tolerances_is_allowed_and_means_none(self) -> None:
+        config = EvalConfig(depth_tolerances_m=(0.3,), calibration_bins=10)
+        assert config.orientation_tolerances_deg == ()
 
 
 class TestMatching:
@@ -212,6 +262,99 @@ class TestOrientationErrors:
         assert math.isnan(errors.p90_deg)
         assert errors.count == 0
 
+    def test_is_measured_tracks_whether_anything_matched(self) -> None:
+        assert not orientation_errors_deg(MatchResult((), (), ())).is_measured
+        picks = [pick(100.0)]
+        assert orientation_errors_deg(
+            match_picks(picks, picks, tolerance_m=DEFAULT_TOLERANCE_M)
+        ).is_measured
+
+
+class TestOrientationWithin:
+    """The share inside a fixed angle: the statistic the nightly gate uses.
+
+    Errors are built from pairs of dips at one azimuth, where the angle between
+    the normals is exactly the difference in dip. That keeps every dip inside
+    the legal [0, 90) range while still reaching the large errors the bimodal
+    case needs.
+    """
+
+    @staticmethod
+    def _within(
+        pairs: list[tuple[float, float]], tolerances: tuple[float, ...]
+    ) -> OrientationErrors:
+        predicted = [
+            pick(float(i), dip=predicted_dip, azimuth=90.0)
+            for i, (_, predicted_dip) in enumerate(pairs)
+        ]
+        expert = [
+            pick(float(i), dip=expert_dip, azimuth=90.0) for i, (expert_dip, _) in enumerate(pairs)
+        ]
+        result = match_picks(predicted, expert, tolerance_m=0.1)
+        assert len(result.matches) == len(pairs), "every pick should pair by depth"
+        return orientation_errors_deg(result, tolerances_deg=tolerances)
+
+    def test_every_pick_inside_the_angle_gives_one(self) -> None:
+        within = self._within([(40.0, 41.0), (40.0, 42.0), (40.0, 43.0)], (10.0,)).within_deg
+        assert within[10.0] == pytest.approx(1.0)
+
+    def test_every_pick_outside_the_angle_gives_zero(self) -> None:
+        within = self._within([(40.0, 10.0), (40.0, 80.0), (10.0, 80.0)], (10.0,)).within_deg
+        assert within[10.0] == pytest.approx(0.0)
+
+    def test_the_share_is_the_fraction_inside(self) -> None:
+        # Three of four within 10 degrees; the fourth is 45 degrees out.
+        within = self._within(
+            [(40.0, 41.0), (40.0, 42.0), (40.0, 43.0), (40.0, 85.0)], (10.0,)
+        ).within_deg
+        assert within[10.0] == pytest.approx(0.75)
+
+    def test_the_bound_is_inclusive_like_the_depth_tolerance(self) -> None:
+        within = self._within([(40.0, 50.0)], (10.0,)).within_deg
+        assert within[10.0] == pytest.approx(1.0)
+
+    def test_shares_are_monotonic_in_the_tolerance(self) -> None:
+        # Errors of 1, 8, 15 and 60 degrees.
+        within = self._within(
+            [(40.0, 41.0), (40.0, 48.0), (40.0, 55.0), (20.0, 80.0)], (5.0, 10.0, 20.0)
+        ).within_deg
+        assert within[5.0] <= within[10.0] <= within[20.0]
+        assert within[5.0] == pytest.approx(0.25)
+        assert within[10.0] == pytest.approx(0.5)
+        assert within[20.0] == pytest.approx(0.75)
+
+    def test_requesting_no_tolerances_measures_none(self) -> None:
+        picks = [pick(100.0)]
+        errors = orientation_errors_deg(match_picks(picks, picks, tolerance_m=0.1))
+        assert errors.within_deg == {}
+
+    def test_no_matches_gives_nan_shares_not_zero(self) -> None:
+        errors = orientation_errors_deg(MatchResult((), (), ()), tolerances_deg=(10.0,))
+        assert math.isnan(errors.within_deg[10.0])
+
+    @pytest.mark.parametrize("angle", [0.0, -5.0, STRAIGHT_ANGLE_DEG, 181.0])
+    def test_an_impossible_tolerance_is_rejected(self, angle: float) -> None:
+        picks = [pick(100.0)]
+        with pytest.raises(ValueError, match="orientation tolerance"):
+            orientation_errors_deg(
+                match_picks(picks, picks, tolerance_m=0.1), tolerances_deg=(angle,)
+            )
+
+    def test_the_median_can_mislead_where_the_share_does_not(self) -> None:
+        """Why this metric exists: a bimodal set the median reads wrongly.
+
+        Half the picks land on the feature and half are unrelated to it. The
+        median falls in the empty gap between the two groups and reports a
+        quality that no single pick has, while the share within 10 degrees says
+        plainly that half of them are good.
+        """
+        errors = self._within([(40.0, 41.0), (40.0, 42.0), (10.0, 80.0), (5.0, 80.0)], (10.0,))
+        assert errors.within_deg[10.0] == pytest.approx(0.5)
+        assert errors.median_deg > BIMODAL_LOWER_MODE_DEG
+        assert errors.median_deg < BIMODAL_UPPER_MODE_DEG, (
+            "the median lands between the modes, on nothing"
+        )
+
 
 class TestConfusionMatrix:
     def test_correct_types_land_on_the_diagonal(self) -> None:
@@ -337,6 +480,115 @@ class TestEvaluate:
             for t in config.depth_tolerances_m
         ]
         assert recalls == sorted(recalls)
+
+
+class TestReportFrame:
+    """The frame label, and why it is on the report at all (GE-0028)."""
+
+    def test_runs_default_to_the_borehole_frame(self) -> None:
+        picks = [pick(100.0)]
+        report = evaluate(picks, picks, config=EvalConfig.from_yaml(CONFIG_PATH))
+        assert report.frame == BOREHOLE_FRAME
+
+    def test_the_frame_can_be_stated_explicitly(self) -> None:
+        picks = [pick(100.0)]
+        report = evaluate(picks, picks, config=EvalConfig.from_yaml(CONFIG_PATH), frame=EARTH_FRAME)
+        assert report.frame == EARTH_FRAME
+
+    def test_an_unknown_frame_is_rejected(self) -> None:
+        picks = [pick(100.0)]
+        with pytest.raises(ValueError, match="frame must be one of"):
+            evaluate(picks, picks, config=EvalConfig.from_yaml(CONFIG_PATH), frame="wellbore")
+
+    def test_the_frame_appears_in_the_row_and_the_detail(self) -> None:
+        picks = [pick(100.0)]
+        report = evaluate(picks, picks, config=EvalConfig.from_yaml(CONFIG_PATH), name="unit-test")
+        assert f"| {BOREHOLE_FRAME} |" in report.as_markdown_row()
+        assert f"Orientations in the {BOREHOLE_FRAME} frame" in report.as_markdown()
+
+    def test_evaluate_records_the_frame_and_does_not_apply_it(self) -> None:
+        """`evaluate` never sees a survey, so it cannot rotate anything.
+
+        Claiming the earth frame does not change a single number; the rotation
+        is `to_borehole_frame`'s job and has to happen before the picks arrive.
+        """
+        predicted = [pick(100.0, dip=50.0)]
+        expert = [pick(100.0, dip=40.0)]
+        config = EvalConfig.from_yaml(CONFIG_PATH)
+        borehole = evaluate(predicted, expert, config=config, frame=BOREHOLE_FRAME)
+        earth = evaluate(predicted, expert, config=config, frame=EARTH_FRAME)
+        assert borehole.orientation.median_deg == earth.orientation.median_deg
+
+
+class TestReportOrientationShares:
+    def test_the_report_carries_the_configured_shares(self) -> None:
+        picks = [pick(100.0)]
+        config = EvalConfig.from_yaml(CONFIG_PATH)
+        report = evaluate(picks, picks, config=config)
+        assert sorted(report.orientation.within_deg) == sorted(config.orientation_tolerances_deg)
+
+    def test_headline_within_is_the_ten_degree_share(self) -> None:
+        picks = [pick(100.0)]
+        report = evaluate(picks, picks, config=EvalConfig.from_yaml(CONFIG_PATH))
+        assert report.headline_within == pytest.approx(1.0)
+        assert report.headline_within == report.orientation.within_deg[HEADLINE_WITHIN_DEG]
+
+    def test_headline_within_is_nan_when_it_was_not_measured(self) -> None:
+        config = EvalConfig(depth_tolerances_m=(0.3,), calibration_bins=10)
+        report = evaluate([pick(100.0)], [pick(100.0)], config=config)
+        assert math.isnan(report.headline_within)
+
+    def test_the_shares_are_shown_as_the_stable_figures(self) -> None:
+        picks = [pick(100.0)]
+        report = evaluate(picks, picks, config=EvalConfig.from_yaml(CONFIG_PATH))
+        detail = report.as_markdown()
+        assert "within 10 deg" in detail
+        assert "indicative only" in detail
+
+    def test_no_shares_means_no_share_line(self) -> None:
+        config = EvalConfig(depth_tolerances_m=(0.3,), calibration_bins=10)
+        report = evaluate([pick(100.0)], [pick(100.0)], config=config)
+        assert "indicative only" not in report.as_markdown()
+
+
+class TestResultsSchema:
+    """A row written against different columns is not a row of this table."""
+
+    def test_a_document_from_an_older_schema_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "results.md"
+        path.write_text(
+            results_header().replace(MARKDOWN_DIVIDER, "|---|---|---|"), encoding="utf-8"
+        )
+        with pytest.raises(ResultsSchemaError, match="different columns"):
+            record_note("anything", "a finding", path=path)
+
+    def test_the_error_names_the_migration(self, tmp_path: Path) -> None:
+        """A schema break has one correct fix, and the message has to say it."""
+        path = tmp_path / "results.md"
+        path.write_text(
+            results_header().replace(MARKDOWN_DIVIDER, "|---|---|---|"), encoding="utf-8"
+        )
+        with pytest.raises(ResultsSchemaError) as caught:
+            record_note("anything", "a finding", path=path)
+        message = str(caught.value)
+        assert "delete the file" in message
+        assert "re-run the experiments" in message
+
+    def test_the_current_schema_round_trips(self, tmp_path: Path) -> None:
+        path = tmp_path / "results.md"
+        picks = [pick(100.0)]
+        report = evaluate(picks, picks, config=EvalConfig.from_yaml(CONFIG_PATH), name="r1")
+        record_result(report, path=path)
+        record_result(report, path=path)
+        text = path.read_text(encoding="utf-8")
+        assert text.count("| r1 |") == 1
+        assert MARKDOWN_DIVIDER in text
+
+    def test_the_committed_results_doc_matches_the_current_schema(self) -> None:
+        """If this fails, docs/results.md is stale and the experiments must re-run."""
+        text = RESULTS_PATH.read_text(encoding="utf-8")
+        assert MARKDOWN_HEADER in text
+        assert MARKDOWN_DIVIDER in text
 
 
 class TestResultsPath:

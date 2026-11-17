@@ -42,6 +42,7 @@ from dipnet.io.registry import repo_root
 
 __all__ = [
     "DEFAULT_BASELINE_CONFIG_PATH",
+    "AXIS_SPACINGS",
     "BaselineConfig",
     "HoughResult",
     "detect_edges",
@@ -56,6 +57,22 @@ FloatArray = npt.NDArray[np.float64]
 DEFAULT_BASELINE_CONFIG_PATH: Final = repo_root() / "configs" / "baseline.yaml"
 
 MAX_PERCENTILE: Final = 100.0
+
+AXIS_SPACINGS: Final = ("dip", "amplitude")
+"""How the dip axis is spaced.
+
+``dip`` steps uniformly in degrees. ``amplitude`` steps uniformly in
+``tan(dip)``, which is uniform in sinusoid amplitude for any hole diameter,
+because ``A = (D/2) tan(theta)``.
+
+Uniform-in-degrees is the obvious choice and the wrong one. What a bin costs is
+how far it moves the trace, and that is set by amplitude, not by dip: with 24
+bins over 0-85 degrees, one step is 2.7 rows of trace at dip 0 and 144 rows at
+dip 80, against a feature 1-8 rows thick. Above about 30 degrees no grid
+orientation lands on a steep feature at all, so its votes scatter and the
+zero-amplitude bin - the only one that is exact everywhere - wins by default.
+Spacing uniformly in amplitude gives every bin the same cost.
+"""
 
 MIN_VOTING_FRACTION: Final = 0.25
 """A candidate crossing fewer real samples than this is not evidence of anything."""
@@ -80,6 +97,9 @@ class BaselineConfig:
     dip_bins: int
     azimuth_bins: int
     dip_deg: tuple[float, float]
+    dip_spacing: str
+    """One of :data:`AXIS_SPACINGS`."""
+
     threshold_sigma: float
     min_separation_m: float
     max_picks: int
@@ -93,6 +113,10 @@ class BaselineConfig:
             raise ValueError("peak separation must be positive")
         if self.dip_deg[0] > self.dip_deg[1]:
             raise ValueError(f"dip range is reversed: {self.dip_deg}")
+        if self.dip_spacing not in AXIS_SPACINGS:
+            raise ValueError(
+                f"dip spacing must be one of {AXIS_SPACINGS}, got {self.dip_spacing!r}"
+            )
 
     @classmethod
     def from_yaml(cls, path: Path | str = DEFAULT_BASELINE_CONFIG_PATH) -> BaselineConfig:
@@ -105,6 +129,7 @@ class BaselineConfig:
             dip_bins=int(raw["accumulator"]["dip_bins"]),
             azimuth_bins=int(raw["accumulator"]["azimuth_bins"]),
             dip_deg=(low, high),
+            dip_spacing=str(raw["accumulator"]["spacing"]),
             threshold_sigma=float(raw["peaks"]["threshold_sigma"]),
             min_separation_m=float(raw["peaks"]["min_separation_m"]),
             max_picks=int(raw["peaks"]["max_picks"]),
@@ -112,7 +137,12 @@ class BaselineConfig:
 
     @property
     def dip_axis(self) -> FloatArray:
-        return np.linspace(self.dip_deg[0], self.dip_deg[1], self.dip_bins)
+        """The dips voted on, always ascending and always spanning :attr:`dip_deg`."""
+        low, high = self.dip_deg
+        if self.dip_spacing == "dip":
+            return np.linspace(low, high, self.dip_bins)
+        tangents = np.linspace(np.tan(np.radians(low)), np.tan(np.radians(high)), self.dip_bins)
+        return np.asarray(np.degrees(np.arctan(tangents)), dtype=np.float64)
 
     @property
     def azimuth_axis(self) -> FloatArray:

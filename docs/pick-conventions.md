@@ -98,6 +98,18 @@ pad in the same stress field. So:
 The two wells are therefore loaded into one consistent frame, which is what
 makes a cross-well test meaningful at all.
 
+**That frame is the earth frame, and nothing a model predicts is in it.** Both
+loaders hand back geological attitudes. A model reading an unrolled image
+measures dip from a sinusoid's amplitude and azimuth from its phase, which is
+the borehole frame, and 16A is deviated about 68 degrees: over the fixture
+window the two differ by a median of 75 degrees. So a predicted pick and a
+loaded pick are not comparable as they stand, and anything that scores one
+against the other has to rotate the published side first with
+`dipnet.eval.alignment.to_borehole_frame`. Skipping that step reads as roughly
+chance however good the predictions are, which is how it survived unnoticed
+into a nightly gate (GE-0028). A run records which frame it measured in, and
+`docs/results.md` prints it in a column.
+
 ## What the GE-0010 gate settled, and what it did not
 
 The alignment check (experiment 2, `docs/results.md`) drew these picks as

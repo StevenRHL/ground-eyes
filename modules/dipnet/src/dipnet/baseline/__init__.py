@@ -5,6 +5,7 @@ because a comparison measured two different ways is not a comparison.
 """
 
 from dipnet.baseline.hough import (
+    AXIS_SPACINGS,
     BASELINE_CLASS,
     DEFAULT_BASELINE_CONFIG_PATH,
     BaselineConfig,
@@ -15,6 +16,7 @@ from dipnet.baseline.hough import (
 )
 
 __all__ = [
+    "AXIS_SPACINGS",
     "BASELINE_CLASS",
     "DEFAULT_BASELINE_CONFIG_PATH",
     "BaselineConfig",

@@ -22,8 +22,14 @@ from dipnet.eval.alignment import (
     apparent_plane,
     normalised_ranks,
     picks_in_image,
+    to_borehole_frame,
 )
-from dipnet.geometry import Plane, sinusoid_depth_m
+from dipnet.geometry import (
+    Plane,
+    apparent_to_true,
+    orientation_error_deg,
+    sinusoid_depth_m,
+)
 from dipnet.io.dlis import AzimuthReference, FmiImage
 from dipnet.io.picks import Pick
 from dipnet.io.survey import Survey
@@ -33,6 +39,8 @@ HOLE_D_M = 0.2159
 SPACING_M = 0.00254
 CONTROL_SAMPLES = 4000  # about 10 m, so a whole scoring window fits in one strip
 CONTROL_STRIPS = 8
+LARGE_FRAME_ROTATION_DEG = 30.0
+"""A rotation this big cannot be dismissed as a detail of convention."""
 MIN_CONTROL_T = 2.0
 """The control has to clear this, or the measurement is not measuring anything."""
 
@@ -230,6 +238,116 @@ class TestApparentPlane:
         survey = dataclasses.replace(flat_survey(image), deviation_deg=np.full(2, 60.0))
         plane, _ = apparent_plane(conductive(1000.0, 40.0, 90.0), survey)
         assert abs(plane.dip_deg - 40.0) > MIN_DEVIATION_EFFECT_DEG
+
+
+class TestToBoreholeFrame:
+    """The conversion GE-0028 was about: without it, nothing is comparable.
+
+    A prediction read off an unrolled image is in the borehole frame and a
+    published pick is a geological attitude. These tests pin down that the
+    conversion happens, that it is the identity exactly when the two frames
+    coincide, and that it leaves everything except the orientation alone.
+    """
+
+    def test_a_vertical_hole_is_the_identity(self) -> None:
+        image = planted_image(Plane(z0_m=1000.0, dip_deg=40.0, azimuth_deg=90.0))
+        picks = [conductive(1000.0, 40.0, 90.0)]
+        (converted,) = to_borehole_frame(picks, flat_survey(image))
+        assert converted.dip_deg == pytest.approx(40.0)
+        assert converted.azimuth_deg == pytest.approx(90.0)
+
+    def test_a_deviated_hole_moves_the_orientation(self) -> None:
+        image = planted_image(Plane(z0_m=1000.0, dip_deg=40.0, azimuth_deg=90.0))
+        survey = dataclasses.replace(flat_survey(image), deviation_deg=np.full(2, 60.0))
+        (converted,) = to_borehole_frame([conductive(1000.0, 40.0, 90.0)], survey)
+        assert abs(converted.dip_deg - 40.0) > MIN_DEVIATION_EFFECT_DEG
+
+    def test_it_agrees_with_apparent_plane_pick_for_pick(self) -> None:
+        """One conversion, one definition: this is a loop over `apparent_plane`."""
+        image = planted_image(Plane(z0_m=1000.0, dip_deg=40.0, azimuth_deg=90.0))
+        survey = dataclasses.replace(
+            flat_survey(image),
+            deviation_deg=np.full(2, 67.7),
+            azimuth_deg=np.full(2, 103.7),
+        )
+        picks = [
+            conductive(1000.0, dip, azimuth)
+            for dip, azimuth in ((10.0, 0.0), (40.0, 90.0), (75.0, 250.0), (89.0, 359.0))
+        ]
+        for original, converted in zip(picks, to_borehole_frame(picks, survey), strict=True):
+            plane, _ = apparent_plane(original, survey)
+            assert converted.dip_deg == pytest.approx(plane.dip_deg)
+            assert converted.azimuth_deg == pytest.approx(plane.azimuth_deg)
+
+    def test_it_round_trips_through_apparent_to_true(self) -> None:
+        """The rotation is a rotation: undoing it returns the published attitude."""
+        image = planted_image(Plane(z0_m=1000.0, dip_deg=40.0, azimuth_deg=90.0))
+        deviation, hole_azimuth = 67.7, 103.7
+        survey = dataclasses.replace(
+            flat_survey(image),
+            deviation_deg=np.full(2, deviation),
+            azimuth_deg=np.full(2, hole_azimuth),
+        )
+        for dip, azimuth in ((10.0, 0.0), (40.0, 90.0), (75.0, 250.0)):
+            (converted,) = to_borehole_frame([conductive(1000.0, dip, azimuth)], survey)
+            back_dip, back_azimuth = apparent_to_true(
+                converted.dip_deg, converted.azimuth_deg, deviation, hole_azimuth
+            )
+            assert back_dip == pytest.approx(dip, abs=1e-6)
+            assert back_azimuth == pytest.approx(azimuth, abs=1e-6)
+
+    def test_everything_but_the_orientation_is_carried_through(self) -> None:
+        image = planted_image(Plane(z0_m=1000.0, dip_deg=40.0, azimuth_deg=90.0))
+        survey = dataclasses.replace(flat_survey(image), deviation_deg=np.full(2, 60.0))
+        original = dataclasses.replace(conductive(1234.5, 40.0, 90.0), confidence=0.42)
+        (converted,) = to_borehole_frame([original], survey)
+        assert converted.md_m == original.md_m
+        assert converted.well == original.well
+        assert converted.label == original.label
+        assert converted.feature_type == original.feature_type
+        assert converted.confidence == original.confidence
+
+    def test_it_preserves_order_and_count(self) -> None:
+        image = planted_image(Plane(z0_m=1000.0, dip_deg=40.0, azimuth_deg=90.0))
+        survey = dataclasses.replace(flat_survey(image), deviation_deg=np.full(2, 45.0))
+        picks = [conductive(1000.0 + index, 40.0, 90.0) for index in range(5)]
+        converted = to_borehole_frame(picks, survey)
+        assert len(converted) == len(picks)
+        assert [c.md_m for c in converted] == [p.md_m for p in picks]
+
+    def test_nothing_in_gives_nothing_out(self) -> None:
+        image = planted_image(Plane(z0_m=1000.0, dip_deg=40.0, azimuth_deg=90.0))
+        assert to_borehole_frame([], flat_survey(image)) == []
+
+    def test_it_takes_an_iterator_not_only_a_list(self) -> None:
+        image = planted_image(Plane(z0_m=1000.0, dip_deg=40.0, azimuth_deg=90.0))
+        wanted = 3
+        picks = (conductive(1000.0, 40.0, 90.0) for _ in range(wanted))
+        assert len(to_borehole_frame(picks, flat_survey(image))) == wanted
+
+    def test_the_rotation_is_large_at_16a_deviation(self) -> None:
+        """The size of the bug, as a number.
+
+        At 16A's deviation the two frames are not nearly the same thing: the
+        published dips and the borehole-frame dips differ by far more than any
+        orientation tolerance the project reports at.
+        """
+        image = planted_image(Plane(z0_m=1000.0, dip_deg=40.0, azimuth_deg=90.0))
+        survey = dataclasses.replace(
+            flat_survey(image),
+            deviation_deg=np.full(2, 67.7),
+            azimuth_deg=np.full(2, 103.7),
+        )
+        picks = [
+            conductive(1000.0, dip, azimuth)
+            for dip in (20.0, 40.0, 60.0, 80.0)
+            for azimuth in (0.0, 90.0, 180.0, 270.0)
+        ]
+        moves = [
+            orientation_error_deg(original.as_plane(), converted.as_plane())
+            for original, converted in zip(picks, to_borehole_frame(picks, survey), strict=True)
+        ]
+        assert float(np.median(moves)) > LARGE_FRAME_ROTATION_DEG
 
 
 class TestAlignPicks:

@@ -18,7 +18,13 @@ from typing import Final
 
 from dipnet.eval.report import MARKDOWN_DIVIDER, MARKDOWN_HEADER, RESULTS_PATH, EvalReport
 
-__all__ = ["RESULTS_PATH", "record_note", "record_result", "results_header"]
+__all__ = [
+    "RESULTS_PATH",
+    "ResultsSchemaError",
+    "record_note",
+    "record_result",
+    "results_header",
+]
 
 _TABLE_MARKER: Final = "<!-- results-table -->"
 _DETAIL_MARKER: Final = "<!-- results-detail -->"
@@ -55,9 +61,28 @@ def results_header() -> str:
     return HEADER
 
 
+class ResultsSchemaError(ValueError):
+    """The document on disk was written against a different set of columns."""
+
+
 def _split(text: str) -> tuple[list[str], list[str], list[str]]:
-    """Split the document into (preamble+table head, rows, detail)."""
+    """Split the document into (preamble+table head, rows, detail).
+
+    The table is found by its divider rather than by counting lines, so the
+    preamble can be edited freely. A divider that is not there means the
+    document predates the current columns, and every row in it is a row of a
+    different table - which is a migration, not something to paper over.
+    """
     lines = text.splitlines()
+    if MARKDOWN_DIVIDER not in lines:
+        raise ResultsSchemaError(
+            "docs/results.md was written against different columns than "
+            "`dipnet.eval.report.MARKDOWN_HEADER` now defines, so its rows cannot be "
+            "read as rows of this table. Every number in the document has to come from "
+            "a run (MVP.md section 11), so the migration is to delete the file and "
+            "re-run the experiments in `experiments/` that record into it, rather than "
+            "to reshape the old rows by hand."
+        )
     table_at = lines.index(MARKDOWN_DIVIDER)
     detail_at = lines.index(_DETAIL_MARKER)
     rows = [line for line in lines[table_at + 1 : detail_at] if line.startswith("|")]

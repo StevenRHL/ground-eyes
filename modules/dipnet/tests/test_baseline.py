@@ -8,11 +8,13 @@ relative to it.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
 import pytest
 from dipnet.baseline import (
+    AXIS_SPACINGS,
     BASELINE_CLASS,
     BaselineConfig,
     detect_edges,
@@ -20,7 +22,7 @@ from dipnet.baseline import (
     run_baseline,
 )
 from dipnet.eval import EvalConfig, evaluate, match_picks, orientation_errors_deg
-from dipnet.geometry import Plane, orientation_error_deg
+from dipnet.geometry import Plane, amplitude_m, orientation_error_deg
 from dipnet.io.picks import Pick
 from dipnet.synth import SynthConfig, generate
 from dipnet.synth.config import (
@@ -39,8 +41,13 @@ STRIP = StripConfig(
     hole_diameter_m=0.2159,
 )
 SEED = 5
-# One accumulator bin is 85/23 degrees of dip and 10 degrees of azimuth, so the
-# best the baseline can do on orientation is a few degrees.
+HOLE_DIAMETER_M = STRIP.hole_diameter_m
+EVEN_SPACING_TOLERANCE = 0.01
+"""Amplitude steps count as even below this coefficient of variation."""
+UNEVEN_SPACING_RATIO = 10.0
+"""Largest over smallest amplitude step that counts as wildly uneven."""
+# The accumulator is a grid, so the best the baseline can do on orientation is
+# one bin: 10 degrees of azimuth, and a dip step that is even in amplitude.
 BIN_LIMITED_ORIENTATION_DEG = 12.0
 DEPTH_TOLERANCE_M = 0.01
 ACCUMULATOR_NDIM = 3
@@ -81,6 +88,34 @@ class TestConfig:
     def test_azimuth_axis_does_not_repeat_the_wrap_point(self) -> None:
         assert BaselineConfig.from_yaml().azimuth_axis[-1] < FULL_TURN_DEG
 
+    def test_dip_axis_spans_the_range_under_either_spacing(self) -> None:
+        for spacing in AXIS_SPACINGS:
+            axis = replace(BaselineConfig.from_yaml(), dip_spacing=spacing).dip_axis
+            low, high = BaselineConfig.from_yaml().dip_deg
+            assert axis[0] == pytest.approx(low)
+            assert axis[-1] == pytest.approx(high)
+            assert np.all(np.diff(axis) > 0.0), "the dip axis must ascend"
+
+    def test_amplitude_spacing_steps_evenly_in_amplitude(self) -> None:
+        """The point of the spacing: every bin moves the trace the same distance.
+
+        Uniform-in-degrees does not. It is fine near flat and useless near
+        vertical, which is where the votes for a steep feature get lost.
+        """
+        config = replace(BaselineConfig.from_yaml(), dip_spacing="amplitude", dip_bins=32)
+        steps = np.diff([amplitude_m(float(dip), HOLE_DIAMETER_M) for dip in config.dip_axis])
+        assert steps.std() / steps.mean() < EVEN_SPACING_TOLERANCE
+
+        uneven = np.diff(
+            [
+                amplitude_m(float(dip), HOLE_DIAMETER_M)
+                for dip in replace(config, dip_spacing="dip").dip_axis
+            ]
+        )
+        assert uneven.max() / uneven.min() > UNEVEN_SPACING_RATIO, (
+            "uniform-in-degrees is wildly uneven"
+        )
+
     @pytest.mark.parametrize(
         ("field", "value", "message"),
         [
@@ -88,6 +123,7 @@ class TestConfig:
             ("edge_percentile", INVALID_PERCENTILE, "edge percentile"),
             ("min_separation_m", 0.0, "separation must be positive"),
             ("dip_deg", (80.0, 10.0), "reversed"),
+            ("dip_spacing", "degrees", "dip spacing must be one of"),
         ],
     )
     def test_invalid_settings_are_rejected(self, field: str, value: object, message: str) -> None:
@@ -101,6 +137,7 @@ class TestConfig:
                 "dip_bins",
                 "azimuth_bins",
                 "dip_deg",
+                "dip_spacing",
                 "threshold_sigma",
                 "min_separation_m",
                 "max_picks",
