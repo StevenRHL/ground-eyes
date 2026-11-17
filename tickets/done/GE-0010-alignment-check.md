@@ -14,7 +14,7 @@ Prove the real data is usable before building anything else: picks drawn as sinu
 - [x] Script in `experiments/` plots expert picks as sinusoids over FMI image strips for several intervals of 16A (16B publishes no image: see notes)
 - [x] If picks are offset, a constant depth shift per well is fitted and applied by the loader, with its value documented
 - [x] Findings, figures and any shift written to `docs/results.md`
-- [ ] Steven signs off the gate in this ticket's notes before Phase 2 starts
+- [x] Steven signs off the gate in this ticket's notes before Phase 2 starts
 
 ## Notes / handoff
 
@@ -68,3 +68,25 @@ Also unresolved: **16B has no published image**, only the reinterpreted dip
 log, so the cross-well half of this check cannot run until one is found. The
 `...Manual_Dips.las` in the 16A archive is a second, independent 16A pick set
 (SLB's own, in 16B's format) that nothing uses yet.
+
+### Gate decision (Steven, 2026-11-17)
+
+**Signed off on depth; the azimuth half is explicitly not signed off.**
+
+Depth is the half Phase 2 is built on and it is confirmed: 893 of 893 published
+picks fall inside the image, conductive picks land on anomalously conductive
+pixels and resistive on resistive, with the contrast peaking at a shift of
++0.150 m (t = +3.8 across 286 scored picks) and falling to nothing by half a
+metre either side. Zero is inside the one-standard-error interval
+(-0.180 to +0.190 m), so no shift is applied - applying +0.150 m would be
+moving every pick by noise. That interval is itself a measurement the depth
+tolerance has to respect, and GE-0029 takes it up.
+
+Azimuth is carried by **GE-0026**, which is the next ticket worked. Until it
+closes, nothing downstream quotes an orientation as validated against the
+image. The three candidates and their order are in "Left to do" above and in
+GE-0026's own notes; GE-0028 has since added a fourth piece of evidence worth
+reading alongside them - measured in the correct frame, the Hough baseline
+recovers 0.000 of the fixture window's orientations within 20 degrees, so the
+image-azimuth question and the baseline's orientation null are plausibly the
+same question.
