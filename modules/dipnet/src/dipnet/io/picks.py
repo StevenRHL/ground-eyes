@@ -24,6 +24,7 @@ counted, named reason.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -137,6 +138,15 @@ class Pick:
     def as_plane(self) -> Plane:
         """The pick as a :class:`~dipnet.geometry.Plane` in true orientation."""
         return Plane(z0_m=self.md_m, dip_deg=self.dip_deg, azimuth_deg=self.azimuth_deg)
+
+    def shifted(self, by_m: float) -> Pick:
+        """The same pick moved along the depth axis, orientation untouched.
+
+        What the experiment scripts use to stack several strips onto one depth
+        axis so a batch scores as a single run. Only ``md_m`` moves: a shift
+        along the hole does not change a plane's attitude.
+        """
+        return dataclasses.replace(self, md_m=self.md_m + by_m)
 
     def as_record(
         self, *, source: str = "forge-expert", version: str = "1.0.0"

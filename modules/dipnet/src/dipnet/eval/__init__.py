@@ -20,7 +20,7 @@ from dipnet.eval.alignment import (
     to_borehole_frame,
 )
 from dipnet.eval.config import DEFAULT_CONFIG_PATH, EvalConfig
-from dipnet.eval.matching import Match, MatchResult, match_picks
+from dipnet.eval.matching import Match, MatchResult, PickSpacing, match_picks, pick_spacing
 from dipnet.eval.metrics import (
     FEATURE_TYPES,
     ConfusionMatrix,
@@ -64,6 +64,7 @@ __all__ = [
     "MatchResult",
     "OrientationErrors",
     "PickScore",
+    "PickSpacing",
     "PickTrace",
     "ResultsSchemaError",
     "align_picks",
@@ -73,6 +74,7 @@ __all__ = [
     "match_picks",
     "orientation_errors_deg",
     "pick_f1",
+    "pick_spacing",
     "picks_in_image",
     "record_note",
     "record_result",

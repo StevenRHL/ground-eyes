@@ -53,7 +53,7 @@ from dipnet.io.fixtures import (
 )
 from dipnet.io.picks import Pick
 from dipnet.io.registry import repo_root
-from dipnet.synth import SynthConfig, SyntheticStrip, generate
+from dipnet.synth import SynthConfig, generate
 
 log = logging.getLogger("nightly-eval")
 
@@ -145,33 +145,6 @@ class Check:
         )
 
 
-def truth_picks(strip: SyntheticStrip, well: str) -> list[Pick]:
-    """The generator's ground-truth planes as picks, so eval can consume them."""
-    return [
-        Pick(
-            well=well,
-            md_m=plane.z0_m,
-            dip_deg=plane.dip_deg,
-            azimuth_deg=plane.azimuth_deg,
-            label=label,
-            feature_type=label,
-        )
-        for plane, label in zip(strip.planes, strip.labels, strict=True)
-    ]
-
-
-def _shifted(pick: Pick, base: float) -> Pick:
-    return Pick(
-        well=pick.well,
-        md_m=pick.md_m + base,
-        dip_deg=pick.dip_deg,
-        azimuth_deg=pick.azimuth_deg,
-        label=pick.label,
-        feature_type=pick.feature_type,
-        confidence=pick.confidence,
-    )
-
-
 def run_synthetic(*, seed: int, strips: int, config: BaselineConfig) -> EvalReport:
     """The baseline over a fixed batch of synthetic strips, stacked into one run."""
     synth_config = SynthConfig.from_yaml()
@@ -184,8 +157,8 @@ def run_synthetic(*, seed: int, strips: int, config: BaselineConfig) -> EvalRepo
         result = run_baseline(strip.image, config, well=well)
         low, high = strip.image.md_range_m
         base = offset - low
-        predicted += [_shifted(pick, base) for pick in result.picks]
-        expected += [_shifted(pick, base) for pick in truth_picks(strip, well)]
+        predicted += [pick.shifted(base) for pick in result.picks]
+        expected += [pick.shifted(base) for pick in strip.truth_picks(well)]
         offset += (high - low) + STRIP_GAP_M
     # The generator draws its planes onto the image directly, so its truth is
     # already in the borehole frame and needs no rotation.

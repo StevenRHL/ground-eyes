@@ -54,12 +54,45 @@
 # so writing one would only look like protection. Add one the day a run
 # measures something above zero to protect.
 #
-# Measured 2026-11-17, Hough baseline, 6 synthetic strips at seed 0 and the
-# committed 5 m window of real 16A FMI, orientations in the borehole frame:
+# ---------------------------------------------------------------------------
+# Re-measured by GE-0029, which moved the headline matching tolerance from the
+# inherited 0.3 m to a measured 0.2 m (see configs/eval.yaml). Every bound here
+# is read at the headline tolerance, so all of them had to be re-measured even
+# though, in the end, none of them moved.
+#
+# Measured 2026-11-23, Hough baseline, 6 synthetic strips at seed 0 and the
+# committed 5 m window of real 16A FMI, orientations in the borehole frame,
+# at the new 0.2 m headline:
+#   synthetic  f1 0.713  recall 0.976  within 5/10/20 deg 0.366/0.537/0.610
+#              orientation median 6.8  P90 77.9
+#   fixture    f1 0.556  recall 0.645  within 5/10/20 deg 0.000/0.000/0.000
+#              orientation median 77.6  P90 87.4
+#
+# The same runs at the old 0.3 m headline, kept so the change is auditable:
 #   synthetic  f1 0.713  recall 0.976  within 5/10/20 deg 0.366/0.537/0.610
 #              orientation median 6.8  P90 77.9
 #   fixture    f1 0.611  recall 0.710  within 5/10/20 deg 0.000/0.000/0.000
 #              orientation median 74.3  P90 87.3
+#
+# The synthetic run is identical to the last decimal at both tolerances: its
+# truth is registered by construction, so no synthetic pair was being held
+# together by the extra 0.1 m. Only the fixture moves, losing two of 22 matched
+# picks - which is the tightening doing its job, not a regression.
+#
+# No floor moved, and that is a measurement rather than an oversight:
+#   synthetic  every bound is untouched because every metric is untouched.
+#   fixture    f1 0.556 clears min_f1 0.52 by 0.036; recall 0.645 clears
+#              min_recall 0.58 by 0.065. Both margins stay wider than the one
+#              min_f1 0.70 leaves the synthetic f1 of 0.713, so they are in
+#              keeping with the rest of this file.
+#   min_expert 31 cannot move: how many expert picks sit in the window is a
+#              property of the window, not of the tolerance.
+#
+# GE-0029's ticket expected `min_recall: 0.85` to have to move, on the
+# assumption the headline would land at 0.1 m, where synthetic recall is 0.833.
+# The headline was measured to 0.2 m instead, where it is 0.976, so the floor
+# stands. Recorded here because a criterion that predicted a change deserves a
+# written answer when the change turns out not to be needed.
 runs:
   nightly-hough-synthetic:
     min_f1: 0.70

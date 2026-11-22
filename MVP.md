@@ -186,11 +186,33 @@ Group predicted pixels into candidates, then fit the sinusoid equation with RANS
 ### 6.5 Evaluation (`eval/`)
 | Metric | How |
 |---|---|
-| Pick F1 | Match predicted to expert picks within a depth tolerance; report at several tolerances (start at +/-0.3 m) |
+| Pick F1 | Match predicted to expert picks within a depth tolerance; report at several tolerances, headline at **+/-0.2 m** (measured, see below) |
 | Orientation error | `arccos(|n_hat . n|)` in degrees: median and P90 |
 | Type accuracy | Confusion matrix on matched picks |
 | Calibration | Expected calibration error |
 | Fracture sets | Stereonet clusters vs expert |
+
+**The headline depth tolerance is +/-0.2 m, and it was measured (GE-0029).**
+This section used to say +/-0.3 m, chosen before anyone had measured how close
+together the picks being matched sit. In the committed 16A window they sit a
+median of 0.143 m apart, with 28 of 30 consecutive pairs closer together than
+0.3 m, so the old tolerance was wider than the spacing of the things it was
+pairing: several expert picks fall inside one prediction's window and which one
+it is attributed to is decided by centimetres.
+
+0.1 m was the target and is not reachable on real data - it costs 14% of the
+fixture's recall - and 0.15 m, while it keeps the recall, sits below the 0.19 m
+depth-registration uncertainty GE-0010 fitted for this well. 0.2 m is the
+smallest tolerance that clears both. Every tolerance in `configs/eval.yaml` is
+still reported alongside the headline, 0.3 m included, so the change stays
+auditable. Re-measure with `experiments/03_depth_tolerance.py`.
+
+One thing this did *not* explain: the sharply bimodal orientation errors
+GE-0028 documented are not mainly a matching artefact. Tightening the tolerance
+leaves the fixture's share within 20 degrees at 0.000 and moves synthetic's
+share within 5 degrees by about four points, under the five the experiment set
+as the bar. Attribution ambiguity was real and is now fixed; it was not the
+cause of the orientation problem, which remains open.
 
 ### 6.6 Experiments (each writes a figure + a row in `docs/results.md`)
 1. Hough baseline on real FMI
