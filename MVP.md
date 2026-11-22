@@ -249,7 +249,12 @@ Agent definitions live in `.claude/agents/*.md` (YAML frontmatter: `name`, `desc
 1. One agent, one ticket, one branch. Parallel agents use separate git worktrees: `git worktree add ../ge-0007 -b ge-0007-dlis-reader`.
 2. Need a change outside your area? Open a new ticket; do not edit.
 3. Write tests first for anything in `geometry`, `eval` and `contract`.
-4. Agents open PRs; **only Steven merges to `main`**.
+4. Agents open PRs and stop there. **A green `checks` run is what merges to
+   `main`**: the `/work-ticket` loop merges its own PR with
+   `gh pr merge --admin --squash` once CI is green, and never before. Work done
+   outside that loop stops at `review/` and is Steven's to merge. Branch
+   protection is unchanged either way - `main` still requires the `checks`
+   context, which is the actual gate (GE-0030).
 5. At the end of every session, update the ticket's "Notes / handoff" section (use the `session-commander` skill if available).
 6. Steven's own skills to use when available: `puzzle-splitter` (plan -> tickets), `code-council` (reviews), `session-commander` (handoffs), `prd-progress-report` (status vs this file), `p10-coding-rules` (code style).
 

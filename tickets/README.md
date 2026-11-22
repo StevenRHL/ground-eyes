@@ -15,8 +15,11 @@ backlog/  ->  doing/  ->  review/  ->  done/
 - **backlog/** — defined but not started.
 - **doing/** — someone (one agent, one ticket, one branch) is working on it.
   Move the ticket here in the first commit on the ticket's branch.
-- **review/** — the branch has an open PR waiting for Steven.
-- **done/** — the PR is merged. Only Steven merges to `main`.
+- **review/** — the branch has an open PR and CI is running on it.
+- **done/** — the PR is merged. The `/work-ticket` loop merges its own PR once
+  the `checks` run is green (`gh pr merge --admin --squash`) and then moves the
+  ticket here. A PR opened by hand stops at **review/** for Steven. Either way
+  the gate is the same green `checks` run; nothing merges without it.
 
 ## Naming
 
@@ -61,4 +64,6 @@ It exits non-zero with one message per problem. Keep it passing.
 3. Tick acceptance criteria as you meet them; never delete or reword them to fit.
 4. Before opening the PR: update "Notes / handoff" (what was done, what is
    left, gotchas) and `git mv` the ticket to `review/`.
-5. After Steven merges, the ticket moves to `done/`.
+5. Once the PR is merged, the ticket moves to `done/`. The `/work-ticket` loop
+   does this itself after merging on green; otherwise it happens after Steven
+   merges.
