@@ -10,16 +10,27 @@ honest:
 * **Globally nearest first.** Candidate pairs are considered in order of depth
   error, not in the order the picks arrive, so an easy pairing cannot strand a
   pick whose only partner has already been taken.
+
+Those two rules keep the *counts* honest whatever the tolerance is. What they
+cannot keep honest is **attribution**: which expert pick a prediction is paired
+to. When several expert picks sit inside the tolerance of one prediction, the
+pairing is decided by centimetres of depth, and every orientation and class
+figure downstream is then computed against whichever neighbour won. So the
+tolerance has to be chosen against the spacing of the picks being matched,
+which is what :func:`pick_spacing` measures (GE-0029).
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+import numpy as np
+
 from dipnet.io.picks import Pick
 
-__all__ = ["Match", "MatchResult", "match_picks"]
+__all__ = ["Match", "MatchResult", "PickSpacing", "match_picks", "pick_spacing"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +63,56 @@ class MatchResult:
     @property
     def n_expert(self) -> int:
         return len(self.matches) + len(self.unmatched_expert)
+
+
+@dataclass(frozen=True, slots=True)
+class PickSpacing:
+    """How far apart consecutive picks sit in measured depth.
+
+    The population a matching tolerance has to be chosen against. A tolerance
+    wider than the gaps between the picks being matched is not a loose
+    measurement, it is an ambiguous one: a prediction then has several expert
+    picks to be paired with and the winner is decided by centimetres.
+    """
+
+    gaps_m: tuple[float, ...]
+    """Depth gap between each consecutive pair, sorted picks, in metres."""
+
+    @property
+    def n_pairs(self) -> int:
+        return len(self.gaps_m)
+
+    @property
+    def median_m(self) -> float:
+        """``NaN`` with fewer than two picks: one pick has no spacing."""
+        return float(np.median(self.gaps_m)) if self.gaps_m else math.nan
+
+    @property
+    def smallest_m(self) -> float:
+        return min(self.gaps_m) if self.gaps_m else math.nan
+
+    @property
+    def largest_m(self) -> float:
+        return max(self.gaps_m) if self.gaps_m else math.nan
+
+    def count_below(self, tolerance_m: float) -> int:
+        """Consecutive pairs strictly closer together than ``tolerance_m``."""
+        return sum(1 for gap in self.gaps_m if gap < tolerance_m)
+
+    def share_below(self, tolerance_m: float) -> float:
+        """Share of consecutive pairs closer together than ``tolerance_m``."""
+        return self.count_below(tolerance_m) / self.n_pairs if self.gaps_m else math.nan
+
+
+def pick_spacing(picks: Iterable[Pick]) -> PickSpacing:
+    """Depth gaps between consecutive picks, however they arrive ordered.
+
+    Depths are sorted first, because a pick log is published in whatever order
+    the interpreter worked in and a gap between two rows of a file is not a
+    gap in the well.
+    """
+    depths = sorted(pick.md_m for pick in picks)
+    return PickSpacing(gaps_m=tuple(float(b - a) for a, b in zip(depths, depths[1:], strict=False)))
 
 
 def _check_one_well(picks: Iterable[Pick]) -> None:

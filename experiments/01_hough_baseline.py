@@ -57,21 +57,6 @@ IMAGE_CHANNEL: Final = "TB_IMAGE_DYNAMIC_FINAL"
 """The processed deliverable's image channel: 360 columns of one degree."""
 
 
-def truth_picks(strip: SyntheticStrip, well: str) -> list[Pick]:
-    """The generator's ground-truth planes as picks, so eval can consume them."""
-    return [
-        Pick(
-            well=well,
-            md_m=plane.z0_m,
-            dip_deg=plane.dip_deg,
-            azimuth_deg=plane.azimuth_deg,
-            label=label,
-            feature_type=label,
-        )
-        for plane, label in zip(strip.planes, strip.labels, strict=True)
-    ]
-
-
 def run_on_synthetic(
     *, seed: int, strips: int, config: BaselineConfig
 ) -> tuple[EvalReport, SyntheticStrip, HoughResult]:
@@ -92,8 +77,8 @@ def run_on_synthetic(
             first = (strip, result)
         span = strip.image.md_range_m[1] - strip.image.md_range_m[0]
         base = offset - strip.image.md_range_m[0]
-        predicted += [_shifted(pick, base) for pick in result.picks]
-        expected += [_shifted(pick, base) for pick in truth_picks(strip, well)]
+        predicted += [pick.shifted(base) for pick in result.picks]
+        expected += [pick.shifted(base) for pick in strip.truth_picks(well)]
         offset += span + 100.0  # a gap no tolerance could bridge
 
     assert first is not None
@@ -107,18 +92,6 @@ def run_on_synthetic(
         frame=BOREHOLE_FRAME,
     )
     return report, first[0], first[1]
-
-
-def _shifted(pick: Pick, base: float) -> Pick:
-    return Pick(
-        well=pick.well,
-        md_m=pick.md_m + base,
-        dip_deg=pick.dip_deg,
-        azimuth_deg=pick.azimuth_deg,
-        label=pick.label,
-        feature_type=pick.feature_type,
-        confidence=pick.confidence,
-    )
 
 
 def real_image_path() -> Path | None:

@@ -25,6 +25,7 @@ from dipnet.eval import (
     match_picks,
     orientation_errors_deg,
     pick_f1,
+    pick_spacing,
     record_note,
     record_result,
 )
@@ -37,6 +38,30 @@ from dipnet.io.registry import repo_root
 CONFIG_PATH = repo_root() / "configs" / "eval.yaml"
 HOLE_D = 0.2159
 DEFAULT_TOLERANCE_M = 0.3
+"""A tolerance with room in it, for unit tests that are not about the headline.
+
+Deliberately not the committed headline: the matching tests below want a
+tolerance wide enough that the pick they place inside it is unambiguous, and
+coupling them to whatever the headline currently is would make them fail for a
+reason that has nothing to do with matching.
+"""
+
+HEADLINE_TOLERANCE_M = 0.2
+"""What `configs/eval.yaml` quotes the headline at, pinned (GE-0029).
+
+Measured rather than inherited: 0.1 m costs 14% of the real fixture's recall
+and 0.15 m is below the 0.19 m depth registration uncertainty GE-0010 fitted,
+so 0.2 m is the smallest tolerance that clears both. Pinned here so a silent
+edit to the config fails a test instead of quietly restating every number.
+"""
+
+INHERITED_TOLERANCE_M = 0.3
+"""The headline before GE-0029. Still reported, so the tightening is auditable."""
+
+EXPECTED_GAPS = 2
+"""Consecutive gaps between three picks."""
+EXPECTED_PAIRS_BELOW = 2
+"""Gaps under 0.3 m among the four picks in the share test below."""
 EXPECTED_MATCHES = 2
 BIMODAL_LOWER_MODE_DEG = 10.0
 """Top of the "landed on the feature" cluster in the bimodal fixture below."""
@@ -66,9 +91,16 @@ def pick(
 
 
 class TestConfig:
-    def test_committed_config_loads_and_has_the_mvp_tolerance(self) -> None:
+    def test_committed_config_still_reports_the_inherited_tolerance(self) -> None:
+        """GE-0029 moved the headline; it did not stop reporting the old one.
+
+        `experiments/03_depth_tolerance.py` measures the tightening against
+        0.3 m and refuses to run without it, so dropping it from this list
+        would make the decision unauditable.
+        """
         config = EvalConfig.from_yaml(CONFIG_PATH)
-        assert DEFAULT_TOLERANCE_M in config.depth_tolerances_m
+        assert INHERITED_TOLERANCE_M in config.depth_tolerances_m
+        assert HEADLINE_TOLERANCE_M in config.depth_tolerances_m
         assert list(config.depth_tolerances_m) == sorted(config.depth_tolerances_m)
 
     def test_config_file_is_the_only_source_of_tolerances(self) -> None:
@@ -189,6 +221,64 @@ class TestMatching:
     def test_match_carries_its_depth_error(self) -> None:
         result = match_picks([pick(100.1)], [pick(100.0)], tolerance_m=DEFAULT_TOLERANCE_M)
         assert result.matches[0].depth_error_m == pytest.approx(0.1)
+
+
+class TestPickSpacing:
+    """The population a matching tolerance has to be chosen against (GE-0029)."""
+
+    def test_gaps_are_the_differences_between_consecutive_depths(self) -> None:
+        spacing = pick_spacing([pick(100.0), pick(100.5), pick(101.0)])
+        assert spacing.n_pairs == EXPECTED_GAPS
+        assert spacing.gaps_m == pytest.approx((0.5, 0.5))
+
+    def test_depths_are_sorted_before_the_gaps_are_taken(self) -> None:
+        """A pick log is published in the order the interpreter worked in.
+
+        A gap between two rows of a file is not a gap in the well, so arriving
+        shuffled must not change the measurement.
+        """
+        ordered = pick_spacing([pick(100.0), pick(100.2), pick(100.9)])
+        shuffled = pick_spacing([pick(100.9), pick(100.0), pick(100.2)])
+        assert shuffled.gaps_m == pytest.approx(ordered.gaps_m)
+
+    def test_median_smallest_and_largest_describe_the_gaps(self) -> None:
+        spacing = pick_spacing([pick(0.0), pick(1.0), pick(1.1), pick(5.1)])
+        assert spacing.gaps_m == pytest.approx((1.0, 0.1, 4.0))
+        assert spacing.median_m == pytest.approx(1.0)
+        assert spacing.smallest_m == pytest.approx(0.1)
+        assert spacing.largest_m == pytest.approx(4.0)
+
+    def test_counting_below_a_tolerance_is_strict(self) -> None:
+        """A gap exactly equal to the tolerance is not inside it."""
+        spacing = pick_spacing([pick(0.0), pick(0.3), pick(0.5)])
+        assert spacing.count_below(0.3) == 1
+        assert spacing.count_below(0.2) == 0
+        assert spacing.count_below(0.21) == 1
+
+    def test_share_below_is_the_count_over_the_pairs(self) -> None:
+        spacing = pick_spacing([pick(0.0), pick(0.1), pick(0.2), pick(5.0)])
+        assert spacing.count_below(0.3) == EXPECTED_PAIRS_BELOW
+        assert spacing.share_below(0.3) == pytest.approx(EXPECTED_PAIRS_BELOW / 3)
+
+    def test_one_pick_has_no_spacing_and_says_so(self) -> None:
+        """NaN rather than zero: one pick is unmeasured, not evenly spaced."""
+        spacing = pick_spacing([pick(100.0)])
+        assert spacing.n_pairs == 0
+        assert math.isnan(spacing.median_m)
+        assert math.isnan(spacing.smallest_m)
+        assert math.isnan(spacing.largest_m)
+        assert math.isnan(spacing.share_below(0.3))
+        assert spacing.count_below(0.3) == 0
+
+    def test_no_picks_at_all_is_handled(self) -> None:
+        spacing = pick_spacing([])
+        assert spacing.n_pairs == 0
+        assert math.isnan(spacing.median_m)
+
+    def test_coincident_picks_give_a_zero_gap_not_an_error(self) -> None:
+        spacing = pick_spacing([pick(100.0), pick(100.0)])
+        assert spacing.gaps_m == pytest.approx((0.0,))
+        assert spacing.count_below(0.1) == 1
 
 
 class TestPickF1:
@@ -427,10 +517,10 @@ class TestEvaluate:
         assert sorted(report.by_tolerance) == [0.1, 0.3, 1.0]
         assert all(score.f1 == 1.0 for score in report.by_tolerance.values())
 
-    def test_the_headline_tolerance_is_the_mvp_one(self) -> None:
+    def test_the_headline_tolerance_is_the_measured_one(self) -> None:
         picks = [pick(100.0)]
         report = evaluate(picks, picks, config=EvalConfig.from_yaml(CONFIG_PATH))
-        assert report.headline_tolerance_m == DEFAULT_TOLERANCE_M
+        assert report.headline_tolerance_m == HEADLINE_TOLERANCE_M
         assert report.headline.f1 == 1.0
 
     def test_report_carries_orientation_confusion_and_calibration(self) -> None:

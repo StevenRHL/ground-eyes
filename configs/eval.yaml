@@ -9,14 +9,33 @@
 # were measured differently is not a comparison.
 
 # Depth tolerances for matching a predicted pick to an expert pick, in metres.
-# MVP.md section 6.5 fixes the headline at +/- 0.3 m. The others are reported
-# alongside it, because a single tolerance hides whether a miss was a few
-# centimetres out or entirely absent - and the published picks are themselves
-# only located to some finite precision.
-depth_tolerances_m: [0.1, 0.3, 0.5, 1.0]
+# The headline is one of these; the rest are reported alongside it, because a
+# single tolerance hides whether a miss was a few centimetres out or entirely
+# absent - and the published picks are themselves only located to some finite
+# precision. 0.3 m stays in the list because it is the inherited headline every
+# earlier number was quoted at, so the tightening remains auditable.
+depth_tolerances_m: [0.1, 0.15, 0.2, 0.3, 0.5, 1.0]
 
 # The tolerance the headline numbers are quoted at. Must be one of the above.
-headline_tolerance_m: 0.3
+#
+# Measured, not inherited (GE-0029). It was +/- 0.3 m because MVP.md section
+# 6.5 said so before anyone had measured how close together the picks being
+# matched actually sit: in the fixture window they sit a median of 0.143 m
+# apart, with 28 of 30 consecutive pairs closer together than 0.3 m. A
+# tolerance wider than the spacing of the things it is pairing cannot
+# attribute a prediction to one pick - several are inside it, and which one
+# wins is decided by centimetres.
+#
+# 0.1 m was the target and is not reachable: it costs 14% of the fixture's
+# recall (0.613 against 0.710), past the 10% the tightening is allowed. 0.15 m
+# keeps the recall but sits below the 0.19 m depth-registration uncertainty
+# GE-0010 fitted for this well, where a rejected pair says more about how the
+# log is aligned to the image than about the prediction. 0.2 m is the smallest
+# tolerance that clears both, so it is the headline.
+#
+# Re-measure with `uv run python experiments/03_depth_tolerance.py`, which
+# chooses this number and deliberately does not write it.
+headline_tolerance_m: 0.2
 
 # Angles, in degrees, to report the share of matched picks inside. Inclusive at
 # the bound.

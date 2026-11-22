@@ -14,7 +14,7 @@ import dataclasses
 import numpy as np
 import pytest
 from dipnet.baseline import BaselineConfig, run_baseline
-from dipnet.eval import EvalConfig, evaluate
+from dipnet.eval import EvalConfig, evaluate, pick_spacing
 from dipnet.eval.alignment import AlignmentConfig, align_picks, apparent_plane, normalised_ranks
 from dipnet.io.fixtures import (
     IMAGE_FIXTURE,
@@ -29,6 +29,19 @@ MAX_FIXTURE_BYTES = 4_000_000
 """MVP.md section 9: a few MB at most, so a clone stays small."""
 
 MIN_WINDOW_PICKS = 10
+
+INHERITED_TOLERANCE_M = 0.3
+"""The headline matching tolerance before GE-0029 measured it."""
+HEADLINE_TOLERANCE_M = 0.2
+"""The headline after. See `configs/eval.yaml`."""
+MEASURED_MEDIAN_GAP_M = 0.143
+"""Median gap between consecutive published picks in this window, GE-0029."""
+GAP_TOLERANCE_M = 0.002
+"""How far the median may drift before the fixture is a different window."""
+MIN_PAIRS_INSIDE_INHERITED = 27
+"""28 of 30 pairs sit inside 0.3 m; one below this is a different fixture."""
+MIN_SHARE_INSIDE_INHERITED = 0.9
+"""Nearly every pair, not merely most: the measured share is 0.93."""
 MIN_DEVIATION_DEG = 60.0  # the window sits in the deviated section on purpose
 EXPECTED_COLUMNS = 360
 FMI_SPACING_M = 0.1 * 0.0254
@@ -87,6 +100,52 @@ class TestTheFixturesThemselves:
             "resistive_fracture",
             "induced_fracture",
         }
+
+
+class TestWhyTheMatchingToleranceIsWhatItIs:
+    """The measurement GE-0029 turned on, pinned so it cannot quietly rot.
+
+    The headline matching tolerance moved from an inherited 0.3 m to a
+    measured 0.2 m because the picks being matched sit closer together than
+    0.3 m. That reason lives in prose in `configs/eval.yaml`, `MVP.md` and
+    `docs/results.md`, and prose does not fail when it stops being true. These
+    tests are the reason in executable form.
+    """
+
+    def test_the_published_picks_sit_closer_together_than_the_old_tolerance(
+        self,
+    ) -> None:
+        """The whole case for tightening, in one assertion.
+
+        A tolerance wider than the spacing of the picks it is pairing cannot
+        attribute a prediction to one of them: several are inside the window
+        and which one wins is decided by centimetres of depth.
+        """
+        spacing = pick_spacing(load_window_picks())
+        assert spacing.median_m < INHERITED_TOLERANCE_M
+        assert spacing.median_m == pytest.approx(MEASURED_MEDIAN_GAP_M, abs=GAP_TOLERANCE_M)
+
+    def test_nearly_every_consecutive_pair_was_inside_the_old_tolerance(self) -> None:
+        spacing = pick_spacing(load_window_picks())
+        assert spacing.count_below(INHERITED_TOLERANCE_M) >= MIN_PAIRS_INSIDE_INHERITED
+        assert spacing.share_below(INHERITED_TOLERANCE_M) > MIN_SHARE_INSIDE_INHERITED
+
+    def test_the_spacing_is_still_tighter_than_the_chosen_headline(self) -> None:
+        """Tightening to 0.2 m narrowed the ambiguity; it did not remove it.
+
+        This is deliberately recorded as a passing test rather than a fixed
+        bug: 0.1 m is where the ambiguity would largely go away, and it is not
+        reachable on real data because it falls below the depth registration
+        uncertainty GE-0010 fitted for this well. Whoever revisits that should
+        find this assertion waiting rather than a comment claiming it is fine.
+        """
+        spacing = pick_spacing(load_window_picks())
+        assert spacing.median_m < HEADLINE_TOLERANCE_M
+
+    def test_the_committed_headline_is_the_measured_one(self) -> None:
+        config = EvalConfig.from_yaml()
+        assert config.headline_tolerance_m == HEADLINE_TOLERANCE_M
+        assert INHERITED_TOLERANCE_M in config.depth_tolerances_m
 
 
 class TestWhatCiCanNowRun:

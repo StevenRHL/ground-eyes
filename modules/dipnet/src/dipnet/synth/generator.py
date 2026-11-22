@@ -28,6 +28,7 @@ from ge_contract import FeatureType
 from dipnet.eval.metrics import FEATURE_TYPES
 from dipnet.geometry import FULL_TURN_DEG, HALF_TURN_DEG, Plane, amplitude_m
 from dipnet.io.dlis import AzimuthReference, FmiImage
+from dipnet.io.picks import Pick
 from dipnet.synth.config import Range, SynthConfig
 
 __all__ = [
@@ -100,6 +101,25 @@ class SyntheticStrip:
             for plane, label in zip(self.planes, self.labels, strict=True)
             if label == feature_type
         )
+
+    def truth_picks(self, well: str) -> list[Pick]:
+        """The generator's planes as picks, so `dipnet.eval` can consume them.
+
+        The planes are drawn straight onto the image, so these picks are
+        already in the borehole frame: nothing has to be rotated before they
+        are scored against a prediction read off the image.
+        """
+        return [
+            Pick(
+                well=well,
+                md_m=plane.z0_m,
+                dip_deg=plane.dip_deg,
+                azimuth_deg=plane.azimuth_deg,
+                label=label,
+                feature_type=label,
+            )
+            for plane, label in zip(self.planes, self.labels, strict=True)
+        ]
 
 
 def _uniform(rng: np.random.Generator, bounds: tuple[float, float]) -> float:

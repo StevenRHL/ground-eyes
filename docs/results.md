@@ -17,7 +17,7 @@ contains a single bed-boundary pick (see `docs/pick-conventions.md`).
 <!-- results-table -->
 | run | well | frame | tolerance (m) | precision | recall | F1 | orientation within 10 deg | orientation median (deg) | orientation P90 (deg) | type accuracy | ECE | matched / expert |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 01-hough-synthetic | synthetic | borehole | 0.3 | 0.620 | 0.917 | 0.739 | 0.545 | 6.7 | 80.3 | 0.420 | 0.096 | 88 / 96 |
+| 01-hough-synthetic | synthetic | borehole | 0.2 | 0.613 | 0.906 | 0.731 | 0.552 | 6.6 | 80.4 | 0.414 | 0.089 | 87 / 96 |
 
 <!-- results-detail -->
 
@@ -93,26 +93,28 @@ Well synthetic. Orientations in the borehole frame. Scored by `dipnet.eval` with
 | tolerance (m) | precision | recall | F1 | matched / expert |
 |---|---|---|---|---|
 | 0.1 | 0.563 | 0.833 | 0.672 | 80 / 96 |
+| 0.15 | 0.606 | 0.896 | 0.723 | 86 / 96 |
+| 0.2 | 0.613 | 0.906 | 0.731 | 87 / 96 |
 | 0.3 | 0.620 | 0.917 | 0.739 | 88 / 96 |
 | 0.5 | 0.634 | 0.938 | 0.756 | 90 / 96 |
 | 1 | 0.655 | 0.969 | 0.782 | 93 / 96 |
 
-Orientation error: median 6.7 deg, P90 80.3 deg over 88 matched pick(s).
+Orientation error: median 6.6 deg, P90 80.4 deg over 87 matched pick(s).
 
-Share of matched picks by orientation tolerance: 0.420 within 5 deg, 0.545 within 10 deg, 0.580 within 20 deg. These are the stable figures; the median above is indicative only.
+Share of matched picks by orientation tolerance: 0.425 within 5 deg, 0.552 within 10 deg, 0.586 within 20 deg. These are the stable figures; the median above is indicative only.
 
-Expected calibration error: 0.096.
+Expected calibration error: 0.089.
 
 Type confusion on matched picks:
 
 | expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
 |---|---|---|---|---|
 | bed_boundary | 0 | 11 | 0 | 0 |
-| conductive_fracture | 0 | 37 | 0 | 0 |
+| conductive_fracture | 0 | 36 | 0 | 0 |
 | resistive_fracture | 0 | 18 | 0 | 0 |
 | induced_fracture | 0 | 22 | 0 | 0 |
 
-_Run 2026-11-16._
+_Run 2026-11-22._
 
 Classical edge + Hough baseline on synthetic strips, where the ground truth is
 exact. This is the number the model has to beat.
@@ -127,3 +129,68 @@ calibrated it is.
 
 ![Hough baseline](figures/hough-baseline.png)
 
+### depth matching tolerance
+
+The tolerance a predicted pick has to land inside to count as finding an expert pick, measured rather than inherited (GE-0029).
+
+**Chosen: +/- 0.2 m.** 0.2 m is the smallest tolerance at or above the 0.19 m depth registration uncertainty GE-0010 measured that keeps 90% of the reference recall on every population; 0.1 m did not.
+
+Matching is one-to-one and globally nearest-first, so no prediction is ever credited twice and the counts below are sound at every tolerance. What a wide tolerance costs is *attribution*: when several expert picks sit inside it, which one a prediction is paired to is decided by centimetres of depth, and the orientation and class figures are then computed against whichever neighbour won. That is why the orientation shares are swept alongside the counts.
+
+**How close together the picks sit.** The population the tolerance has to be chosen against: a tolerance wider than the gaps between the picks being matched is ambiguous, not lenient. The last column counts pairs that both fall inside one prediction's window at the chosen tolerance, which is the ambiguous case itself.
+
+| population | consecutive pairs | median gap (m) | smallest gap (m) | pairs closer than 0.3 m | pairs closer than 0.2 m | pairs inside one prediction's 0.2 m window |
+|---|---|---|---|---|---|---|
+| fixture | 30 | 0.143 | 0.020 | 28 (0.93) | 23 (0.77) | 29 |
+| synthetic-6 | 41 | 0.167 | 0.000 | 32 (0.78) | 25 (0.61) | 36 |
+| synthetic-12 | 95 | 0.112 | 0.000 | 75 (0.79) | 63 (0.66) | 83 |
+
+**The sweep.** Every tolerance in `configs/eval.yaml` (0.1, 0.15, 0.2, 0.3, 0.5, 1 m), scored through `dipnet.eval`. Orientation figures are measured at the matching of that row, so each row is what the headline would have said at that tolerance.
+
+_fixture_ - Hough baseline over the committed 3226-3231 m window of real 16A FMI, scored against the published picks inside it, rotated into the borehole frame.
+
+| tolerance (m) | precision | recall | F1 | matched / expert | within 5 deg | within 10 deg | within 20 deg | orientation median (deg) |
+|---|---|---|---|---|---|---|---|---|
+| 0.1 | 0.463 | 0.613 | 0.528 | 19 / 31 | 0.000 | 0.000 | 0.000 | 80.7 |
+| 0.15 | 0.488 | 0.645 | 0.556 | 20 / 31 | 0.000 | 0.000 | 0.000 | 77.6 |
+| 0.2 | 0.488 | 0.645 | 0.556 | 20 / 31 | 0.000 | 0.000 | 0.000 | 77.6 |
+| 0.3 | 0.537 | 0.710 | 0.611 | 22 / 31 | 0.000 | 0.000 | 0.000 | 74.3 |
+| 0.5 | 0.561 | 0.742 | 0.639 | 23 / 31 | 0.000 | 0.000 | 0.000 | 74.2 |
+| 1 | 0.610 | 0.806 | 0.694 | 25 / 31 | 0.000 | 0.000 | 0.000 | 74.2 |
+
+_synthetic-6_ - The same baseline over 6 synthetic strips at seed 0, where the truth is exact and registered by construction.
+
+| tolerance (m) | precision | recall | F1 | matched / expert | within 5 deg | within 10 deg | within 20 deg | orientation median (deg) |
+|---|---|---|---|---|---|---|---|---|
+| 0.1 | 0.521 | 0.905 | 0.661 | 38 / 42 | 0.395 | 0.579 | 0.658 | 6.1 |
+| 0.15 | 0.562 | 0.976 | 0.713 | 41 / 42 | 0.366 | 0.537 | 0.610 | 6.8 |
+| 0.2 | 0.562 | 0.976 | 0.713 | 41 / 42 | 0.366 | 0.537 | 0.610 | 6.8 |
+| 0.3 | 0.562 | 0.976 | 0.713 | 41 / 42 | 0.366 | 0.537 | 0.610 | 6.8 |
+| 0.5 | 0.562 | 0.976 | 0.713 | 41 / 42 | 0.366 | 0.537 | 0.610 | 6.8 |
+| 1 | 0.575 | 1.000 | 0.730 | 42 / 42 | 0.357 | 0.524 | 0.595 | 7.6 |
+
+_synthetic-12_ - The same baseline over 12 synthetic strips at seed 0, where the truth is exact and registered by construction.
+
+| tolerance (m) | precision | recall | F1 | matched / expert | within 5 deg | within 10 deg | within 20 deg | orientation median (deg) |
+|---|---|---|---|---|---|---|---|---|
+| 0.1 | 0.563 | 0.833 | 0.672 | 80 / 96 | 0.463 | 0.600 | 0.637 | 5.9 |
+| 0.15 | 0.606 | 0.896 | 0.723 | 86 / 96 | 0.430 | 0.558 | 0.593 | 6.5 |
+| 0.2 | 0.613 | 0.906 | 0.731 | 87 / 96 | 0.425 | 0.552 | 0.586 | 6.6 |
+| 0.3 | 0.620 | 0.917 | 0.739 | 88 / 96 | 0.420 | 0.545 | 0.580 | 6.7 |
+| 0.5 | 0.634 | 0.938 | 0.756 | 90 / 96 | 0.411 | 0.533 | 0.567 | 7.6 |
+| 1 | 0.655 | 0.969 | 0.782 | 93 / 96 | 0.398 | 0.516 | 0.548 | 8.8 |
+
+**What survives the tightening.** Recall at each tolerance as a share of recall at the inherited 0.3 m headline. A tolerance has to keep 90% of it on every population; on the real fixture it also has to sit at or above the 0.19 m depth registration uncertainty GE-0010 measured, because below that a rejected pair says more about the alignment of the log to the image than about the prediction.
+
+| tolerance (m) | fixture | synthetic-6 | synthetic-12 | verdict |
+|---|---|---|---|---|
+| 0.1 | 0.86 x | 0.93 | 0.91 | recall lost |
+| 0.15 | 0.91 | 1.00 | 0.98 | below registration floor |
+| 0.2 | 0.91 | 1.00 | 0.99 | survives **<- chosen** |
+| 0.3 | 1.00 | 1.00 | 1.00 | survives |
+| 0.5 | 1.05 | 1.00 | 1.02 | survives |
+| 1 | 1.14 | 1.02 | 1.06 | survives |
+
+Produced by `experiments/03_depth_tolerance.py`. The chosen value is carried in `configs/eval.yaml` as `headline_tolerance_m`; this script measures it and does not write it, so the measurement can be re-run against the config it produced.
+
+_Run 2026-11-22._
