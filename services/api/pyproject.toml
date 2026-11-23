@@ -3,7 +3,14 @@ name = "ge-api"
 version = "0.1.0"
 description = "Ground Eyes FastAPI service."
 requires-python = ">=3.11,<3.12"
-dependencies = []
+dependencies = [
+    "fastapi>=0.115",
+    "ge-contract",
+    "ge-worker",
+    # FastAPI needs this to parse the multipart form that `POST
+    # /interpret/upload` accepts a DLIS file through.
+    "python-multipart>=0.0.9",
+]
 
 [build-system]
 requires = ["hatchling"]
