@@ -30,7 +30,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final
 
@@ -57,9 +57,11 @@ from dipnet.model.train import (  # noqa: E402
 )
 from dipnet.model.validate import (  # noqa: E402
     VALIDATION_SEED_OFFSET,
+    SegmentationScore,
     assess,
     validation_tiles,
 )
+from dipnet.model.validate import evaluate as score_pixels  # noqa: E402
 from dipnet.synth import SynthConfig, generate  # noqa: E402
 
 log = logging.getLogger("07_fit_and_accuracy")
@@ -82,6 +84,25 @@ with one pick.
 
 STRIP_GAP_M: Final = 100.0
 """Depth inserted between stacked strips: wider than any configured tolerance."""
+
+WIDTH_TOLERANCE: Final = 0.05
+"""How much held-out pixel F1 may move with the azimuth sampling before it matters.
+
+Five points. The two scores are taken over a few hundred tiles each, so a
+difference smaller than this is not cleanly separable from the sampling noise
+of either.
+"""
+
+REAL_AZIMUTH_COLUMNS: Final = 360
+"""Columns in the real 16A deliverable, against the generator's 180.
+
+`configs/synth.yaml` draws 180 columns of two degrees and the processed FORGE
+image is 360 of one (`dipnet.io.forge`), so the network is trained at one
+azimuth sampling and run at another. Nothing resamples between them. A
+sinusoid still spans the full width either way, but its slope in pixels is
+halved, and a convolution sees slope. That is a sim-to-real gap sitting in the
+pipeline by construction, so it is measured here rather than assumed harmless.
+"""
 MODELS_DIR: Final = repo_root() / "models"
 FIGURES: Final = repo_root() / "docs" / "figures"
 CURVE_FIGURE: Final = FIGURES / "fit-train-vs-validation.png"
@@ -240,6 +261,31 @@ def pick_level_score(path: Path, *, strips: int) -> EvalReport:
     )
 
 
+def width_robustness(path: Path, *, batches: int) -> SegmentationScore:
+    """Score the checkpoint on held-out strips regenerated at the real image's width.
+
+    Same seeds, same planes, same artefacts - only the azimuth sampling
+    changes, from the generator's 180 columns to the 360 the real deliverable
+    carries. So the difference between this and the main held-out score is
+    attributable to the sampling and to nothing else.
+    """
+    read = load_checkpoint(path)
+    config = TrainConfig.from_yaml()
+    synth = SynthConfig.from_yaml()
+    wide = replace(synth, strip=replace(synth.strip, azimuth_samples=REAL_AZIMUTH_COLUMNS))
+    device = resolve_device(config.device)
+    held = validation_tiles(
+        strip_stream(wide, seed=read.seed + VALIDATION_SEED_OFFSET),
+        tile_height=config.tile_height,
+        batch_size=config.batch_size,
+        n_batches=batches,
+    )
+    # At the threshold the 180-column sweep chose, because that is the one a
+    # real run would carry: re-sweeping here would measure the best this model
+    # could do on the real width rather than what it will actually do.
+    return score_pixels(read.network.to(device), held, threshold=read.threshold, device=device)
+
+
 def picks_note(report: EvalReport, fit: Fit) -> str:
     """The pick-level write-up, beside the row it describes."""
     return "\n".join(
@@ -352,7 +398,7 @@ def comparison_table(fits: list[Fit]) -> str:
     return "\n".join([head, *rows])
 
 
-def note(fits: list[Fit], checkpoint: Checkpoint) -> str:
+def note(fits: list[Fit], checkpoint: Checkpoint, wide: SegmentationScore | None = None) -> str:
     """The write-up, generated so it cannot drift from the numbers above it."""
     this = fits[0]
     others = fits[1:]
@@ -439,6 +485,25 @@ def note(fits: list[Fit], checkpoint: Checkpoint) -> str:
             "",
         ]
 
+    if wide is not None:
+        lines += [
+            f"**The width the real image actually has.** The generator draws 180 "
+            f"azimuth columns of two degrees; the processed 16A deliverable is "
+            f"{REAL_AZIMUTH_COLUMNS} of one, and nothing resamples between them. A "
+            "sinusoid spans the full turn either way, but its slope in pixels is "
+            "halved, and a convolution sees slope. Scored on the same held-out "
+            f"strips regenerated at {REAL_AZIMUTH_COLUMNS} columns, at the same "
+            f"threshold, the mask scores pixel F1 {wide.f1:.3f} against "
+            f"{this.f1:.3f} - a change of {wide.f1 - this.f1:+.3f}. So the sampling "
+            "mismatch is "
+            + (
+                "not what stands between this model and the real well."
+                if abs(wide.f1 - this.f1) < WIDTH_TOLERANCE
+                else "costing real accuracy and is worth a ticket of its own."
+            ),
+            "",
+        ]
+
     lines += [
         "**What this does not show.** Pixel F1 is the mask, not the picks. The "
         "fitter groups thresholded pixels and fits a sinusoid through them, and "
@@ -504,13 +569,19 @@ def main(argv: list[str] | None = None) -> int:
     print(f"verdict: {fits[0].verdict}")
     print(f"figures: {figures[0]}, {figures[1]}")
 
+    wide = width_robustness(args.checkpoint, batches=args.batches // 2)
+    print(
+        f"at {REAL_AZIMUTH_COLUMNS} azimuth columns: pixel F1 {wide.f1:.3f} "
+        f"(P {wide.precision:.3f} R {wide.recall:.3f})"
+    )
+
     picks = None
     if not args.skip_picks:
         picks = pick_level_score(args.checkpoint, strips=args.strips)
         print(f"\n{picks.as_markdown()}\n")
 
     if not args.no_record:
-        wrote = record_note(RUN_NAME, note(fits, read))
+        wrote = record_note(RUN_NAME, note(fits, read, wide))
         print(f"wrote {wrote}")
         if picks is not None:
             print(f"wrote {record_result(picks, notes=picks_note(picks, fits[0]))}")

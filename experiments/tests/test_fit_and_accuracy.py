@@ -33,6 +33,7 @@ from dipnet.eval.config import EvalConfig
 from dipnet.model.train import OVERFIT_GAP, UNDERFIT_F1, Checkpoint
 from dipnet.model.unet import DipNet, ModelConfig
 from dipnet.model.validate import VALIDATION_SEED_OFFSET
+from dipnet.synth import SynthConfig
 
 experiment = importlib.import_module("07_fit_and_accuracy")
 
@@ -48,6 +49,8 @@ CHECKED_ROWS = 2
 
 TABLE_NEWLINES = 3
 """Header, divider and two rows."""
+
+DEGREES_IN_A_TURN = 360
 
 
 def history(rows: int = 4, *, every: int = 2) -> tuple[dict[str, float], ...]:
@@ -254,3 +257,35 @@ def test_numpy_is_used_for_the_curve() -> None:
     """Guards the import the figure depends on, so a trim does not break the run."""
     steps, _, _ = experiment.history_of(checkpoint())
     assert isinstance(steps, np.ndarray)
+
+
+class TestWidthRobustness:
+    def test_the_real_width_is_a_whole_turn_of_one_degree_columns(self) -> None:
+        """What `dipnet.io.forge` documents the processed deliverable as carrying."""
+        assert experiment.REAL_AZIMUTH_COLUMNS == DEGREES_IN_A_TURN
+
+    def test_the_generator_and_the_real_image_really_do_disagree(self) -> None:
+        """If these ever matched, the measurement would be pointless and should go."""
+        assert SynthConfig.from_yaml().strip.azimuth_samples != experiment.REAL_AZIMUTH_COLUMNS
+
+    def test_the_note_reports_the_width_score_when_it_has_one(self) -> None:
+        wide = experiment.SegmentationScore(
+            loss=1.0,
+            on_feature_loss=0.5,
+            type_loss=0.5,
+            threshold=0.9,
+            precision=0.8,
+            recall=0.7,
+            f1=0.75,
+            iou=0.6,
+            type_accuracy=0.7,
+            n_tiles=64,
+            n_feature_pixels=1000,
+        )
+        body = experiment.note([fit(f1=0.76)], checkpoint(), wide)
+        assert str(experiment.REAL_AZIMUTH_COLUMNS) in body
+        assert "0.750" in body
+
+    def test_the_note_omits_the_width_paragraph_without_one(self) -> None:
+        body = experiment.note([fit()], checkpoint(), None)
+        assert "azimuth columns of two degrees" not in body
