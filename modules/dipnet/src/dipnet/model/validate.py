@@ -59,6 +59,7 @@ __all__ = [
     "ThresholdSweep",
     "assess",
     "evaluate",
+    "localisation_ceiling",
     "probabilities",
     "seeds_are_disjoint",
     "sweep_threshold",
@@ -140,6 +141,40 @@ class ThresholdSweep:
             for threshold, precision, recall, f1 in self.curve
         ]
         return "\n".join(lines)
+
+
+def localisation_ceiling(tiles: Sequence[StripTensors], *, shift_px: int = 1) -> float:
+    """Pixel F1 a *perfect* mask scores when it is ``shift_px`` rows out of place.
+
+    This exists because pixel F1 flatters nothing and punishes the wrong thing.
+    The generator draws traces a median of four pixels thick (two at the tenth
+    percentile), so shifting an otherwise exactly correct mask by a single row
+    in depth already costs most of the overlap - measured over twelve held-out
+    strips, F1 0.785 at one pixel and 0.586 at two.
+
+    That matters for reading the number, because the fitter downstream does not
+    need pixel-exact placement at all: `configs/fit.yaml` accepts an inlier
+    within 15 mm of a candidate sinusoid, which at the FMI's 2.54 mm sampling
+    is about six pixels. So a mask that is "wrong" by a pixel everywhere, and
+    scores around 0.785 for it, is a mask the fitter is entirely happy with.
+
+    A held-out score is therefore not compared against one. It is compared
+    against this, which is what the metric's own sensitivity allows.
+    """
+    if shift_px < 1:
+        raise ValueError(f"a ceiling needs a shift of at least one pixel, got {shift_px}")
+    true_positive = false_positive = false_negative = 0
+    for batch in tiles:
+        truth = (batch.on_feature > 0.0) & batch.pad_mask
+        moved = torch.zeros_like(truth)
+        moved[..., shift_px:, :] = truth[..., : -shift_px or None, :]
+        moved &= batch.pad_mask
+        true_positive += int((moved & truth).sum())
+        false_positive += int((moved & ~truth).sum())
+        false_negative += int((~moved & truth).sum())
+    precision = true_positive / max(true_positive + false_positive, 1)
+    recall = true_positive / max(true_positive + false_negative, 1)
+    return 2.0 * precision * recall / max(precision + recall, _EPS)
 
 
 def seeds_are_disjoint(

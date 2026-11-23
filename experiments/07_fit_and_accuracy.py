@@ -47,8 +47,10 @@ from dipnet.io.picks import Pick  # noqa: E402
 from dipnet.io.registry import repo_root  # noqa: E402
 from dipnet.model.predict import segment  # noqa: E402
 from dipnet.model.train import (  # noqa: E402
+    ONE_PIXEL_CEILING,
     OVERFIT_GAP,
     UNDERFIT_F1,
+    UNDERFIT_FRACTION,
     Checkpoint,
     TrainConfig,
     load_checkpoint,
@@ -59,6 +61,7 @@ from dipnet.model.validate import (  # noqa: E402
     VALIDATION_SEED_OFFSET,
     SegmentationScore,
     assess,
+    localisation_ceiling,
     validation_tiles,
 )
 from dipnet.model.validate import evaluate as score_pixels  # noqa: E402
@@ -267,6 +270,23 @@ def pick_level_score(path: Path, *, strips: int, threshold: float | None = None)
         name=PICKS_RUN_NAME,
         frame=BOREHOLE_FRAME,
     )
+
+
+def measured_ceiling(*, batches: int) -> float:
+    """Re-measure what pixel F1 can award, rather than trusting the constant.
+
+    The underfit bar is a fraction of this, so if the generator's trace
+    thickness ever changes the bar follows it instead of silently becoming the
+    wrong question.
+    """
+    config = TrainConfig.from_yaml()
+    held = validation_tiles(
+        strip_stream(SynthConfig.from_yaml(), seed=config.seed + VALIDATION_SEED_OFFSET),
+        tile_height=config.tile_height,
+        batch_size=config.batch_size,
+        n_batches=batches,
+    )
+    return localisation_ceiling(held, shift_px=1)
 
 
 def width_robustness(path: Path, *, batches: int) -> SegmentationScore:
@@ -490,7 +510,12 @@ def comparison_table(fits: list[Fit]) -> str:
     return "\n".join([head, *rows])
 
 
-def note(fits: list[Fit], checkpoint: Checkpoint, wide: SegmentationScore | None = None) -> str:
+def note(
+    fits: list[Fit],
+    checkpoint: Checkpoint,
+    wide: SegmentationScore | None = None,
+    ceiling: float | None = None,
+) -> str:
     """The write-up, generated so it cannot drift from the numbers above it."""
     this = fits[0]
     others = fits[1:]
@@ -550,6 +575,20 @@ def note(fits: list[Fit], checkpoint: Checkpoint, wide: SegmentationScore | None
         "measurement exists to be able to refuse. So a second fixed set is "
         "drawn from the training seeds and scored exactly as the held-out set "
         "is.",
+        "",
+        f"**What pixel F1 can actually award.** Not one. The generator draws "
+        f"traces a median of four pixels thick, so an otherwise exactly correct "
+        f"mask sitting a single row out of place scores "
+        f"{ceiling if ceiling is not None else ONE_PIXEL_CEILING:.3f} - and two "
+        f"rows out, 0.586. Meanwhile the fitter that consumes the mask accepts "
+        f"an inlier within 15 mm of its candidate sinusoid, about six pixels at "
+        f"the FMI's sampling, so a mask a pixel out everywhere is one it is "
+        f"entirely happy with. The underfitting bar is therefore "
+        f"{UNDERFIT_FRACTION:.0%} of that ceiling, {UNDERFIT_F1:.3f}, and not a "
+        f"fraction of one. The first version of this bar was 0.75 picked by "
+        f"eye, which sits almost *at* the ceiling: it would have demanded "
+        f"sub-pixel placement nothing downstream needs and called a good model "
+        f"underfitted forever.",
         "",
         f"**The threshold is half the result.** The on-feature head is trained "
         "with the rare class weighted up by about thirty "
@@ -661,6 +700,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"verdict: {fits[0].verdict}")
     print(f"figures: {figures[0]}, {figures[1]}")
 
+    ceiling = measured_ceiling(batches=args.batches // 2)
+    print(f"pixel F1 ceiling at one pixel out: {ceiling:.3f} (bar {UNDERFIT_F1:.3f})")
     wide = width_robustness(args.checkpoint, batches=args.batches // 2)
     print(
         f"at {REAL_AZIMUTH_COLUMNS} azimuth columns: pixel F1 {wide.f1:.3f} "
@@ -677,7 +718,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n{pick_sweep_table(sweep, fits[0].threshold)}\n")
 
     if not args.no_record:
-        wrote = record_note(RUN_NAME, note(fits, read, wide))
+        wrote = record_note(RUN_NAME, note(fits, read, wide, ceiling))
         print(f"wrote {wrote}")
         if picks is not None:
             print(f"wrote {record_result(picks, notes=picks_note(picks, fits[0], sweep))}")

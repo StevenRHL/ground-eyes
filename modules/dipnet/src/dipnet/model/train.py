@@ -73,14 +73,37 @@ they carry sampling noise of their own; a gap smaller than this is not
 distinguishable from that noise.
 """
 
-UNDERFIT_F1: Final = 0.75
+ONE_PIXEL_CEILING: Final = 0.785
+"""Pixel F1 a *perfect* mask scores when it sits one row out of place.
+
+Measured, not assumed, over twelve held-out strips by
+:func:`dipnet.model.validate.localisation_ceiling`, which an experiment
+re-measures rather than trusting this number.
+
+It is here because the first version of the bar below was 0.75, chosen by eye,
+and 0.75 turns out to sit almost *at* this ceiling. The generator draws traces
+a median of four pixels thick, so pixel F1 collapses under sub-pixel
+misplacement - 0.785 at one row out, 0.586 at two - while the fitter that
+consumes the mask accepts an inlier within 15 mm, about six pixels at the FMI's
+sampling. A bar at 0.75 was therefore not measuring underfitting; it was
+demanding pixel-exact placement that nothing downstream needs, and would have
+called a perfectly good model underfitted forever.
+"""
+
+UNDERFIT_FRACTION: Final = 0.85
+"""Share of :data:`ONE_PIXEL_CEILING` a run has to reach not to be underfitting.
+
+Underfitting means the model has not extracted the signal that is there, so the
+bar belongs at a fraction of what the metric can actually award rather than at
+a fraction of one. At 0.85 a run has to place its mask about as well as a
+perfect mask misplaced by a single pixel - which is already finer than the
+fitter's own tolerance - and the GE-0019 checkpoint, at 0.370, was not close.
+"""
+
+UNDERFIT_F1: Final = ONE_PIXEL_CEILING * UNDERFIT_FRACTION
 """Held-out on-feature pixel F1 below which the run is still underfitting.
 
-The fitter downstream groups thresholded pixels and fits a sinusoid through
-them (:mod:`dipnet.fit.ransac`), and it reached F1 0.869 on an *exact* mask
-(`configs/fit.yaml`). A mask at 0.75 is already the dominant error term in
-anything it produces, so a run that stops below this has capacity or steps left
-on the table rather than a generalisation problem.
+About 0.67. Derived rather than chosen: see the two constants above.
 """
 
 

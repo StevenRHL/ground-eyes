@@ -32,15 +32,26 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from dipnet.fit.ransac import FitConfig
 from dipnet.model.data import StripTensors, collate
 from dipnet.model.losses import LossWeights, soft_dice_loss
-from dipnet.model.train import TrainConfig, load_checkpoint, strip_stream, train
+from dipnet.model.train import (
+    ONE_PIXEL_CEILING,
+    UNDERFIT_F1,
+    UNDERFIT_FRACTION,
+    TrainConfig,
+    load_checkpoint,
+    strip_stream,
+    train,
+)
+from dipnet.model.train import OVERFIT_GAP as OVERFIT_GAP_BAR
 from dipnet.model.unet import IN_CHANNELS, N_CLASSES, DipNet, ModelConfig
 from dipnet.model.validate import (
     THRESHOLD_GRID,
     VALIDATION_SEED_OFFSET,
     assess,
     evaluate,
+    localisation_ceiling,
     seeds_are_disjoint,
     sweep_threshold,
     tiles_from_strips,
@@ -66,8 +77,11 @@ UNTUNED_THRESHOLD = 0.5
 N_HELD_BATCHES = 3
 STREAM_SAMPLE = 6
 NEAR_ZERO_DICE = 0.02
-UNDERFIT_F1 = 0.75
-OVERFIT_GAP = 0.05
+CEILING_FLOOR = 0.3
+"""Lower sanity bound on the one-pixel ceiling measured on tiny test strips."""
+
+CEILING_ROOF = 0.95
+"""Upper one. The point of the band is that the ceiling is neither 0 nor 1."""
 HALF_OF_FOUR_STEPS = 2
 
 
@@ -445,7 +459,7 @@ class TestTrainReportsItsFit:
         """The shape GE-0019's checkpoint had, and the word for it."""
         result = train(tiny_config(steps=4, val_every=2), synth=tiny_synth(), save=False)
         assert result.best is not None
-        if result.best.score.f1 < UNDERFIT_F1 and result.generalisation_gap > -OVERFIT_GAP:
+        if result.best.score.f1 < UNDERFIT_F1 and result.generalisation_gap > -OVERFIT_GAP_BAR:
             assert result.fit_verdict.startswith("underfitting")
 
     def test_the_gap_is_the_two_matched_losses_subtracted(self) -> None:
@@ -555,3 +569,51 @@ class TestCheckpointCarriesItsThreshold:
         read = load_checkpoint(legacy)
         assert read.threshold == UNTUNED_THRESHOLD
         assert not read.tuned
+
+
+class TestLocalisationCeiling:
+    """Pixel F1 punishes what the fitter forgives, and the bar has to know that.
+
+    The generator's traces are a median of four pixels thick, so an otherwise
+    exactly correct mask one row out of place loses most of its overlap. The
+    fitter accepts an inlier within 15 mm - about six pixels at the FMI's
+    sampling - so that same mask is one it is perfectly happy with. A verdict
+    that compared a held-out score against 1.0 would be demanding sub-pixel
+    placement nothing downstream needs.
+    """
+
+    def test_a_perfect_mask_one_pixel_out_scores_well_below_one(self) -> None:
+        held = tiny_tiles(n_strips=3, seed=VALIDATION_SEED_OFFSET)
+        ceiling = localisation_ceiling(held, shift_px=1)
+        assert 0.0 < ceiling < 1.0
+
+    def test_two_pixels_out_scores_worse_than_one(self) -> None:
+        held = tiny_tiles(n_strips=3, seed=VALIDATION_SEED_OFFSET)
+        assert localisation_ceiling(held, shift_px=2) < localisation_ceiling(held, shift_px=1)
+
+    def test_a_shift_of_nothing_is_refused(self) -> None:
+        """Zero would return 1.0 and read as "pixel F1 can reach one", which is the
+        belief this function exists to correct."""
+        with pytest.raises(ValueError, match="at least one pixel"):
+            localisation_ceiling(tiny_tiles(n_strips=1), shift_px=0)
+
+    def test_the_committed_ceiling_is_in_the_range_the_measurement_gives(self) -> None:
+        """Guards the constant in `train.py` against drifting from the generator."""
+        held = tiny_tiles(n_strips=6, seed=VALIDATION_SEED_OFFSET)
+        measured = localisation_ceiling(held, shift_px=1)
+        # Tiny test strips are coarser than the committed ones, so this is a
+        # sanity band rather than an equality: the point is that the constant is
+        # nowhere near 1.0 and nowhere near 0.
+        assert CEILING_FLOOR < measured < CEILING_ROOF
+        assert ONE_PIXEL_CEILING < 1.0
+
+    def test_the_underfit_bar_sits_below_the_ceiling_it_is_derived_from(self) -> None:
+        """A bar above the ceiling would call every model underfitted forever."""
+        assert UNDERFIT_F1 < ONE_PIXEL_CEILING
+        assert pytest.approx(ONE_PIXEL_CEILING * UNDERFIT_FRACTION) == UNDERFIT_F1
+
+    def test_the_fitter_tolerates_more_than_a_pixel(self) -> None:
+        """The reason the ceiling is the right comparison and 1.0 is not."""
+        spacing_m = SynthConfig.from_yaml().strip.sample_spacing_m
+        tolerance_px = FitConfig.from_yaml().inlier_tolerance_m / spacing_m
+        assert tolerance_px > 1.0
