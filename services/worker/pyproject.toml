@@ -3,7 +3,11 @@ name = "ge-worker"
 version = "0.1.0"
 description = "Ground Eyes background worker."
 requires-python = ">=3.11,<3.12"
-dependencies = []
+dependencies = [
+    "dipnet",
+    "ge-contract",
+    "numpy>=2.4.6",
+]
 
 [build-system]
 requires = ["hatchling"]
