@@ -22,6 +22,7 @@ is how a test set stops being one.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,18 +31,25 @@ from typing import Final
 import numpy as np
 import yaml
 
+from dipnet.io.dlis import FmiImage
 from dipnet.io.picks import Pick
 from dipnet.io.registry import repo_root
+from dipnet.io.survey import Survey
 
 __all__ = [
     "DEFAULT_SPLITS_PATH",
     "DepthBlock",
     "Split",
     "Splits",
+    "block_strip",
     "load_splits",
+    "overlap",
 ]
 
 DEFAULT_SPLITS_PATH: Final = repo_root() / "configs" / "splits.yaml"
+
+_CALIPER_SAMPLES: Final = 9
+"""Depths sampled across a block when taking its median hole diameter."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,3 +219,34 @@ def load_splits(path: Path | str = DEFAULT_SPLITS_PATH) -> Splits:
         ),
         is_draft="DRAFT" in text,
     )
+
+
+def block_strip(image: FmiImage, survey: Survey, block: DepthBlock) -> FmiImage:
+    """One block of the image, carrying the hole diameter measured across it.
+
+    The reader cannot supply a diameter - the processed file has six caliper
+    curves and no single number - so it leaves ``hole_diameter_m`` unset, and
+    without it neither the baseline nor the fitter can turn a sinusoid's
+    amplitude into a dip. This is the step that stops
+    `experiments/01_hough_baseline.py` running on real data at all. The survey
+    has the calipers; a block is short enough that their median across it is
+    the hole, not an average of two different holes.
+    """
+    strip = image.crop(block.md_start_m, block.md_stop_m)
+    depths = np.linspace(block.md_start_m, block.md_stop_m, _CALIPER_SAMPLES)
+    diameter = float(np.median([survey.at(depth).hole_diameter_m for depth in depths]))
+    return dataclasses.replace(strip, hole_diameter_m=diameter)
+
+
+def overlap(first: tuple[float, float], second: tuple[float, float]) -> tuple[float, float]:
+    """The depths both ranges cover.
+
+    Used to intersect an image's extent with the expert log's: the 16A image
+    starts at 601 m and the pick log at 1681 m, so blocks cut from the image
+    alone spend a kilometre where nothing can be matched and every prediction
+    scores as a false positive by construction.
+    """
+    low, high = max(first[0], second[0]), min(first[1], second[1])
+    if not high > low:
+        raise ValueError(f"{first} and {second} do not overlap, so there is nothing to score")
+    return low, high

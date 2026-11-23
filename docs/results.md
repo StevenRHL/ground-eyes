@@ -20,6 +20,7 @@ contains a single bed-boundary pick (see `docs/pick-conventions.md`).
 | 01-hough-synthetic | synthetic | borehole | 0.2 | 0.613 | 0.906 | 0.731 | 0.552 | 6.6 | 80.4 | 0.414 | 0.089 | 87 / 96 |
 | 05-edge-ransac-real | 16A(78)-32 | borehole | 0.2 | 0.110 | 0.479 | 0.179 | 0.034 | 61.4 | 85.1 | 0.000 | 0.055 | 58 / 121 |
 | 05-hough-real | 16A(78)-32 | borehole | 0.2 | 0.050 | 0.843 | 0.095 | 0.029 | 60.8 | 83.1 | 0.412 | 0.699 | 102 / 121 |
+| 06-ensemble-test | 16A(78)-32 | borehole | 0.2 | 0.113 | 0.925 | 0.202 | 0.000 | 61.2 | 85.7 | 0.407 | 0.093 | 86 / 93 |
 
 <!-- results-detail -->
 
@@ -479,3 +480,106 @@ Type confusion on matched picks:
 | induced_fracture | 24 | 0 | 0 | 0 |
 
 _Run 2026-11-23._
+
+### 06-ensemble-test
+
+Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.086 | 0.699 | 0.153 | 65 / 93 |
+| 0.15 | 0.109 | 0.892 | 0.195 | 83 / 93 |
+| 0.2 | 0.113 | 0.925 | 0.202 | 86 / 93 |
+| 0.3 | 0.113 | 0.925 | 0.202 | 86 / 93 |
+| 0.5 | 0.120 | 0.978 | 0.214 | 91 / 93 |
+| 1 | 0.120 | 0.978 | 0.214 | 91 / 93 |
+
+Orientation error: median 61.2 deg, P90 85.7 deg over 86 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.000 within 10 deg, 0.012 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.093.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 33 | 20 | 0 |
+| resistive_fracture | 0 | 13 | 2 | 0 |
+| induced_fracture | 0 | 14 | 4 | 0 |
+
+_Run 2026-11-23._
+
+Ensemble confidence from disagreement, calibrated, and what it buys.
+
+**The ensemble.** 5 members, seeds 0, 1, 2, 3, 4,
+each trained on synthetic strips alone with its own initialisation and its own
+stream of generated data. Each member segments a block, each member's mask is
+fitted separately, and the picks are grouped by depth into candidates. A
+candidate's raw score is how many members found it times a decaying function of
+how far apart their fitted orientations are - both forms of disagreement
+(`dipnet.model.ensemble`). A pick one member found very precisely scores low,
+which is the point: one model's opinion with nothing to disagree with it is not
+confidence.
+
+**Calibration, on the fine-tune block only.** The map from score to probability
+is isotonic regression fitted on 1800-1900 m of 16A(78)-32 and nowhere
+else (`configs/splits.yaml`). "Correct" means matched to an expert pick at the
+headline depth tolerance. It deliberately excludes getting the orientation
+right: GE-0018 measured real-data orientation at chance for every predictor
+tried, so a label requiring it would be almost all zeros and would calibrate
+the confidence against noise.
+
+Expected calibration error on the fitting block: **0.090
+raw, 0.000 calibrated.** The second number
+is in-sample by construction and is not evidence the confidence transfers - it
+says the curve was fitted, nothing more.
+
+| confidence | picks | mean confidence | accuracy | gap |
+|---|---|---|---|---|
+| 0.0-0.1 | 67 | 0.075 | 0.119 | 0.044 |
+| 0.1-0.2 | 194 | 0.149 | 0.124 | 0.025 |
+| 0.2-0.3 | 125 | 0.238 | 0.096 | 0.142 |
+| 0.3-0.4 | 34 | 0.341 | 0.118 | 0.224 |
+| 0.4-0.5 | 9 | 0.450 | 0.222 | 0.228 |
+| 0.5-0.6 | 8 | 0.543 | 0.125 | 0.418 |
+| 0.6-0.7 | 1 | 0.625 | 0.000 | 0.625 |
+
+**Experiment 7: the review queue.** The calibrated confidence applied to
+80 test blocks, which the calibrator never saw. Reviewing nothing
+leaves an error rate of 0.887 among
+758 picks. No threshold halves that error rate while still keeping picks, so on this run the confidence does not yet buy a usable review queue - which is the honest reading of a model whose picks are mostly wrong at any confidence.
+
+| sent to review | threshold | kept | error rate among kept |
+|---|---|---|---|
+| 0% | 0.000 | 758 | 0.887 |
+| 99% | 0.250 | 4 | 1.000 |
+| 100% | 0.250 | 0 | 0.000 |
+
+**The table is this short because the confidences are.** Thresholds are taken at quantiles of the calibrated confidence, and only 6 of the 22 asked for come out distinct: the isotonic fit collapsed almost every pick onto a single probability, because on the fitting block there was nothing to separate them by. A review queue needs the confidence to *order* the picks, and this one does not yet - which is a sharper statement than a poor error rate, and the one to carry into GE-0021.
+
+**The ensemble fills the depth axis rather than picking out of it.** Over the
+test blocks it produced 758 candidates against 93
+published picks, in 80 blocks of 2 m -
+9.5 per block against the
+10 that a 2 m block can hold at a
+0.2 m grouping tolerance, or 95% of them. Each
+member is already at the fitter's 40-feature ceiling in every block
+(`configs/fit.yaml`), so there is a candidate in very nearly every depth slot
+and recall is high for the same reason a prediction of "fracture everywhere" has
+high recall. That is why the confidence matters here and why the review curve,
+not the F1, is the result: detection is not doing the discriminating, so
+whatever discriminating happens has to come from the score.
+
+**What this does not show.** The members are 2,000-step runs of a network
+GE-0016 left still improving, and GE-0018 measured this family of predictors at
+chance on real-data orientation. So the numbers here describe the *machinery* -
+that disagreement can be turned into a score, that the score can be calibrated,
+that the calibrated score can drive a review queue - rather than a model worth
+deploying. The shape of the curve is the result; its height is not yet.
+
+![Reliability](figures/ensemble-reliability.png)
+
+![Review queue](figures/ensemble-review-queue.png)
+

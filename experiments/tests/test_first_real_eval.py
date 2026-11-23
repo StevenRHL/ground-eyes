@@ -23,7 +23,7 @@ import numpy as np
 import pytest
 from dipnet.baseline import BaselineConfig
 from dipnet.eval import BOREHOLE_FRAME, EvalConfig, EvalReport, evaluate
-from dipnet.eval.splits import DepthBlock, Split
+from dipnet.eval.splits import DepthBlock, Split, overlap
 from dipnet.fit.ransac import FitConfig
 from dipnet.geometry import Plane, sinusoid_depth_m
 from dipnet.io.dlis import AzimuthReference, FmiImage
@@ -213,14 +213,14 @@ class TestScoredRange:
         # at 1681 m, so blocks cut from the image's range alone spend a
         # kilometre where nothing can be matched and every prediction is a
         # false positive by construction.
-        assert experiment._overlap((601.0, 3320.0), (1681.5, 3310.2)) == (1681.5, 3310.2)
+        assert overlap((601.0, 3320.0), (1681.5, 3310.2)) == (1681.5, 3310.2)
 
     def test_the_narrower_end_of_each_side_wins(self) -> None:
-        assert experiment._overlap((1000.0, 2000.0), (1500.0, 2500.0)) == (1500.0, 2000.0)
+        assert overlap((1000.0, 2000.0), (1500.0, 2500.0)) == (1500.0, 2000.0)
 
     def test_ranges_that_do_not_meet_are_an_error(self) -> None:
         with pytest.raises(ValueError, match="do not overlap"):
-            experiment._overlap((0.0, 100.0), (200.0, 300.0))
+            overlap((0.0, 100.0), (200.0, 300.0))
 
 
 class TestRealRun:
