@@ -85,6 +85,13 @@ with one pick.
 STRIP_GAP_M: Final = 100.0
 """Depth inserted between stacked strips: wider than any configured tolerance."""
 
+WITHIN_DEG: Final = 10.0
+"""Orientation tolerance the sweep table reports the share inside.
+
+One of `configs/eval.yaml`'s, and the one `01-hough-synthetic` is quoted at
+(0.552), so the column is a comparison.
+"""
+
 WIDTH_TOLERANCE: Final = 0.05
 """How much held-out pixel F1 may move with the azimuth sampling before it matters.
 
@@ -212,7 +219,7 @@ def rescore(path: Path, name: str, *, batches: int) -> Fit:
     )
 
 
-def pick_level_score(path: Path, *, strips: int) -> EvalReport:
+def pick_level_score(path: Path, *, strips: int, threshold: float | None = None) -> EvalReport:
     """Score the checkpoint's *picks* on held-out synthetic strips.
 
     Pixel F1 is the mask; this is what the mask is worth after the fitter has
@@ -226,6 +233,7 @@ def pick_level_score(path: Path, *, strips: int) -> EvalReport:
     from a default.
     """
     read = load_checkpoint(path)
+    at = read.threshold if threshold is None else threshold
     synth = SynthConfig.from_yaml()
     fit_config = FitConfig.from_yaml()
     well = "synthetic"
@@ -238,7 +246,7 @@ def pick_level_score(path: Path, *, strips: int) -> EvalReport:
     offset = 0.0
     for index in range(strips):
         strip = generate(synth, seed=read.seed + VALIDATION_SEED_OFFSET + index)
-        mask = segment(read.network, strip.image, threshold=read.threshold)
+        mask = segment(read.network, strip.image, threshold=at)
         found = fit_mask(strip.image, mask, fit_config, well=well)
         span = strip.image.md_range_m[1] - strip.image.md_range_m[0]
         base = offset - strip.image.md_range_m[0]
@@ -286,29 +294,113 @@ def width_robustness(path: Path, *, batches: int) -> SegmentationScore:
     return score_pixels(read.network.to(device), held, threshold=read.threshold, device=device)
 
 
-def picks_note(report: EvalReport, fit: Fit) -> str:
-    """The pick-level write-up, beside the row it describes."""
-    return "\n".join(
-        [
-            "The trained model's picks on held-out synthetic strips, scored by the "
-            "same `dipnet.eval` and the same `configs/eval.yaml` as "
-            "`01-hough-synthetic` - so the two rows are a comparison.",
-            "",
-            "**Why synthetic is the right place for this row.** It is the only data "
-            "where a pick's orientation can be checked at all: the planes are drawn "
-            "onto the image, so their azimuth is known by construction. On the real "
-            "well it is not - GE-0026 swept every reading of 16A's azimuth axis and "
-            "established none of them - so a real-data orientation error carries an "
-            "unmeasured rotation inside it and cannot be improved from the model "
-            "side. This row is the model's orientation accuracy; the real-data rows "
-            "are its depth accuracy.",
-            "",
-            f"**The mask behind it.** Held-out pixel F1 {fit.f1:.3f} at precision "
-            f"{fit.precision:.3f} and recall {fit.recall:.3f}, read at the swept "
-            f"threshold {fit.threshold:.2f} ({RUN_NAME}). The fitter's own error sits "
-            "on top of that, which is why this row is below the mask it is fitted to.",
-        ]
+def pick_threshold_sweep(
+    path: Path, *, strips: int, around: float
+) -> tuple[tuple[float, EvalReport], ...]:
+    """Pick-level F1 at a few thresholds either side of the pixel-optimal one.
+
+    The threshold is swept on *pixel* F1, and the thing anyone downstream reads
+    is *pick* F1. Those two optima need not be the same point, and there is a
+    reason to expect them not to be: the fitter needs enough inliers spanning
+    120 degrees of azimuth to constrain a sinusoid, so pixels missing from the
+    middle of a trace it already found cost it almost nothing, while a false
+    trace costs it a whole wrong pick. That asymmetry should favour a lower
+    threshold - more recall, less precision - than pixel F1 does.
+
+    So it is measured rather than argued. If the pixel-optimal point is also
+    pick-optimal, the cheap sweep is the right one to keep in the checkpoint;
+    if not, this says by how much.
+    """
+    offsets = (-0.20, -0.10, 0.0, +0.05)
+    candidates = sorted({round(min(max(around + step, 0.05), 0.99), 2) for step in offsets})
+    scored = []
+    for threshold in candidates:
+        report = pick_level_score(path, strips=strips, threshold=threshold)
+        scored.append((threshold, report))
+        log.info(
+            "  threshold %.2f: pick F1 %.3f (P %.3f R %.3f)",
+            threshold,
+            report.headline.f1,
+            report.headline.precision,
+            report.headline.recall,
+        )
+    return tuple(scored)
+
+
+def pick_sweep_table(scored: tuple[tuple[float, EvalReport], ...], pixel_best: float) -> str:
+    head = (
+        "| threshold | pick precision | pick recall | pick F1 | within 10 deg |\n"
+        "|---|---|---|---|---|"
     )
+    rows = []
+    for threshold, report in scored:
+        marker = " (pixel-optimal)" if threshold == pixel_best else ""
+        within = report.orientation.within_deg.get(WITHIN_DEG, float("nan"))
+        rows.append(
+            f"| {threshold:.2f}{marker} | {report.headline.precision:.3f} "
+            f"| {report.headline.recall:.3f} | {report.headline.f1:.3f} "
+            f"| {'n/a' if np.isnan(within) else f'{within:.3f}'} |"
+        )
+    return "\n".join([head, *rows])
+
+
+def picks_note(
+    report: EvalReport,
+    fit: Fit,
+    sweep: tuple[tuple[float, EvalReport], ...] = (),
+) -> str:
+    """The pick-level write-up, beside the row it describes."""
+    best_at_picks = max(sweep, key=lambda row: row[1].headline.f1) if sweep else None
+    lines = [
+        "The trained model's picks on held-out synthetic strips, scored by the "
+        "same `dipnet.eval` and the same `configs/eval.yaml` as "
+        "`01-hough-synthetic` - so the two rows are a comparison.",
+        "",
+        "**Why synthetic is the right place for this row.** It is the only data "
+        "where a pick's orientation can be checked at all: the planes are drawn "
+        "onto the image, so their azimuth is known by construction. On the real "
+        "well it is not - GE-0026 swept every reading of 16A's azimuth axis and "
+        "established none of them - so a real-data orientation error carries an "
+        "unmeasured rotation inside it and cannot be improved from the model "
+        "side. This row is the model's orientation accuracy; the real-data rows "
+        "are its depth accuracy.",
+        "",
+        f"**The mask behind it.** Held-out pixel F1 {fit.f1:.3f} at precision "
+        f"{fit.precision:.3f} and recall {fit.recall:.3f}, read at the swept "
+        f"threshold {fit.threshold:.2f} ({RUN_NAME}). The fitter's own error sits "
+        "on top of that, which is why this row is below the mask it is fitted to.",
+        "",
+    ]
+
+    if best_at_picks is not None:
+        chosen, _ = best_at_picks
+        lines += [
+            "**Is the pixel-optimal threshold also pick-optimal?** Not "
+            "automatically, and there is a reason to expect it not to be. The "
+            "threshold is swept on pixel F1, while the number anyone reads is "
+            "pick F1, and the fitter is asymmetric between the two errors it can "
+            "be handed: it needs enough inliers spanning 120 degrees to "
+            "constrain a sinusoid, so pixels missing from the middle of a trace "
+            "it has already found cost it almost nothing, while a false trace "
+            "costs it a whole wrong pick. That should favour a lower threshold "
+            "than pixel F1 picks. So it is measured.",
+            "",
+            pick_sweep_table(sweep, fit.threshold),
+            "",
+            (
+                f"The pixel-optimal {fit.threshold:.2f} is also the best of these "
+                "at the pick level, so the cheap pixel sweep is choosing the "
+                "right point and the threshold in the checkpoint stands."
+                if chosen == fit.threshold
+                else f"The pick-level optimum is {chosen:.2f}, not the "
+                f"pixel-optimal {fit.threshold:.2f}. The checkpoint still carries "
+                "the pixel-swept value, because changing what a checkpoint means "
+                "is a change to `dipnet.model.validate` and belongs in a ticket "
+                "with this table attached to it rather than in a default edited "
+                "quietly here."
+            ),
+        ]
+    return "\n".join(lines)
 
 
 def curve_figure(checkpoint: Checkpoint) -> Path:
@@ -576,15 +668,19 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     picks = None
+    sweep: tuple[tuple[float, EvalReport], ...] = ()
     if not args.skip_picks:
         picks = pick_level_score(args.checkpoint, strips=args.strips)
         print(f"\n{picks.as_markdown()}\n")
+        log.info("sweeping the threshold at the pick level")
+        sweep = pick_threshold_sweep(args.checkpoint, strips=args.strips, around=fits[0].threshold)
+        print(f"\n{pick_sweep_table(sweep, fits[0].threshold)}\n")
 
     if not args.no_record:
         wrote = record_note(RUN_NAME, note(fits, read, wide))
         print(f"wrote {wrote}")
         if picks is not None:
-            print(f"wrote {record_result(picks, notes=picks_note(picks, fits[0]))}")
+            print(f"wrote {record_result(picks, notes=picks_note(picks, fits[0], sweep))}")
     return 0
 
 

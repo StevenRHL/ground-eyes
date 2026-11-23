@@ -289,3 +289,54 @@ class TestWidthRobustness:
     def test_the_note_omits_the_width_paragraph_without_one(self) -> None:
         body = experiment.note([fit()], checkpoint(), None)
         assert "azimuth columns of two degrees" not in body
+
+
+class TestPickThresholdSweep:
+    """The sweep exists because the two optima need not coincide (GE-0031).
+
+    The threshold is chosen on pixel F1; the number anyone reads is pick F1.
+    The table must therefore be able to say "they differ" without the write-up
+    quietly editing a default to match.
+    """
+
+    def report(self, f1: float, *, within: float = 0.5) -> object:
+        class Score:
+            precision = 0.8
+            recall = 0.7
+
+        Score.f1 = f1  # type: ignore[attr-defined]
+
+        class Orientation:
+            within_deg = {experiment.WITHIN_DEG: within}
+
+        class Report:
+            headline = Score()
+            orientation = Orientation()
+
+        return Report()
+
+    def test_the_pixel_optimal_point_is_marked_in_the_table(self) -> None:
+        sweep = ((0.70, self.report(0.6)), (0.90, self.report(0.8)))
+        table = experiment.pick_sweep_table(sweep, 0.90)  # type: ignore[arg-type]
+        assert "0.90 (pixel-optimal)" in table
+        assert "0.70 (pixel-optimal)" not in table
+
+    def test_agreement_is_reported_as_the_threshold_standing(self) -> None:
+        sweep = ((0.70, self.report(0.6)), (0.90, self.report(0.8)))
+        body = experiment.picks_note(self.report(0.8), fit(threshold=0.90), sweep)  # type: ignore[arg-type]
+        assert "threshold in the checkpoint stands" in body
+
+    def test_disagreement_is_reported_rather_than_silently_adopted(self) -> None:
+        sweep = ((0.70, self.report(0.9)), (0.90, self.report(0.6)))
+        body = experiment.picks_note(self.report(0.6), fit(threshold=0.90), sweep)  # type: ignore[arg-type]
+        assert "pick-level optimum is 0.70" in body
+        assert "belongs in a ticket" in body
+
+    def test_a_missing_orientation_share_is_written_as_not_available(self) -> None:
+        sweep = ((0.90, self.report(0.8, within=float("nan"))),)
+        table = experiment.pick_sweep_table(sweep, 0.90)  # type: ignore[arg-type]
+        assert "n/a" in table
+
+    def test_without_a_sweep_the_note_omits_the_question(self) -> None:
+        body = experiment.picks_note(self.report(0.8), fit(), ())  # type: ignore[arg-type]
+        assert "pick-optimal" not in body
