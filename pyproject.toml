@@ -41,6 +41,21 @@ ge-api = { workspace = true }
 ge-worker = { workspace = true }
 ge-viewer = { workspace = true }
 
+# Torch comes from PyPI on macOS, where that wheel already carries the Metal
+# (`mps`) backend and is the one Steven trains on. On Linux the PyPI wheel
+# drags in the whole CUDA stack - gigabytes of it - which CI would download on
+# every cache miss to run a handful of CPU steps, so Linux takes the CPU-only
+# build instead. Nothing in `dipnet.model` is CUDA-specific; the device is
+# chosen at runtime (`configs/train.yaml`).
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+# `explicit` keeps this index out of the resolution of every other package:
+# only the requirements that name it above are looked up here.
+explicit = true
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

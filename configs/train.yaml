@@ -1,0 +1,65 @@
+# DipNet training (GE-0016).
+#
+# A run is reproducible from this file plus the seed below, and nothing else:
+# the generator is the data set, so there is no corpus to version alongside it.
+# Every number is here rather than in `dipnet.model` (MVP.md section 9).
+#
+# This trains. It does not evaluate: the model's numbers come from
+# `experiments/05_first_real_eval.py` once a predictor is wired to a checkpoint
+# (GE-0018), and a training loss is not a result.
+
+model:
+  # Channels in the first stage; each later stage doubles. 32 gives a 3.6M
+  # parameter network, which is small enough to train on a laptop and already
+  # more capacity than 512x180 strips of four feature classes need. The ticket
+  # says a ResNet-18 encoder is enough; this is that encoder's block layout at
+  # half its width.
+  base_channels: 32
+  # Residual blocks per encoder stage. Four stages means the strip is seen at
+  # full, half, quarter and eighth resolution; the first stage does not
+  # downsample, so fine traces survive to the deepest skip connection.
+  blocks_per_stage: [2, 2, 2, 2]
+
+train:
+  # Drives the network's initialisation and the generator's strips alike, so
+  # two runs with this seed see the same data in the same order.
+  seed: 0
+  # Optimiser steps, not epochs: the generator never repeats, so there is no
+  # epoch to count. Raise this for a real run - 2,000 is a few minutes on
+  # `mps` and enough to see the loss settle.
+  steps: 2000
+  batch_size: 4
+  # Rows per tile. Strips are 512 rows (about 1.3 m) and a tile is a quarter
+  # of one, which keeps a batch small enough for a laptop while still being
+  # 12 times taller than the steepest trace the fitter will accept.
+  #
+  # Azimuth is never tiled. A sinusoid spans the whole width by definition, so
+  # a model shown part of a turn would be asked for an amplitude from an arc
+  # that does not constrain one.
+  tile_height: 128
+  # Tiles held back and drawn from at random, so a batch is not one strip.
+  #
+  # This one is load-bearing. A 512-row strip cut into 128-row tiles yields
+  # exactly four, so a batch of four taken in order is a single strip, carrying
+  # only that strip's handful of planes and so only its handful of classes.
+  # Trained that way the class head oscillates between strips: over 150 steps
+  # its loss climbed from 0.58 to 1.79, past the 1.39 of guessing uniformly
+  # between four classes. 64 tiles is 16 strips, which mixes classes well and
+  # costs a few hundred megabytes of host memory at this tile size.
+  shuffle_buffer: 64
+  learning_rate: 0.0003
+  weight_decay: 0.01
+  # How much the class head counts against the on-feature head. One, because
+  # neither is the junior partner: the fitter needs on-feature pixels to group
+  # and a class to report, and an ablation belongs in a ticket with a number
+  # attached rather than a guess here.
+  type_weight: 1.0
+  # `auto` prefers Metal, then CUDA, then CPU. An explicitly named device that
+  # is not present is an error rather than a silent fallback.
+  device: auto
+  log_every: 50
+
+checkpoint:
+  # Gitignored (`models/`, `*.pt`): weights are never committed.
+  dir: models
+  name: dipnet-synthetic.pt
