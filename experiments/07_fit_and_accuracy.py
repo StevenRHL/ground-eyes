@@ -118,7 +118,17 @@ FIGURES: Final = repo_root() / "docs" / "figures"
 CURVE_FIGURE: Final = FIGURES / "fit-train-vs-validation.png"
 THRESHOLD_FIGURE: Final = FIGURES / "fit-threshold-sweep.png"
 DEFAULT_CHECKPOINT: Final = MODELS_DIR / "dipnet-synthetic.pt"
-BASELINE_GLOB: Final = "dipnet-ensemble-*.pt"
+BASELINE_GLOB: Final = "ge0019-ensemble-*.pt"
+"""The GE-0019 ensemble members, kept under their ticket's name.
+
+They were `dipnet-ensemble-*.pt`, which is the name
+`experiments/06_ensemble_calibration.py` globs for the *current* ensemble. Once
+GE-0031 retrains that ensemble the two would be the same filenames meaning
+different models, and the comparison every number in this experiment is quoted
+against would quietly become the new model compared with itself. `models/` is
+gitignored and the GE-0019 figures are already recorded in `docs/results.md`,
+so renaming costs nothing and keeps the baseline identifiable.
+"""
 COMPARISON_BATCHES: Final = 64
 """Held-out batches both checkpoints are re-scored on, so the two are comparable."""
 
