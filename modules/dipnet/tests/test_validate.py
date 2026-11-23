@@ -156,6 +156,51 @@ class TestSeedsAreDisjoint:
                 assert not np.allclose(np.nan_to_num(one), np.nan_to_num(other))
 
 
+class TestTheSeenSetIsActuallySeen:
+    """The other half of the gap has to be data the run really did train on.
+
+    The seen set is the first ``val_batches`` batches of the training stream
+    taken in order. That is only a fair "seen" side if the run is long enough
+    to consume those strips - a run that stopped before reaching them would be
+    comparing held-out strips against other held-out strips and reporting the
+    difference as a generalisation gap of zero.
+    """
+
+    def test_the_committed_run_consumes_every_strip_in_its_seen_set(self) -> None:
+        config = TrainConfig.from_yaml()
+        rows = SynthConfig.from_yaml().strip.depth_samples
+        tiles_per_strip = max(rows // config.tile_height, 1)
+        strips_in_seen_set = -(-config.val_batches * config.batch_size // tiles_per_strip)
+        strips_consumed = config.steps * config.batch_size // tiles_per_strip
+        assert strips_in_seen_set <= strips_consumed
+
+    def test_the_seen_set_is_drawn_from_the_training_seeds(self) -> None:
+        """Byte for byte, not by seed bookkeeping alone."""
+        synth = tiny_synth()
+        seen = validation_tiles(
+            strip_stream(synth, seed=0),
+            tile_height=TINY_DEPTH,
+            batch_size=1,
+            n_batches=1,
+        )
+        first_training_strip = next(iter(strip_stream(synth, seed=0)))
+        expected = tiles_from_strips([first_training_strip], tile_height=TINY_DEPTH, batch_size=1)
+        assert torch.equal(seen[0].features, expected[0].features)
+
+    def test_the_seen_and_held_out_sets_are_not_the_same_set(self) -> None:
+        synth = tiny_synth()
+        seen = validation_tiles(
+            strip_stream(synth, seed=0), tile_height=TINY_DEPTH, batch_size=1, n_batches=1
+        )
+        held = validation_tiles(
+            strip_stream(synth, seed=VALIDATION_SEED_OFFSET),
+            tile_height=TINY_DEPTH,
+            batch_size=1,
+            n_batches=1,
+        )
+        assert not torch.equal(seen[0].features, held[0].features)
+
+
 class TestValidationSet:
     def test_it_is_the_same_set_every_time_it_is_built(self) -> None:
         synth = tiny_synth()
@@ -403,18 +448,48 @@ class TestTrainReportsItsFit:
         if result.best.score.f1 < UNDERFIT_F1 and result.generalisation_gap > -OVERFIT_GAP:
             assert result.fit_verdict.startswith("underfitting")
 
-    def test_the_gap_is_the_two_losses_subtracted(self) -> None:
+    def test_the_gap_is_the_two_matched_losses_subtracted(self) -> None:
+        """Seen minus held out, not the running training loss minus held out."""
         result = train(tiny_config(steps=4, val_every=2), synth=tiny_synth(), save=False)
         assert result.best is not None
+        assert result.seen_at_best is not None
         assert result.generalisation_gap == pytest.approx(
-            result.train_loss_at_best - result.best.score.loss
+            result.seen_at_best.loss - result.best.score.loss
         )
+
+    def test_the_gap_does_not_come_from_the_running_training_loss(self) -> None:
+        """The bias this avoids is the point (GE-0031).
+
+        The running loss is measured in training mode, batch by batch, on
+        weights the pending step has not improved yet. All three biases push it
+        upward, so a gap built from it would flatter the run towards "not
+        overfitting" - the one conclusion the measurement must be able to
+        refuse.
+        """
+        result = train(tiny_config(steps=4, val_every=2), synth=tiny_synth(), save=False)
+        assert result.best is not None
+        assert result.seen_at_best is not None
+        from_running = result.train_loss_at_best - result.best.score.loss
+        assert result.generalisation_gap != pytest.approx(from_running, abs=1e-9)
+
+    def test_both_sides_of_the_gap_are_scored_at_the_same_threshold(self) -> None:
+        result = train(tiny_config(steps=4, val_every=2), synth=tiny_synth(), save=False)
+        assert result.best is not None
+        assert result.seen_at_best is not None
+        assert result.seen_at_best.threshold == result.best.score.threshold
+
+    def test_the_f1_gap_is_reported_too(self) -> None:
+        result = train(tiny_config(steps=4, val_every=2), synth=tiny_synth(), save=False)
+        assert result.best is not None
+        assert result.seen_at_best is not None
+        assert result.f1_gap == pytest.approx(result.best.score.f1 - result.seen_at_best.f1)
 
     def test_the_history_carries_the_validation_rows(self) -> None:
         result = train(tiny_config(steps=4, val_every=2), synth=tiny_synth(), save=False)
         checked = [row for row in result.history if "val_f1" in row]
         assert checked
         assert all("train_loss_window" in row for row in checked)
+        assert all("seen_f1" in row for row in checked)
 
 
 class TestWarmupClamp:

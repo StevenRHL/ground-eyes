@@ -99,7 +99,14 @@ class Fit:
     name: str
     steps: int
     best_step: int | None
-    train_loss: float
+    seen_loss: float
+    """The same weights' loss on strips the training stream does see.
+
+    Not the running training loss: that is measured in training mode, batch by
+    batch, on weights the pending step has not improved yet, and all three
+    biases flatter the gap towards "not overfitting" (GE-0031).
+    """
+
     val_loss: float
     f1: float
     precision: float
@@ -111,8 +118,8 @@ class Fit:
 
     @property
     def gap(self) -> float:
-        """Training loss minus held-out loss. Negative is the overfitting direction."""
-        return self.train_loss - self.val_loss
+        """Seen loss minus held-out loss. Negative is the overfitting direction."""
+        return self.seen_loss - self.val_loss
 
     @property
     def verdict(self) -> str:
@@ -165,15 +172,14 @@ def rescore(path: Path, name: str, *, batches: int) -> Fit:
         n_batches=batches,
     )
     checked = assess(read.network.to(device), held, device=device)
-    stored = read.validation or {}
     return Fit(
         name=name,
         steps=read.steps,
         best_step=read.best_step,
-        # A checkpoint from before GE-0031 has no training-loss window stored,
-        # so its gap is not available from the file and is reported as nan
-        # rather than as zero - the two mean different things.
-        train_loss=float(stored.get("train_loss_window", float("nan"))),
+        # A checkpoint from before GE-0031 scored nothing on seen strips, so
+        # its gap is not available from the file and is reported as nan rather
+        # than as zero - the two mean different things.
+        seen_loss=float((read.seen or {}).get("loss", float("nan"))),
         val_loss=checked.score.loss,
         f1=checked.score.f1,
         precision=checked.score.precision,
@@ -333,7 +339,7 @@ def threshold_figure(path: Path, baseline: Path | None) -> Path:
 def comparison_table(fits: list[Fit]) -> str:
     head = (
         "| checkpoint | steps | best step | held-out F1 | precision | recall | IoU "
-        "| threshold | type accuracy | train - held-out loss | verdict |\n"
+        "| threshold | type accuracy | seen - held-out loss | verdict |\n"
         "|---|---|---|---|---|---|---|---|---|---|---|"
     )
     rows = [
@@ -389,12 +395,23 @@ def note(fits: list[Fit], checkpoint: Checkpoint) -> str:
     lines += [
         f"**This run.** {this.steps:,} steps, keeping step "
         f"{this.best_step if this.best_step is not None else 'n/a'} on held-out "
-        f"pixel F1. Held-out loss {this.val_loss:.3f} against a training window "
-        f"of {this.train_loss:.3f}, a gap of "
+        f"pixel F1. Held-out loss {this.val_loss:.3f} against "
+        f"{this.seen_loss:.3f} on strips the training stream does see - the same "
+        f"weights, the same mode, the same threshold, the same moment - a gap of "
         f"{'n/a' if np.isnan(this.gap) else f'{this.gap:+.3f}'} - "
         f"{'inside' if abs(this.gap) <= OVERFIT_GAP else 'outside'} the "
         f"{OVERFIT_GAP:.2f} that separates the two losses from their own sampling "
         f"noise. The verdict is **{this.verdict}**.",
+        "",
+        "**Why the gap is measured that way.** The obvious comparison - the "
+        "running training loss against the held-out one - is not like for like. "
+        "The running loss is taken in training mode, batch by batch as the data "
+        "arrives, from weights the pending step has not improved yet. All three "
+        "biases push it upward, and so all three flatter the gap in the "
+        'direction of "not overfitting", which is the one conclusion this '
+        "measurement exists to be able to refuse. So a second fixed set is "
+        "drawn from the training seeds and scored exactly as the held-out set "
+        "is.",
         "",
         f"**The threshold is half the result.** The on-feature head is trained "
         "with the rare class weighted up by about thirty "

@@ -60,6 +60,8 @@ def history(rows: int = 4, *, every: int = 2) -> tuple[dict[str, float], ...]:
                 "train_loss_window": 2.0 - step * 0.1,
                 "val_loss": 2.05 - step * 0.1,
                 "val_f1": 0.3 + step * 0.05,
+                "seen_loss": 2.04 - step * 0.1,
+                "seen_f1": 0.31 + step * 0.05,
             }
         built.append(row)
     return tuple(built)
@@ -73,6 +75,7 @@ def checkpoint(**overrides: object) -> Checkpoint:
         "steps": 4,
         "best_step": 4,
         "validation": {"f1": 0.5, "train_loss_window": 1.6},
+        "seen": {"loss": 1.6, "f1": 0.52},
         "history": history(),
     }
     fields.update(overrides)
@@ -84,7 +87,7 @@ def fit(**overrides: object) -> object:
         "name": "test",
         "steps": 24000,
         "best_step": 20000,
-        "train_loss": 1.00,
+        "seen_loss": 1.00,
         "val_loss": 1.00,
         "f1": WELL_FITTED_F1,
         "precision": 0.9,
@@ -100,28 +103,28 @@ def fit(**overrides: object) -> object:
 
 class TestVerdict:
     def test_a_training_loss_below_the_held_out_one_is_overfitting(self) -> None:
-        over = fit(train_loss=1.0, val_loss=1.0 + 2 * OVERFIT_GAP)
+        over = fit(seen_loss=1.0, val_loss=1.0 + 2 * OVERFIT_GAP)
         assert over.gap < -OVERFIT_GAP  # type: ignore[attr-defined]
         assert over.verdict == "overfitting"  # type: ignore[attr-defined]
 
     def test_a_low_score_with_no_gap_is_underfitting(self) -> None:
         """The shape GE-0019's checkpoint had, and the word for it."""
-        under = fit(f1=POORLY_FITTED_F1, train_loss=1.0, val_loss=1.0)
+        under = fit(f1=POORLY_FITTED_F1, seen_loss=1.0, val_loss=1.0)
         assert under.verdict == "underfitting"  # type: ignore[attr-defined]
 
     def test_a_good_score_with_no_gap_is_neither(self) -> None:
-        good = fit(f1=WELL_FITTED_F1, train_loss=1.0, val_loss=1.0)
+        good = fit(f1=WELL_FITTED_F1, seen_loss=1.0, val_loss=1.0)
         assert good.f1 > UNDERFIT_F1  # type: ignore[attr-defined]
         assert good.verdict == "neither"  # type: ignore[attr-defined]
 
     def test_overfitting_wins_over_a_low_score(self) -> None:
         """A run can be both; the gap is the more specific diagnosis."""
-        both = fit(f1=POORLY_FITTED_F1, train_loss=1.0, val_loss=1.0 + 2 * OVERFIT_GAP)
+        both = fit(f1=POORLY_FITTED_F1, seen_loss=1.0, val_loss=1.0 + 2 * OVERFIT_GAP)
         assert both.verdict == "overfitting"  # type: ignore[attr-defined]
 
-    def test_a_missing_training_loss_does_not_read_as_a_gap_of_zero(self) -> None:
-        """A pre-GE-0031 checkpoint has no window stored; nan says so, 0.0 would lie."""
-        unknown = fit(train_loss=float("nan"))
+    def test_a_missing_seen_loss_does_not_read_as_a_gap_of_zero(self) -> None:
+        """A pre-GE-0031 checkpoint scored nothing on seen strips; nan says so, 0.0 would lie."""
+        unknown = fit(seen_loss=float("nan"))
         assert math.isnan(unknown.gap)  # type: ignore[attr-defined]
 
 
@@ -154,7 +157,7 @@ class TestComparisonTable:
         assert "| old |" in table
 
     def test_an_unknown_gap_is_written_as_not_available(self) -> None:
-        table = experiment.comparison_table([fit(train_loss=float("nan"))])
+        table = experiment.comparison_table([fit(seen_loss=float("nan"))])
         assert "| n/a |" in table
         assert "nan" not in table
 

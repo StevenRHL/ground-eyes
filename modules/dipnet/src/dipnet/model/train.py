@@ -27,7 +27,7 @@ import math
 import sys
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -41,7 +41,9 @@ from dipnet.model.unet import DipNet, ModelConfig, blocks_from
 from dipnet.model.validate import (
     VALIDATION_SEED_OFFSET,
     Assessment,
+    SegmentationScore,
     assess,
+    evaluate,
     seeds_are_disjoint,
     validation_tiles,
 )
@@ -254,11 +256,22 @@ class TrainResult:
     best_step: int | None
 
     train_loss_at_best: float
-    """Mean training loss over the window ending at :attr:`best_step`.
+    """Mean running training loss over the window ending at :attr:`best_step`.
 
-    Recorded while the run was there rather than reconstructed afterwards, so
-    it is the same window the run logged and the subtraction below is between
-    two numbers that were measured at the same moment.
+    Logged for continuity with what the run printed. It is deliberately *not*
+    what the gap is computed from: see :attr:`seen_at_best`.
+    """
+
+    seen_at_best: SegmentationScore | None
+    """The same weights scored on strips the training stream does see.
+
+    This is the other half of the gap, and it exists because the running
+    training loss cannot play that part. That number is measured in training
+    mode, batch by batch as the data arrives, on weights the pending step has
+    not improved yet - three biases that all push it upward and so all flatter
+    the gap towards "not overfitting", which is the one conclusion the
+    measurement has to be able to refuse. This is a fixed set, scored in eval
+    mode at the same threshold and the same moment as the held-out one.
     """
 
     @property
@@ -272,17 +285,30 @@ class TrainResult:
 
     @property
     def generalisation_gap(self) -> float:
-        """Training loss minus validation loss, both at the best check.
+        """Seen loss minus held-out loss, both measured the same way.
 
         Near zero or positive means the held-out strips score as well as or
         better than the ones the model trained on, which is the signature of
-        underfitting: there is no memorised training performance to lose.
-        A clearly negative gap - training loss below validation loss - is what
+        underfitting: there is no memorised training performance to lose. A
+        clearly negative gap - seen loss below held-out loss - is what
         overfitting looks like.
         """
-        if self.best is None:
+        if self.best is None or self.seen_at_best is None:
             return float("nan")
-        return self.train_loss_at_best - self.best.score.loss
+        return self.seen_at_best.loss - self.best.score.loss
+
+    @property
+    def f1_gap(self) -> float:
+        """Held-out pixel F1 minus the same weights' F1 on seen strips.
+
+        The gap in the units anyone downstream cares about. Reported beside the
+        loss gap because the two can disagree: a run can memorise the exact
+        shape of a trace it has seen - lowering its loss there - while still
+        thresholding to the same mask on both.
+        """
+        if self.best is None or self.seen_at_best is None:
+            return float("nan")
+        return self.best.score.f1 - self.seen_at_best.f1
 
     @property
     def fit_verdict(self) -> str:
@@ -298,7 +324,7 @@ class TrainResult:
         gap = self.generalisation_gap
         f1 = self.best.score.f1
         if gap < -OVERFIT_GAP:
-            return f"overfitting: training loss sits {-gap:.3f} below held-out loss"
+            return f"overfitting: seen loss sits {-gap:.3f} below held-out loss"
         if f1 < UNDERFIT_F1:
             return f"underfitting: held-out pixel F1 {f1:.3f} with a gap of {gap:+.3f}"
         return f"neither: held-out pixel F1 {f1:.3f} with a gap of {gap:+.3f}"
@@ -356,10 +382,25 @@ def train(
         batch_size=config.batch_size,
         n_batches=config.val_batches,
     )
+    # A matched set from the *training* seeds, scored exactly as the held-out
+    # one is. The running training loss cannot do this job: it is measured in
+    # training mode, on each batch as it arrives, from weights that the step
+    # about to be taken has not improved yet. All three biases push it upward,
+    # so subtracting it from an eval-mode held-out loss flatters the gap in the
+    # direction of "not overfitting" - which is the one claim this measurement
+    # exists to be able to refuse. Two fixed sets, same mode, same moment.
+    seen = validation_tiles(
+        strip_stream(synth, seed=config.seed),
+        tile_height=config.tile_height,
+        batch_size=config.batch_size,
+        n_batches=config.val_batches,
+    )
     log.info(
-        "validation: %d tile(s) from seeds %d+, never in the training stream",
+        "validation: %d held-out tile(s) from seeds %d+, against %d tile(s) the "
+        "training stream does see, both scored the same way",
         sum(batch.pad_mask.shape[0] for batch in held_out),
         config.seed + VALIDATION_SEED_OFFSET,
+        sum(batch.pad_mask.shape[0] for batch in seen),
     )
 
     stream = batches(
@@ -374,6 +415,7 @@ def train(
     best_step: int | None = None
     best_state: dict[str, Any] | None = None
     train_loss_at_best = float("nan")
+    seen_at_best: SegmentationScore | None = None
     started = time.monotonic()
     for step, batch in zip(range(1, config.steps + 1), stream, strict=False):
         parts = _step(network, optimiser, batch.to(device), config)
@@ -398,20 +440,33 @@ def train(
             )
         if step % config.val_every == 0 or step == config.steps:
             checked = assess(network, held_out, weights=config.loss_weights, device=device)
+            # Scored at the held-out set's threshold, not at its own: the
+            # question is how these weights do on seen against unseen strips,
+            # and letting each side pick its own operating point would answer a
+            # different one.
+            on_seen = evaluate(
+                network,
+                seen,
+                weights=config.loss_weights,
+                threshold=checked.sweep.threshold,
+                device=device,
+            )
             train_window = _mean(history[-config.val_every :], "loss")
             history[-1].update(
                 {
                     "train_loss_window": train_window,
                     **{f"val_{key}": value for key, value in checked.score.as_floats().items()},
+                    **{f"seen_{key}": value for key, value in on_seen.as_floats().items()},
                 }
             )
             log.info(
-                "  validation  loss %.4f (train %.4f, gap %+.4f)  pixel F1 %.3f "
+                "  validation  loss %.4f vs seen %.4f (gap %+.4f)  pixel F1 %.3f vs %.3f "
                 "(P %.3f R %.3f) at threshold %.2f  type %.3f",
                 checked.score.loss,
-                train_window,
-                train_window - checked.score.loss,
+                on_seen.loss,
+                on_seen.loss - checked.score.loss,
                 checked.score.f1,
+                on_seen.f1,
                 checked.score.precision,
                 checked.score.recall,
                 checked.score.threshold,
@@ -423,6 +478,7 @@ def train(
             # consumes, so it is the thing worth keeping the best of.
             if best is None or checked.score.f1 > best.score.f1:
                 best, best_step, train_loss_at_best = checked, step, train_window
+                seen_at_best = on_seen
                 best_state = {
                     key: value.detach().to("cpu").clone()
                     for key, value in network.state_dict().items()
@@ -441,14 +497,9 @@ def train(
             best.sweep.threshold if best is not None else float("nan"),
         )
 
-    checkpoint = (
-        _save(network, config, best=best, best_step=best_step, history=tuple(history))
-        if save
-        else None
-    )
-    return TrainResult(
+    result = TrainResult(
         network=network,
-        checkpoint=checkpoint,
+        checkpoint=None,
         steps=len(history),
         # The mean of the last logged window, matching what the run printed. A
         # single final batch at this batch size swings further than the whole
@@ -458,7 +509,11 @@ def train(
         best=best,
         best_step=best_step,
         train_loss_at_best=train_loss_at_best,
+        seen_at_best=seen_at_best,
     )
+    # Built before it is written, so the file carries exactly what the caller
+    # is handed back rather than a second assembly of the same facts.
+    return replace(result, checkpoint=_save(result, config)) if save else result
 
 
 def _lr_factor(config: TrainConfig) -> Callable[[int], float]:
@@ -512,14 +567,7 @@ def _step(
     return parts.as_floats()
 
 
-def _save(
-    network: DipNet,
-    config: TrainConfig,
-    *,
-    best: Assessment | None,
-    best_step: int | None,
-    history: tuple[dict[str, float], ...],
-) -> Path:
+def _save(result: TrainResult, config: TrainConfig) -> Path:
     """Write the weights with enough beside them to say what they are.
 
     The threshold is saved with them deliberately. It is not a property of the
@@ -528,11 +576,12 @@ def _save(
     would be read at a half and lose most of its precision
     (:mod:`dipnet.model.validate`).
     """
+    best = result.best
     config.checkpoint_dir.mkdir(parents=True, exist_ok=True)
     path = config.checkpoint_path
     torch.save(
         {
-            "state_dict": network.state_dict(),
+            "state_dict": result.network.state_dict(),
             "model": {
                 "base_channels": config.model.base_channels,
                 "blocks_per_stage": list(config.model.blocks_per_stage),
@@ -541,10 +590,11 @@ def _save(
             "steps": config.steps,
             "dipnet_version": "0.1.0",
             "threshold": best.sweep.threshold if best is not None else None,
-            "best_step": best_step,
+            "best_step": result.best_step,
             "validation": best.score.as_floats() if best is not None else None,
+            "seen": (result.seen_at_best.as_floats() if result.seen_at_best is not None else None),
             "threshold_curve": list(best.sweep.curve) if best is not None else None,
-            "history": [dict(row) for row in history],
+            "history": [dict(row) for row in result.history],
         },
         path,
     )
@@ -562,6 +612,9 @@ class Checkpoint:
     steps: int
     best_step: int | None
     validation: dict[str, float] | None
+    seen: dict[str, float] | None
+    """The best check's score on strips the training stream does see, for the gap."""
+
     history: tuple[dict[str, float], ...]
 
     @property
@@ -592,6 +645,7 @@ def load_checkpoint(path: Path | str, *, device: torch.device | None = None) -> 
         steps=int(blob["steps"]),
         best_step=blob.get("best_step"),
         validation=blob.get("validation"),
+        seen=blob.get("seen"),
         history=tuple(blob.get("history") or ()),
     )
 
