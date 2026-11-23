@@ -351,8 +351,13 @@ class TestEnsemble:
             learning_rate=0.001,
             weight_decay=0.0,
             type_weight=1.0,
+            dice_weight=0.0,
             device="cpu",
             log_every=1,
+            val_every=1,
+            val_batches=1,
+            warmup_steps=0,
+            min_lr_fraction=0.05,
             checkpoint_dir=tmp_path,
             checkpoint_name=f"member-{seed}.pt",
         )
@@ -383,3 +388,36 @@ class TestEnsemble:
         loaded = Ensemble.from_checkpoints(paths)
         with pytest.raises(ValueError, match="every member must say which seed"):
             Ensemble(members=loaded.members, seeds=(0,))
+
+    def test_each_member_is_read_at_its_own_threshold(self, tmp_path: Path) -> None:
+        """Not one value across the ensemble (GE-0031).
+
+        The threshold is a property of how skewed a member's on-feature head
+        came out, and members trained from different seeds come out
+        differently. Reading them all at one number puts some of them at the
+        wrong operating point and then calls the difference disagreement -
+        which is the signal the confidence is built from, so it would be
+        measuring its own mistake.
+        """
+        paths = [self.checkpoint(tmp_path, seed) for seed in (0, 1)]
+        ensemble = Ensemble.from_checkpoints(paths)
+        assert len(ensemble.thresholds) == ensemble.size
+        assert ensemble.member_thresholds() == ensemble.thresholds
+
+    def test_an_override_forces_one_threshold_across_the_ensemble(self, tmp_path: Path) -> None:
+        paths = [self.checkpoint(tmp_path, seed) for seed in (0, 1)]
+        ensemble = Ensemble.from_checkpoints(paths)
+        assert ensemble.member_thresholds(0.5) == (0.5, 0.5)
+
+    def test_members_without_a_threshold_fall_back_to_a_half(self, tmp_path: Path) -> None:
+        """The GE-0019 checkpoints on disk carry none and are still the comparison."""
+        paths = [self.checkpoint(tmp_path, seed) for seed in (0, 1)]
+        loaded = Ensemble.from_checkpoints(paths)
+        legacy = Ensemble(members=loaded.members, seeds=loaded.seeds)
+        assert legacy.member_thresholds() == (0.5, 0.5)
+
+    def test_a_threshold_per_member_or_none_at_all(self, tmp_path: Path) -> None:
+        paths = [self.checkpoint(tmp_path, seed) for seed in (0, 1)]
+        loaded = Ensemble.from_checkpoints(paths)
+        with pytest.raises(ValueError, match="belongs to one member's weights"):
+            Ensemble(members=loaded.members, seeds=loaded.seeds, thresholds=(0.9,))

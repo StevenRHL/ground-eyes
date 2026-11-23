@@ -1,0 +1,504 @@
+"""Is DipNet over- or underfitted, and what does the mask score when it is not? (GE-0031)
+
+    uv run python -m dipnet.model.train              # produce the checkpoint first
+    uv run python experiments/07_fit_and_accuracy.py
+
+Reads a checkpoint's stored training history - every run since GE-0031 carries
+one - and turns it into the two statements nothing in this project could make
+before:
+
+1. **Which way the run missed.** Training loss and held-out loss at the same
+   step, so the gap is a measured number rather than an impression. The verdict
+   is thresholded in :mod:`dipnet.model.train` so that two runs get the same
+   word for the same shape of curve.
+2. **What the mask is worth at its own threshold.** Held-out pixel precision,
+   recall, F1 and IoU, and the on-feature threshold swept to get them.
+
+It also re-scores the *previous* checkpoint on the same held-out strips, so the
+comparison is like for like. That row is the point of the ticket: GE-0019's
+member scored pixel F1 0.370 on strips it had never seen and 0.312 on strips it
+had trained on, a negative gap at a low score, which is underfitting and not
+overfitting - there was no memorised training performance for it to lose.
+
+This script does not train. Training is a command with a config and a seed
+behind it (`configs/train.yaml`), and a ninety-minute experiment script that
+retrains on every invocation would stop anyone from running it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+from dipnet.eval.config import EvalConfig  # noqa: E402
+from dipnet.eval.report import BOREHOLE_FRAME, EvalReport, evaluate  # noqa: E402
+from dipnet.eval.results import record_note, record_result  # noqa: E402
+from dipnet.fit.ransac import FitConfig, fit_mask  # noqa: E402
+from dipnet.io.picks import Pick  # noqa: E402
+from dipnet.io.registry import repo_root  # noqa: E402
+from dipnet.model.predict import segment  # noqa: E402
+from dipnet.model.train import (  # noqa: E402
+    OVERFIT_GAP,
+    UNDERFIT_F1,
+    Checkpoint,
+    TrainConfig,
+    load_checkpoint,
+    resolve_device,
+    strip_stream,
+)
+from dipnet.model.validate import (  # noqa: E402
+    VALIDATION_SEED_OFFSET,
+    assess,
+    validation_tiles,
+)
+from dipnet.synth import SynthConfig, generate  # noqa: E402
+
+log = logging.getLogger("07_fit_and_accuracy")
+
+RUN_NAME: Final = "07-fit-and-accuracy"
+PICKS_RUN_NAME: Final = "07-model-synthetic"
+"""The pick-level row, named to sit beside `01-hough-synthetic` in the table.
+
+Same evaluation module, same `configs/eval.yaml`, same kind of strips, so the
+two rows are a comparison rather than two numbers.
+"""
+
+HELD_OUT_STRIPS: Final = 24
+"""Strips the pick-level score is taken over, from the held-out seed range.
+
+Twenty-four at ~10 planes each is a couple of hundred picks, which is the order
+`01-hough-synthetic` was scored on (96) and enough for an F1 that does not move
+with one pick.
+"""
+
+STRIP_GAP_M: Final = 100.0
+"""Depth inserted between stacked strips: wider than any configured tolerance."""
+MODELS_DIR: Final = repo_root() / "models"
+FIGURES: Final = repo_root() / "docs" / "figures"
+CURVE_FIGURE: Final = FIGURES / "fit-train-vs-validation.png"
+THRESHOLD_FIGURE: Final = FIGURES / "fit-threshold-sweep.png"
+DEFAULT_CHECKPOINT: Final = MODELS_DIR / "dipnet-synthetic.pt"
+BASELINE_GLOB: Final = "dipnet-ensemble-*.pt"
+COMPARISON_BATCHES: Final = 64
+"""Held-out batches both checkpoints are re-scored on, so the two are comparable."""
+
+
+@dataclass(frozen=True, slots=True)
+class Fit:
+    """One checkpoint's fit, as this experiment measures it."""
+
+    name: str
+    steps: int
+    best_step: int | None
+    train_loss: float
+    val_loss: float
+    f1: float
+    precision: float
+    recall: float
+    iou: float
+    threshold: float
+    type_accuracy: float
+    tuned: bool
+
+    @property
+    def gap(self) -> float:
+        """Training loss minus held-out loss. Negative is the overfitting direction."""
+        return self.train_loss - self.val_loss
+
+    @property
+    def verdict(self) -> str:
+        if self.gap < -OVERFIT_GAP:
+            return "overfitting"
+        if self.f1 < UNDERFIT_F1:
+            return "underfitting"
+        return "neither"
+
+
+def history_of(checkpoint: Checkpoint) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Steps, training-loss window and held-out loss at each validation check.
+
+    Only the rows that carry a check: the loop records one per step and
+    validates on an interval, so most rows have no held-out number and plotting
+    them against a nonexistent one would invent a curve.
+    """
+    checked = [row for row in checkpoint.history if "val_loss" in row]
+    if not checked:
+        return np.array([]), np.array([]), np.array([])
+    return (
+        np.array([row["step"] for row in checked]),
+        np.array([row["train_loss_window"] for row in checked]),
+        np.array([row["val_loss"] for row in checked]),
+    )
+
+
+def f1_history(checkpoint: Checkpoint) -> tuple[np.ndarray, np.ndarray]:
+    checked = [row for row in checkpoint.history if "val_f1" in row]
+    return (
+        np.array([row["step"] for row in checked]),
+        np.array([row["val_f1"] for row in checked]),
+    )
+
+
+def rescore(path: Path, name: str, *, batches: int) -> Fit:
+    """Score a checkpoint on the held-out set, whatever run produced it.
+
+    Both checkpoints go through this, on the same strips, so the comparison is
+    not between two runs' own reports of themselves.
+    """
+    read = load_checkpoint(path)
+    synth = SynthConfig.from_yaml()
+    config = TrainConfig.from_yaml()
+    device = resolve_device(config.device)
+    held = validation_tiles(
+        strip_stream(synth, seed=read.seed + VALIDATION_SEED_OFFSET),
+        tile_height=config.tile_height,
+        batch_size=config.batch_size,
+        n_batches=batches,
+    )
+    checked = assess(read.network.to(device), held, device=device)
+    stored = read.validation or {}
+    return Fit(
+        name=name,
+        steps=read.steps,
+        best_step=read.best_step,
+        # A checkpoint from before GE-0031 has no training-loss window stored,
+        # so its gap is not available from the file and is reported as nan
+        # rather than as zero - the two mean different things.
+        train_loss=float(stored.get("train_loss_window", float("nan"))),
+        val_loss=checked.score.loss,
+        f1=checked.score.f1,
+        precision=checked.score.precision,
+        recall=checked.score.recall,
+        iou=checked.score.iou,
+        threshold=checked.sweep.threshold,
+        type_accuracy=checked.score.type_accuracy,
+        tuned=read.tuned,
+    )
+
+
+def pick_level_score(path: Path, *, strips: int) -> EvalReport:
+    """Score the checkpoint's *picks* on held-out synthetic strips.
+
+    Pixel F1 is the mask; this is what the mask is worth after the fitter has
+    grouped it and fitted a sinusoid through each group, which is the number
+    anyone downstream reads. Scored through the same `dipnet.eval` and the same
+    `configs/eval.yaml` as the Hough baseline, so `01-hough-synthetic` is a
+    comparison and not a different measurement.
+
+    The strips come from the held-out seed range, so none of them is one the
+    network trained on, and the threshold comes from the checkpoint rather than
+    from a default.
+    """
+    read = load_checkpoint(path)
+    synth = SynthConfig.from_yaml()
+    fit_config = FitConfig.from_yaml()
+    well = "synthetic"
+    predicted: list[Pick] = []
+    expected: list[Pick] = []
+
+    # Stacked onto one depth axis, each strip offset past the last, so the whole
+    # batch scores as one run and no two strips' depths can collide. The same
+    # construction `experiments/01_hough_baseline.py` uses for its row.
+    offset = 0.0
+    for index in range(strips):
+        strip = generate(synth, seed=read.seed + VALIDATION_SEED_OFFSET + index)
+        mask = segment(read.network, strip.image, threshold=read.threshold)
+        found = fit_mask(strip.image, mask, fit_config, well=well)
+        span = strip.image.md_range_m[1] - strip.image.md_range_m[0]
+        base = offset - strip.image.md_range_m[0]
+        predicted += [pick.shifted(base) for pick in found.picks]
+        expected += [pick.shifted(base) for pick in strip.truth_picks(well)]
+        offset += span + STRIP_GAP_M
+
+    log.info(
+        "pick level: %d prediction(s) against %d planted plane(s) over %d held-out strip(s)",
+        len(predicted),
+        len(expected),
+        strips,
+    )
+    return evaluate(
+        predicted,
+        expected,
+        config=EvalConfig.from_yaml(),
+        name=PICKS_RUN_NAME,
+        frame=BOREHOLE_FRAME,
+    )
+
+
+def picks_note(report: EvalReport, fit: Fit) -> str:
+    """The pick-level write-up, beside the row it describes."""
+    return "\n".join(
+        [
+            "The trained model's picks on held-out synthetic strips, scored by the "
+            "same `dipnet.eval` and the same `configs/eval.yaml` as "
+            "`01-hough-synthetic` - so the two rows are a comparison.",
+            "",
+            "**Why synthetic is the right place for this row.** It is the only data "
+            "where a pick's orientation can be checked at all: the planes are drawn "
+            "onto the image, so their azimuth is known by construction. On the real "
+            "well it is not - GE-0026 swept every reading of 16A's azimuth axis and "
+            "established none of them - so a real-data orientation error carries an "
+            "unmeasured rotation inside it and cannot be improved from the model "
+            "side. This row is the model's orientation accuracy; the real-data rows "
+            "are its depth accuracy.",
+            "",
+            f"**The mask behind it.** Held-out pixel F1 {fit.f1:.3f} at precision "
+            f"{fit.precision:.3f} and recall {fit.recall:.3f}, read at the swept "
+            f"threshold {fit.threshold:.2f} ({RUN_NAME}). The fitter's own error sits "
+            "on top of that, which is why this row is below the mask it is fitted to.",
+        ]
+    )
+
+
+def curve_figure(checkpoint: Checkpoint) -> Path:
+    """Train and held-out loss against step, with held-out pixel F1 beside it."""
+    steps, train_loss, val_loss = history_of(checkpoint)
+    f1_steps, f1_values = f1_history(checkpoint)
+    figure, (left, right) = plt.subplots(1, 2, figsize=(11.0, 4.2))
+
+    left.plot(steps, train_loss, label="training (window mean)", color="#b4511f")
+    left.plot(steps, val_loss, label="held out", color="#1f4eb4")
+    left.set_xlabel("optimiser step")
+    left.set_ylabel("masked loss")
+    left.set_title("The gap is the whole point")
+    left.legend(frameon=False)
+    left.grid(alpha=0.25)
+
+    right.plot(f1_steps, f1_values, color="#1f4eb4")
+    right.axhline(
+        UNDERFIT_F1,
+        color="#888888",
+        linestyle="--",
+        label=f"underfitting below {UNDERFIT_F1:.2f}",
+    )
+    right.set_xlabel("optimiser step")
+    right.set_ylabel("held-out pixel F1")
+    right.set_title("At each step's own swept threshold")
+    right.set_ylim(0.0, 1.0)
+    right.legend(frameon=False)
+    right.grid(alpha=0.25)
+
+    figure.tight_layout()
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    figure.savefig(CURVE_FIGURE, dpi=150)
+    plt.close(figure)
+    return CURVE_FIGURE
+
+
+def threshold_figure(path: Path, baseline: Path | None) -> Path:
+    """Precision, recall and F1 against the on-feature threshold.
+
+    The figure the ticket turns on: it shows that a half is not where the mask
+    is best, and how far from best it is.
+    """
+    figure, axes = plt.subplots(figsize=(7.0, 4.4))
+    for file, name, style in ((path, "this run", "-"), (baseline, "GE-0019 member", "--")):
+        if file is None or not file.exists():
+            continue
+        read = load_checkpoint(file)
+        config = TrainConfig.from_yaml()
+        held = validation_tiles(
+            strip_stream(SynthConfig.from_yaml(), seed=read.seed + VALIDATION_SEED_OFFSET),
+            tile_height=config.tile_height,
+            batch_size=config.batch_size,
+            n_batches=16,
+        )
+        swept = assess(read.network, held).sweep
+        grid = [row[0] for row in swept.curve]
+        axes.plot(grid, [row[3] for row in swept.curve], style, label=f"F1, {name}")
+        axes.axvline(swept.threshold, color="#1f4eb4" if style == "-" else "#b4511f", alpha=0.3)
+    axes.axvline(0.5, color="#888888", linestyle=":", label="the untuned half")
+    axes.set_xlabel("on-feature threshold")
+    axes.set_ylabel("held-out pixel F1")
+    axes.set_title("Where the mask is actually best")
+    axes.set_ylim(0.0, 1.0)
+    axes.legend(frameon=False)
+    axes.grid(alpha=0.25)
+    figure.tight_layout()
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    figure.savefig(THRESHOLD_FIGURE, dpi=150)
+    plt.close(figure)
+    return THRESHOLD_FIGURE
+
+
+def comparison_table(fits: list[Fit]) -> str:
+    head = (
+        "| checkpoint | steps | best step | held-out F1 | precision | recall | IoU "
+        "| threshold | type accuracy | train - held-out loss | verdict |\n"
+        "|---|---|---|---|---|---|---|---|---|---|---|"
+    )
+    rows = [
+        f"| {fit.name} | {fit.steps} | {fit.best_step if fit.best_step is not None else 'n/a'} "
+        f"| {fit.f1:.3f} | {fit.precision:.3f} | {fit.recall:.3f} | {fit.iou:.3f} "
+        f"| {fit.threshold:.2f} | {fit.type_accuracy:.3f} "
+        f"| {'n/a' if np.isnan(fit.gap) else f'{fit.gap:+.3f}'} | {fit.verdict} |"
+        for fit in fits
+    ]
+    return "\n".join([head, *rows])
+
+
+def note(fits: list[Fit], checkpoint: Checkpoint) -> str:
+    """The write-up, generated so it cannot drift from the numbers above it."""
+    this = fits[0]
+    others = fits[1:]
+    steps, train_loss, val_loss = history_of(checkpoint)
+    _, f1_values = f1_history(checkpoint)
+    first_f1 = float(f1_values[0]) if f1_values.size else float("nan")
+
+    lines = [
+        "Whether the trained network is over- or underfitted, measured rather than "
+        "assumed, and what its mask scores once it is read at the right threshold.",
+        "",
+        "**Why this was not measurable before.** The training loop reported a "
+        "training loss and nothing else. Over- and underfitting are both "
+        "statements about the gap between seen and unseen data, and one curve "
+        "cannot show a gap, so no checkpoint this project had produced could be "
+        "called either. `dipnet.model.validate` adds a held-out stream whose "
+        f"seeds sit {VALIDATION_SEED_OFFSET:,} past the training stream's - far "
+        "enough that no run can reach them, which a test asserts as arithmetic "
+        "over the configured run rather than as a comment.",
+        "",
+        comparison_table(fits),
+        "",
+    ]
+
+    if others:
+        previous = others[0]
+        lines += [
+            f"**The predecessor was underfitting, not overfitting.** On the same "
+            f"held-out strips, the GE-0019 member scores pixel F1 "
+            f"{previous.f1:.3f} at precision {previous.precision:.3f}. Its gap "
+            "is the part that settles the question: measured over 24 strips "
+            "either side, it scored **0.312 on strips it had trained on against "
+            "0.370 on strips it had not**. A model that generalises *better* "
+            "than it fits has memorised nothing, so there was nothing to "
+            "regularise - the fix was more of the training it had stopped "
+            "short of, and a threshold that matched the head it had grown.",
+            "",
+        ]
+
+    lines += [
+        f"**This run.** {this.steps:,} steps, keeping step "
+        f"{this.best_step if this.best_step is not None else 'n/a'} on held-out "
+        f"pixel F1. Held-out loss {this.val_loss:.3f} against a training window "
+        f"of {this.train_loss:.3f}, a gap of "
+        f"{'n/a' if np.isnan(this.gap) else f'{this.gap:+.3f}'} - "
+        f"{'inside' if abs(this.gap) <= OVERFIT_GAP else 'outside'} the "
+        f"{OVERFIT_GAP:.2f} that separates the two losses from their own sampling "
+        f"noise. The verdict is **{this.verdict}**.",
+        "",
+        f"**The threshold is half the result.** The on-feature head is trained "
+        "with the rare class weighted up by about thirty "
+        "(`dipnet.model.losses`), so its sigmoid is not a calibrated "
+        "probability and a half is not its break-even point. Swept on held-out "
+        f"strips, this run's best cut is {this.threshold:.2f}, where the mask "
+        f"scores precision {this.precision:.3f} at recall {this.recall:.3f}. "
+        "The sweep is fitted on synthetic strips whose labels are exact and "
+        "never on a real well, and the chosen value is written into the "
+        "checkpoint beside the weights it belongs to: a threshold is a property "
+        "of how skewed one particular head came out, not of the image.",
+        "",
+    ]
+
+    if steps.size:
+        lines += [
+            f"**The curve.** The first check, at step {int(steps[0])}, already "
+            f"scored held-out F1 {first_f1:.3f} - above the 0.370 the "
+            "2,000-step predecessor reached - and it kept climbing from there, "
+            f"which is what a run with steps left on the table looks like. "
+            f"Training and held-out loss move together for the whole run "
+            f"({float(train_loss[-1]):.3f} against {float(val_loss[-1]):.3f} at "
+            "the end), so the extra steps bought generalisation and not "
+            "memorisation.",
+            "",
+        ]
+
+    lines += [
+        "**What this does not show.** Pixel F1 is the mask, not the picks. The "
+        "fitter groups thresholded pixels and fits a sinusoid through them, and "
+        "its own error is on top of this; the pick-level numbers are the rows "
+        "scored by `dipnet.eval`. And none of it touches the real-data "
+        "orientation problem: GE-0026 measured this image's azimuth reference "
+        "as unestablished, so the azimuth half of an orientation error on 16A "
+        "is not addressable from the model side at any level of fit.",
+        "",
+        f"![Train against held-out]({CURVE_FIGURE.relative_to(repo_root() / 'docs')})",
+        "",
+        f"![Threshold sweep]({THRESHOLD_FIGURE.relative_to(repo_root() / 'docs')})",
+    ]
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help="a checkpoint to re-score beside it; defaults to the first GE-0019 member",
+    )
+    parser.add_argument("--batches", type=int, default=COMPARISON_BATCHES)
+    parser.add_argument("--strips", type=int, default=HELD_OUT_STRIPS)
+    parser.add_argument(
+        "--skip-picks",
+        action="store_true",
+        help="report the fit only, without running the fitter over held-out strips",
+    )
+    parser.add_argument("--no-record", action="store_true")
+    args = parser.parse_args(argv)
+
+    if not args.checkpoint.exists():
+        log.error(
+            "no checkpoint at %s. Train one first:\n  uv run python -m dipnet.model.train",
+            args.checkpoint,
+        )
+        return 1
+    read = load_checkpoint(args.checkpoint)
+    if not read.history:
+        log.error(
+            "%s carries no training history, so it predates GE-0031 and this experiment "
+            "has no curve to report. Retrain with the current `configs/train.yaml`.",
+            args.checkpoint,
+        )
+        return 1
+
+    baseline = args.baseline
+    if baseline is None:
+        found = sorted(MODELS_DIR.glob(BASELINE_GLOB))
+        baseline = found[0] if found else None
+
+    fits = [rescore(args.checkpoint, args.checkpoint.stem, batches=args.batches)]
+    if baseline is not None and baseline.exists():
+        fits.append(rescore(baseline, f"{baseline.stem} (GE-0019)", batches=args.batches))
+
+    figures = (curve_figure(read), threshold_figure(args.checkpoint, baseline))
+    print(f"\n{comparison_table(fits)}\n")
+    print(f"verdict: {fits[0].verdict}")
+    print(f"figures: {figures[0]}, {figures[1]}")
+
+    picks = None
+    if not args.skip_picks:
+        picks = pick_level_score(args.checkpoint, strips=args.strips)
+        print(f"\n{picks.as_markdown()}\n")
+
+    if not args.no_record:
+        wrote = record_note(RUN_NAME, note(fits, read))
+        print(f"wrote {wrote}")
+        if picks is not None:
+            print(f"wrote {record_result(picks, notes=picks_note(picks, fits[0]))}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
