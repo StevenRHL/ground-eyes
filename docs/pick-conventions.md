@@ -110,10 +110,12 @@ chance however good the predictions are, which is how it survived unnoticed
 into a nightly gate (GE-0028). A run records which frame it measured in, and
 `docs/results.md` prints it in a column.
 
-## What the GE-0010 gate settled, and what it did not
+## What the image gate settled, and what it did not
 
 The alignment check (experiment 2, `docs/results.md`) drew these picks as
-sinusoids over the real processed 16A image. Two things came out of it.
+sinusoids over the real processed 16A image, and the azimuth sweep that
+followed it (experiment 4) asked what that image's azimuth axis is measured
+from. Two things came out of the pair.
 
 **Depths line up; no shift is applied.** Conductive picks land on anomalously
 conductive pixels and resistive picks on anomalously resistive ones, at a
@@ -121,22 +123,69 @@ depth shift indistinguishable from zero (t = +3.8 over 286 picks). The pick
 log and the image share a depth reference, so neither loader applies a
 correction.
 
-**The azimuth convention is still unconfirmed by the image.** Turning each
-sinusoid half a turn - which keeps every depth the trace passes through and
-changes only which way it faces - scores the same. The same measurement, run
-unchanged over synthetic strips with planted traces, does recover the azimuth,
-so this is a property of the real image rather than of the method. Candidates
-for why, in the order worth trying: the image's own azimuth reference is
-highside rather than north and the relative bearing has to be applied first;
-the trace is thinner than the band being scored, so a half-turn error still
-samples the same disturbed rock; or the published azimuths are offset by
-something other than half a turn.
+**The azimuth convention is still unconfirmed by the image, and GE-0026
+established why.** Turning each sinusoid half a turn - which keeps every depth
+the trace passes through and changes only which way it faces - scores the same.
+GE-0026 swept the whole turn instead (experiment 4, `docs/results.md`), for
+every candidate reading of the image's azimuth axis, and the answer is still
+no. The detail is worth carrying, because three of the four things that looked
+like loose ends are now closed and the one that is left is a different problem.
+
+*The original control was not a control.* It rotates by exactly 180 degrees,
+and over the picked interval of 16A the logged relative bearing `TBEI_RB` runs
+148 to 234 degrees, a median of 188. So "half a turn" is, to within 8 degrees,
+the rotation between a highside-referenced axis and a tool-referenced one: if
+the image is one and the reader assumes the other, a flat result is what
+*success* looks like. That ambiguity is resolved - neither reading is
+supported - but it was never evidence either way.
+
+*The file does not say.* The processed deliverable carries `BOREHOLE_AZIMUTH`,
+`BOREHOLE_DEVIATION` and `TBEI_RB`, so it holds everything needed to orient an
+image, but no parameter records which was applied. The only orientation knobs
+in it are `TBEI_ROTATE = No` and `RB_OFFSET = 0`.
+
+*A reference is not a constant offset.* An image is drawn by angle around the
+hole axis; a compass bearing is a horizontal projection. At 69 degrees of
+deviation the two drift apart by up to 27 degrees over a turn, so "north" is a
+non-linear map from column to angle rather than a rotation of "highside".
+`dipnet.eval.azimuth.radial_angles_deg` is the one place that knows the
+difference, and any overlay or reader that needs it should go through there.
+
+*A sharper measurement does not rescue it, and says what the signal was.* A
+matched filter - the trace band minus two flanking bands - beats the boxcar on
+synthetic strips and removes every apparent peak on the real image. That is
+diagnostic rather than disappointing: the boxcar's contrast was a depth
+pedestal. These picks' depths are confirmed, and a trace through the right
+depth collects the disturbed rock around it whichever way it faces, so every
+offset scores positively and a peak can sit on that pedestal without meaning
+anything about azimuth.
+
+*The picks do not agree with each other.* The statistic that settles it is
+search-free: take the offset each pick prefers on its own, from its first
+harmonic, which has no constant term and so no pedestal to stand on, and ask
+whether they concentrate. The best agreement of any candidate is 0.11 against
+the 0.06 expected from picks carrying no azimuthal information at all, and no
+Rayleigh p comes near the 0.01 threshold. The same sweep recovers a planted
+rotation and the handedness on synthetic strips, so this is the image or the
+picks, not the measurement.
 
 So everything above still rests on the 16B log's internal consistency, which
-is strong evidence but is not the image. Until that is closed out, the
-reader's `azimuth_reference` for the 16A image stays `unknown` rather than
-being assumed, and no orientation number should be reported as validated
-against the image.
+is strong evidence but is not the image. The reader's `azimuth_reference` for
+the 16A image stays `unknown` - now as a measured conclusion rather than an
+open question - and no orientation number may be reported as validated against
+the image. **Nothing downstream should change on account of this**: the
+orientation numbers themselves remain reportable, because they are measured
+against the published picks, which is what MVP.md section 6.5 asks for. It is
+only the claim "the picks are drawn correctly on the image" that is still
+unearned, and GE-0026 has established that it cannot be earned from these
+picks on this image by this family of measurements.
+
+What would move it, for whoever picks this up: the dips scored here are 20 to
+70 degrees, and this is granite whose fractures are mostly steeper than that,
+so the population carrying the test is both small and the least sinusoidal part
+of the log. A measurement built on the near-vertical features instead - or on
+16B, once an image product for it is located - is a different experiment rather
+than a sharper version of this one.
 
 ## Class mapping
 
