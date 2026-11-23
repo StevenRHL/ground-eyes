@@ -194,3 +194,119 @@ _synthetic-12_ - The same baseline over 12 synthetic strips at seed 0, where the
 Produced by `experiments/03_depth_tolerance.py`. The chosen value is carried in `configs/eval.yaml` as `headline_tolerance_m`; this script measures it and does not write it, so the measurement can be re-run against the config it produced.
 
 _Run 2026-11-22._
+
+### 16A(78)-32 image azimuth reference
+
+The half of the week-1 gate GE-0010 left open: do the published picks face the
+right way on the real image, and what is the image's azimuth axis measured
+from?
+
+**Why GE-0010's control could not settle it.** Its control turned each sinusoid
+half a turn. Over the picked interval of 16A(78)-32 the logged relative bearing
+`TBEI_RB` runs 148 to 234 degrees, a median of 188 - so half a turn is, to
+within 8 degrees, exactly the rotation between a highside-referenced axis and a
+tool-referenced one. If the image is one and the reader assumes the other, that
+"control" is a second near-correct hypothesis, and scoring the same as it is
+what success looks like rather than what failure looks like. One alternative,
+tested one way round, cannot tell those apart.
+
+**What the file says.** Nothing. The processed deliverable carries
+`BOREHOLE_AZIMUTH`, `BOREHOLE_DEVIATION` and `TBEI_RB`, so it holds everything
+needed to orient an image, but no parameter declares which was applied. The
+only two orientation knobs recorded are `TBEI_ROTATE = No` (no image phase
+rotation) and `RB_OFFSET = 0` (no additional relative-bearing offset). So the
+reference has to be measured, which is what follows.
+
+**What was measured.** 288 picks - the same population GE-0010
+scored, on the same terms from `configs/alignment.yaml` - against every
+candidate reading of the axis: three references for column zero, both
+handednesses, and all 360 one-degree offsets, under two
+kernels (`configs/azimuth.yaml`, `dipnet.eval.azimuth`).
+
+Two things the sweep does that the original measurement did not. A reference is
+not a constant offset: an image is drawn by angle around the hole axis while a
+compass bearing is a horizontal projection, and over a full turn at this well's
+69 degrees of deviation the two drift apart by up to 27 degrees, so the north
+hypothesis is a non-linear map rather than a rotation. And the matched kernel
+scores the trace band minus two flanking bands, which answers to a local
+anomaly and not to the centimetres of disturbed rock around a fracture that a
+boxcar cannot tell from the fracture itself.
+
+| frame | handedness | kernel | peak offset (deg) | t at peak | t vs half turn | t held out (each half) | pick agreement | Rayleigh p | clears |
+|---|---|---|---|---|---|---|---|---|---|
+| highside | clockwise | boxcar | +141 | +5.1 | +2.8 | +3.4 / +3.6 | 0.054 | 0.434 | no |
+| tool | clockwise | boxcar | +287 | +4.7 | +2.3 | +2.2 / +2.4 | 0.081 | 0.148 | no |
+| tool | counterclockwise | boxcar | +171 | +3.9 | +1.4 | +2.0 / +2.3 | 0.035 | 0.707 | no |
+| north | counterclockwise | boxcar | +107 | +4.1 | +1.2 | +1.8 / +1.9 | 0.021 | 0.881 | no |
+| highside | counterclockwise | boxcar | +354 | +4.1 | +0.8 | +1.8 / +2.2 | 0.070 | 0.245 | no |
+| north | clockwise | boxcar | +206 | +4.6 | +2.6 | +1.7 / +3.0 | 0.105 | 0.040 | no |
+| tool | clockwise | matched | +318 | +2.4 | +2.0 | +0.5 / +1.7 | 0.060 | 0.359 | no |
+| highside | counterclockwise | matched | +63 | +2.7 | +2.5 | +0.3 / +1.7 | 0.105 | 0.041 | no |
+| north | clockwise | matched | +206 | +2.0 | +1.9 | -0.8 / +0.9 | 0.025 | 0.834 | no |
+| tool | counterclockwise | matched | +253 | +1.6 | +1.4 | -0.9 / -0.1 | 0.114 | 0.023 | no |
+| highside | clockwise | matched | +169 | +2.1 | +2.2 | -1.7 / -1.2 | 0.020 | 0.890 | no |
+| north | counterclockwise | matched | +191 | +1.6 | +3.1 | -1.9 / +0.9 | 0.061 | 0.339 | no |
+
+Peaks are searched over 4320 trials,
+so the searched t is an upper bound on the evidence and not a test. Two columns
+are the tests. The held-out t fits the offset on half the picks and scores it on
+the other half, where nothing is searched, in both directions of the split. The
+last two go further: a boxcar score answers partly in depth, because a sinusoid
+centred at the right depth crosses the disturbed rock around the pick whichever
+way it faces, so every offset scores positively and a peak can sit on that
+pedestal. Pick agreement is the mean resultant of the offsets the picks prefer
+*individually* - taken from each one's first harmonic, which has no constant
+term and so no pedestal to stand on - and the Rayleigh p is the chance of
+seeing that much agreement from picks that carry no azimuthal information at
+all. A candidate is called established only at a searched t of
++4, a held-out t of +2 on *both*
+halves, and a Rayleigh p of 0.01 or less.
+
+**The measurement finds a rotation when there is one.** Run unchanged over
+46 planted traces on synthetic strips whose azimuths were
+rotated by a known +73 degrees, it returns a peak at
++73 degrees (t = +7.1, held out
++5.2 and +4.8), and
+rejects the mirrored axis. So the sweep recovers both the offset and the
+handedness when they are there.
+
+**The reference is still not established, and the sweep says why.** No
+candidate clears all three thresholds. The strongest overall is highside, clockwise, +141 deg, at
+a searched t of +5.1 with held-out halves of
++3.4 and +3.6.
+
+Three things in the table matter more than that peak.
+
+*The peaks are not frame-specific.* Every boxcar candidate peaks between
+t = +3.9 and
++5.1 - all three references, both handednesses -
+but at offsets scattered across the turn. A real reference would stand clearly
+above its rivals; something that scores alike whichever way the trace is drawn
+is not measuring which way the trace is drawn. That is the pedestal: these
+picks' depths are confirmed (GE-0010), and a trace through the right depth
+collects the disturbed rock around it at any phase.
+
+*The sharper kernel removes the peaks instead of sharpening them.* The matched
+filter, which beat the boxcar on the synthetic control, drops every real
+candidate to a searched t of at most
++2.7 and held-out halves around zero. Taking
+the pedestal away leaves nothing standing, which is what it means for the
+pedestal to have been the whole signal.
+
+*The picks do not agree with each other.* The best pick agreement of any
+candidate is 0.114 (Rayleigh p =
+0.02), against the 0.059
+expected from picks carrying no azimuthal information at all. This is the test
+no search can inflate, and it is the clearest statement available: the
+individual picks have no shared opinion about which way the image faces.
+
+So the limit is the image or the picks, not the measurement - the same sweep
+recovers a planted +73 degrees on synthetic strips, and recovers
+the handedness too. The reader keeps `AzimuthReference.UNKNOWN`, and no
+orientation may be reported as validated against the image.
+
+![Azimuth sweep](figures/azimuth-sweep.png)
+
+![Picks under each reading of the axis](figures/azimuth-overlay.png)
+
+_Run 2026-11-23._

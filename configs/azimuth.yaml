@@ -1,0 +1,58 @@
+# Settings for the image azimuth-reference sweep (GE-0026).
+#
+# GE-0010 could not confirm that the published 16A picks face the right way on
+# the image. This is the follow-up measurement: it sweeps the whole turn for
+# every candidate reading of the image's azimuth axis, rather than testing one
+# alternative half a turn away. Every number here changes what the sweep can
+# find, so none of them is hard-coded in `dipnet.eval.azimuth`.
+#
+# The scoring itself - window size, trace tolerance, dips, coverage, polarity -
+# is `configs/alignment.yaml` unchanged, so this sweep and the GE-0010 null it
+# follows up measure the same picks on the same terms.
+
+# Step of the offset sweep, degrees. The image has 360 columns of one degree,
+# so a finer step would interpolate between columns and report a precision the
+# image does not carry.
+sweep_step_deg: 1.0
+
+# The matched filter's geometry, in metres. The centre band is the trace
+# tolerance from `alignment.yaml` (+/- 5 mm). The gap skips the trace's own
+# shoulders, and the flanks sample the disturbed halo that a boxcar cannot
+# tell from the trace: 10 to 25 mm either side, about four times the centre's
+# area, so the flank mean is the steadier of the two.
+matched_gap_m: 0.005
+matched_flank_m: 0.015
+
+# What to sweep. Frames are the candidate references for column zero; the two
+# handednesses cover an axis that runs the other way, which is a reflection
+# and so the one convention error an offset cannot absorb.
+frames: [north, highside, tool]
+handedness: [clockwise, counterclockwise]
+kernels: [boxcar, matched]
+
+# How strong a candidate has to be before the reference is called established.
+#
+# The sweep tries 360 offsets for each of twelve combinations, so a peak is
+# chosen out of 4,320 trials and a nominal t of 2 at the peak is what noise
+# looks like. `min_peak_t` is set where a searched peak stops being ordinary.
+#
+# `min_held_out_t` is the honest test and the lower bar on purpose: the offset
+# is fitted on half the picks and scored on the other half, where nothing is
+# searched, so one pre-specified t of 2 there is worth more than a peak of 4.
+# Both halves must clear it, in both directions of the split.
+min_peak_t: 4.0
+min_held_out_t: 2.0
+
+# How tightly the picks must agree with each other about the offset.
+#
+# The two t thresholds above both ask "does some offset score well on average",
+# and a boxcar score answers partly in depth: a sinusoid centred at the right
+# depth crosses the disturbed rock around the pick whichever way it faces, so
+# every offset scores positively and a peak can sit on that pedestal. Rayleigh's
+# test asks the question that is actually in doubt - do the individual picks
+# concentrate on one offset - using each pick's first harmonic, which has no
+# constant term and so no pedestal to stand on.
+#
+# This is also the only threshold the 4,320-trial search cannot inflate: it
+# tests concentration anywhere rather than at a chosen offset.
+max_rayleigh_p: 0.01
