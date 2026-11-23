@@ -21,6 +21,7 @@ Two behaviours here are the ones worth protecting:
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ import numpy as np
 import pytest
 from dipnet.io.dlis import FmiImage
 from dipnet.io.fixtures import load_image_fixture
+from dipnet.io.picks import Pick
 from fastapi.testclient import TestClient
 from ge_api import Services, create_app
 from ge_contract import UncertaintyRecord
@@ -43,6 +45,10 @@ CREATED = 201
 NOT_FOUND = 404
 UNPROCESSABLE = 422
 BAND_ROWS = 6
+FULL_TURN_COLUMNS = 360
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+N_EXPERT_PICKS = 2
+"""How many picks `expert_picks` plants inside the fixture's depth range."""
 """Rows of the planted band. Thick enough that the fitter has inliers to work with."""
 
 
@@ -64,6 +70,23 @@ def empty_segmenter(image: FmiImage) -> np.ndarray:
     return np.zeros(image.image.shape, dtype=np.int16)
 
 
+def expert_picks(well: str) -> list[Pick]:
+    """A couple of published picks inside the fixture's depth range."""
+    if well != WELL:
+        raise KeyError(well)
+    return [
+        Pick(
+            well=WELL,
+            md_m=depth,
+            dip_deg=50.0,
+            azimuth_deg=120.0,
+            label="Conductive fracture",
+            feature_type="conductive_fracture",
+        )
+        for depth in (3227.0, 3229.5)
+    ]
+
+
 def build(
     tmp_path: Path,
     *,
@@ -78,6 +101,7 @@ def build(
         reviews=ReviewStore(tmp_path / "reviews.jsonl"),
         segmenter=segmenter,
         load_image=lambda request: held,
+        load_experts=expert_picks,
     )
 
 
@@ -217,6 +241,7 @@ class TestPicks:
             reviews=ReviewStore(tmp_path / "reviews.jsonl"),
             segmenter=planted_segmenter,
             load_image=lambda request: load_image_fixture(),
+            load_experts=expert_picks,
         )
         with TestClient(create_app(services)) as client:
             response = client.get(f"/picks/{job.run_id}")
@@ -309,3 +334,50 @@ class TestOpenApi:
         # the thing the published schema names.
         schema = client.get("/openapi.json").json()
         assert "UncertaintyRecord" in schema["components"]["schemas"]
+
+
+class TestImage:
+    def test_a_run_serves_the_strip_it_read_with_its_extent(self, client: TestClient) -> None:
+        # The extent is the point: without it the viewer cannot draw a sinusoid
+        # against the picture in the right place.
+        run_id = interpret(client, md_start_m=3226.0, md_stop_m=3231.0)["run_id"]
+        response = client.get(f"/image/{run_id}")
+        assert response.status_code == OK, response.text
+        body = response.json()
+        assert body["well"] == WELL
+        assert body["md_stop_m"] > body["md_start_m"]
+        assert body["azimuth_stop_deg"] > body["azimuth_start_deg"]
+        assert body["n_rows"] > 0
+        assert body["n_columns"] == FULL_TURN_COLUMNS
+
+    def test_the_payload_is_a_real_png(self, client: TestClient) -> None:
+        run_id = interpret(client)["run_id"]
+        body = client.get(f"/image/{run_id}").json()
+        assert base64.b64decode(body["png_base64"])[:8] == PNG_MAGIC
+
+    def test_an_unknown_run_has_no_image(self, client: TestClient) -> None:
+        assert client.get("/image/nosuchrun").status_code == NOT_FOUND
+
+
+class TestExperts:
+    def test_published_picks_come_back_as_contract_records(self, client: TestClient) -> None:
+        response = client.get(f"/experts/{WELL}")
+        assert response.status_code == OK, response.text
+        body = response.json()
+        assert body["well"] == WELL
+        assert len(body["records"]) == N_EXPERT_PICKS
+        for raw in body["records"]:
+            record = UncertaintyRecord(**raw)
+            # Marked as the expert's, so a client can never mistake a published
+            # pick for something the model produced.
+            assert record.source == "expert"
+            assert record.where.well == WELL
+
+    def test_the_interval_filters_them(self, client: TestClient) -> None:
+        body = client.get(f"/experts/{WELL}", params={"md_start_m": 3229.0}).json()
+        assert [record["where"]["md_m"] for record in body["records"]] == [3229.5]
+
+    def test_a_well_with_no_log_is_a_404(self, client: TestClient) -> None:
+        response = client.get("/experts/16Z(99)-99")
+        assert response.status_code == NOT_FOUND
+        assert "16Z(99)-99" in response.json()["detail"]

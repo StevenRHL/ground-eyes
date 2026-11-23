@@ -16,7 +16,9 @@ from ge_contract import DipPickValue, UncertaintyRecord
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 __all__ = [
+    "ExpertsResponse",
     "HealthResponse",
+    "ImageResponse",
     "InterpretBody",
     "ReviewBody",
     "ReviewResponse",
@@ -123,3 +125,54 @@ class HealthResponse(BaseModel):
     model_available: bool
     runs: int = Field(description="Runs this process has been asked for.")
     queued: int = Field(description="Runs not yet finished.")
+
+
+class ImageResponse(BaseModel):
+    """A rendered image strip and the extent it covers.
+
+    The extent is not decoration. The viewer draws fitted sinusoids over this
+    strip, and they only land in the right place if the picture says which
+    depths and which azimuths its edges are - so a client never has to guess,
+    and a strip can never be drawn against the wrong axis.
+
+    The PNG is base64 so that one request carries both halves. Splitting them
+    across two endpoints would let a client pair a picture with somebody else's
+    extent.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    well: str
+    md_start_m: float = Field(description="Depth of the strip's top edge, metres MD.")
+    md_stop_m: float = Field(description="Depth of its bottom edge, metres MD.")
+    azimuth_start_deg: float
+    azimuth_stop_deg: float
+    n_rows: int = Field(description="Rows actually sent, after any downsampling.")
+    n_columns: int
+    hole_diameter_m: float | None = Field(
+        default=None,
+        description=(
+            "Borehole diameter across this strip, metres. A pick's dip becomes a trace only "
+            "with it, so it travels with the picture rather than being looked up separately."
+        ),
+    )
+    png_base64: str = Field(description="The strip as a PNG; pad gaps are transparent.")
+
+
+class ExpertsResponse(BaseModel):
+    """Published expert picks for a well, in the shared contract shape.
+
+    Served so the viewer can compare against them without reading the pick logs
+    itself - GE-0023 requires it to take its data from the API only, and a
+    stereonet "vs expert" needs the expert half.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    well: str
+    md_start_m: float | None = None
+    md_stop_m: float | None = None
+    records: list[UncertaintyRecord] = Field(
+        default_factory=list, description="One record per published pick."
+    )

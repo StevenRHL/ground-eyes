@@ -73,6 +73,16 @@ class Job:
     source: str
     """What was interpreted, in words, so a run can be identified without the request."""
 
+    well: str = ""
+    md_start_m: float | None = None
+    md_stop_m: float | None = None
+    """What the run read, so the image behind its picks can be fetched again.
+
+    The records alone cannot say where they came from: a pick carries its own
+    depth but not the extent of the strip it was read off, and the viewer needs
+    that extent to draw the two together (GE-0023).
+    """
+
     status: JobStatus = JobStatus.QUEUED
     created_at: dt.datetime = field(default_factory=lambda: dt.datetime.now(tz=dt.UTC))
     finished_at: dt.datetime | None = None
@@ -97,8 +107,21 @@ class JobStore:
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
 
-    def create(self, source: str) -> Job:
-        job = Job(run_id=new_run_id(), source=source)
+    def create(
+        self,
+        source: str,
+        *,
+        well: str = "",
+        md_start_m: float | None = None,
+        md_stop_m: float | None = None,
+    ) -> Job:
+        job = Job(
+            run_id=new_run_id(),
+            source=source,
+            well=well,
+            md_start_m=md_start_m,
+            md_stop_m=md_stop_m,
+        )
         with self._lock:
             self._jobs[job.run_id] = job
         return job
