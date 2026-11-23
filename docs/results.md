@@ -18,6 +18,8 @@ contains a single bed-boundary pick (see `docs/pick-conventions.md`).
 | run | well | frame | tolerance (m) | precision | recall | F1 | orientation within 10 deg | orientation median (deg) | orientation P90 (deg) | type accuracy | ECE | matched / expert |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 01-hough-synthetic | synthetic | borehole | 0.2 | 0.613 | 0.906 | 0.731 | 0.552 | 6.6 | 80.4 | 0.414 | 0.089 | 87 / 96 |
+| 05-edge-ransac-real | 16A(78)-32 | borehole | 0.2 | 0.110 | 0.479 | 0.179 | 0.034 | 61.4 | 85.1 | 0.000 | 0.055 | 58 / 121 |
+| 05-hough-real | 16A(78)-32 | borehole | 0.2 | 0.050 | 0.843 | 0.095 | 0.029 | 60.8 | 83.1 | 0.412 | 0.699 | 102 / 121 |
 
 <!-- results-detail -->
 
@@ -308,5 +310,172 @@ orientation may be reported as validated against the image.
 ![Azimuth sweep](figures/azimuth-sweep.png)
 
 ![Picks under each reading of the axis](figures/azimuth-overlay.png)
+
+_Run 2026-11-23._
+
+### 05-hough-real
+
+Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.047 | 0.785 | 0.088 | 95 / 121 |
+| 0.15 | 0.048 | 0.810 | 0.091 | 98 / 121 |
+| 0.2 | 0.050 | 0.843 | 0.095 | 102 / 121 |
+| 0.3 | 0.052 | 0.876 | 0.098 | 106 / 121 |
+| 0.5 | 0.055 | 0.926 | 0.104 | 112 / 121 |
+| 1 | 0.060 | 1.000 | 0.112 | 121 / 121 |
+
+Orientation error: median 60.8 deg, P90 83.1 deg over 102 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.010 within 5 deg, 0.029 within 10 deg, 0.059 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.699.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 42 | 0 | 0 |
+| resistive_fracture | 0 | 20 | 0 | 0 |
+| induced_fracture | 0 | 40 | 0 | 0 |
+
+_Run 2026-11-23._
+
+The first evaluation of anything against the real expert picks, and the gate
+MVP.md section 10 puts before Phase 4.
+
+**What this is not.** MVP.md section 6.6 experiment 2 is the synthetic-only
+*model* on real FMI - the sim-to-real gap. There is no model: GE-0016 trains it
+and `dipnet/model/` is an empty package, so the gap is **not measured here and
+no number below should be read as it**. What is delivered is the apparatus
+around it - the test-block selection, the mask-to-picks-to-score pipeline on
+real data, and the baseline to beat - so that GE-0016 produces the sim-to-real
+number by adding a predictor rather than by building an experiment.
+
+**The baseline had never been scored on real data.** `docs/results.md` carried
+only `01-hough-synthetic`. The real path in `experiments/01_hough_baseline.py`
+reads the image through `ReadOptions` without a hole diameter, and neither the
+baseline nor the fitter can turn a sinusoid amplitude into a dip without one,
+so it raises before scoring anything. The processed file has six caliper curves
+rather than a single number, which is why the reader leaves it unset; here each
+block takes the median caliper across its own depths.
+
+**What was measured.** 120 blocks of
+2 m from the `test` split of 16A(78)-32 -
+240 m, 16% of the split's
+1526 m - holding 121 published picks. Blocks are evenly
+spaced across the whole interval and chosen before anything was run, never by
+what they contain. The fine-tune block (1800 to 1900 m) is
+excluded by the split, and no block straddles its edge. Picks are scored only
+inside the blocks that were actually run, so recall measures how well the wall
+was read and not how much of it was visited.
+
+Both predictors see byte-identical strips and are scored by the same
+`configs/eval.yaml` as every other run, with the published picks rotated into
+the borehole frame first (GE-0028).
+
+**What GE-0026 means for the orientation column.** The depth columns are
+unaffected by it, but the orientation ones inherit an assumption it could not
+confirm. A predicted azimuth is the phase of a sinusoid in image columns; an
+expert azimuth is a geological attitude rotated onto borehole highside. Putting
+the two side by side assumes image column zero *is* highside, and GE-0026 swept
+every candidate reading of that axis and could not establish any of them. So a
+constant unknown rotation between the image's columns and highside would add a
+constant offset to every predicted azimuth and inflate the orientation error by
+an amount nobody has measured. This is not new to this run - every orientation
+number in this document rests on it - and GE-0026 did not create it; it tried
+to remove it and reported that it cannot be removed from these picks on this
+image. It belongs on the orientation figures until it can be.
+
+| predictor | picks | F1 | precision | recall | orientation within 10 deg | orientation median (deg) |
+|---|---|---|---|---|---|---|
+| `hough` | 102 / 121 | 0.095 | 0.050 | 0.843 | 0.029 | 60.8 |
+| `edge-ransac` | 58 / 121 | 0.179 | 0.110 | 0.479 | 0.034 | 61.4 |
+
+**The baseline does not survive the trip to real rock.** Against its own
+synthetic row (`01-hough-synthetic`: F1 0.731, precision 0.613, 0.552 of
+orientations within 10 degrees, median error 6.6 degrees) it scores F1
+0.095 here, at precision 0.050. Recall is the part
+that holds up - 0.843 against 0.906 - so it still finds roughly
+where the features are; what collapses is everything about *which* feature.
+2,033 predictions for 121 published picks is a
+screening tool with the screen removed.
+
+**Orientation on real data is indistinguishable from chance, for both
+predictors.** The orientation error is the angle between plane normals, whose
+median is 60 degrees for randomly oriented planes. Both
+rows sit within a few degrees of that null (hough, edge-ransac), with
+0.029 to 0.034 of matched picks within 10 degrees,
+while the same baseline on synthetic strips reaches 0.552 and a median of 6.6.
+So neither of these recovers orientation on this well at all.
+
+That has a consequence for the gate worth stating plainly: **there is no
+standing orientation number for a model to beat.** MVP.md section 10 asks the
+model to beat Hough on orientation error, and Hough's real-data orientation is
+chance, so clearing that half of the gate will not by itself demonstrate
+anything. It is also the third independent place this has surfaced - GE-0028
+found the orientation errors sharply bimodal, GE-0026 could not establish the
+image's azimuth reference, and now the baseline reads orientation at chance on
+the same well. Whether these are one problem or three is not settled here, but
+a model that recovers depth and not orientation would be the expected outcome
+rather than a surprising one.
+
+**The gate: not assessable, and that is the honest answer.** MVP.md section 10
+gates Phase 4 on the model beating the Hough baseline on pick F1 and
+orientation error. The model does not exist, so the comparison the gate asks
+for cannot be made and **the gate is neither passed nor failed**. It is not
+restated as a comparison between the two rows above: `edge-ransac` is a fitter
+on an edge map, not a learned predictor, and letting it stand in for one would
+turn a missing result into a reported one.
+
+For the record, between the two rows that do exist: `edge-ransac`
+beats `hough` on headline F1 (0.179 against
+0.095), by predicting a quarter as much for half the recall.
+On orientation the two are 0.034 and
+0.029 within 10 degrees, which is not a difference
+between them because both are at chance. Neither number is the gate.
+
+**On `edge-ransac`.** This is the GE-0017 fitter on a real, noisy mask for the
+first time - `configs/fit.yaml` says in as many words that its 85 degree
+ceiling "would misfire on a real, noisy predicted mask, which cannot be tested
+until there is a model". It still cannot be tested *with a model*, but it is no
+longer being judged only against an exact synthetic one. Treat the row as a
+measurement of the fitter, not of a predictor: the edge map it is given marks
+the strongest 1 per cent of live pixels by depth gradient, which is where a
+contrast is, not where a feature is. Its type accuracy is 0 by construction and
+not a finding - a boolean mask carries no classes, so the fitter has nothing to
+take a class vote on and calls everything the same thing.
+
+![First real evaluation](figures/first-real-eval.png)
+
+### 05-edge-ransac-real
+
+Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.074 | 0.322 | 0.121 | 39 / 121 |
+| 0.15 | 0.101 | 0.438 | 0.164 | 53 / 121 |
+| 0.2 | 0.110 | 0.479 | 0.179 | 58 / 121 |
+| 0.3 | 0.139 | 0.603 | 0.226 | 73 / 121 |
+| 0.5 | 0.167 | 0.727 | 0.272 | 88 / 121 |
+| 1 | 0.209 | 0.909 | 0.340 | 110 / 121 |
+
+Orientation error: median 61.4 deg, P90 85.1 deg over 58 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.034 within 10 deg, 0.034 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.055.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 24 | 0 | 0 | 0 |
+| resistive_fracture | 10 | 0 | 0 | 0 |
+| induced_fracture | 24 | 0 | 0 | 0 |
 
 _Run 2026-11-23._
