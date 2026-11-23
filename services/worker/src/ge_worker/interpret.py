@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 import numpy.typing as npt
+from dipnet.model.predict import DEFAULT_THRESHOLD
 from ge_contract import UncertaintyRecord
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
@@ -52,14 +53,8 @@ log = logging.getLogger(__name__)
 SOURCE: Final = "dipnet"
 VERSION: Final = "0.1.0"
 
-DEFAULT_ON_FEATURE_THRESHOLD: Final = 0.5
-"""Probability above which a pixel is handed to the fitter.
-
-A plain half, and deliberately not tuned. The on-feature head is trained with
-the rare class weighted up, so its probabilities are not calibrated either; a
-threshold swept against this uncalibrated output would be fitting one unknown
-to another. GE-0019 is where that becomes answerable.
-"""
+DEFAULT_ON_FEATURE_THRESHOLD: Final = DEFAULT_THRESHOLD
+"""Re-exported from :mod:`dipnet.model.predict`, which is where it is decided."""
 
 Segmenter = Callable[["FmiImage"], npt.NDArray[np.int16]]
 """An image in, a per-pixel class mask out: 0 for background, else the class index."""
@@ -134,30 +129,15 @@ def segmenter_from(
     if not 0.0 < threshold < 1.0:
         raise ValueError(f"the on-feature threshold must be in (0, 1), got {threshold}")
 
-    import torch  # noqa: PLC0415  (deferred: importing torch is slow)
     from dipnet.model import load  # noqa: PLC0415
-    from dipnet.model.data import normalise  # noqa: PLC0415
+    from dipnet.model.predict import segment  # noqa: PLC0415
 
     network = load(Path(checkpoint))
 
-    def segment(image: FmiImage) -> npt.NDArray[np.int16]:
-        features = torch.stack(
-            [
-                normalise(image.image, image.pad_mask),
-                torch.from_numpy(np.asarray(image.pad_mask, dtype=np.float32)),
-            ]
-        ).unsqueeze(0)
-        with torch.no_grad():
-            on_logits, type_logits = network(features)
-        on_feature = torch.sigmoid(on_logits)[0, 0] > threshold
-        classes = type_logits[0].argmax(dim=0) + 1
-        mask = torch.where(on_feature, classes, torch.zeros_like(classes))
-        # A pad gap has no measurement, so it cannot carry a feature however
-        # confident the network is about pixels it was never shown.
-        mask[~torch.from_numpy(np.asarray(image.pad_mask, dtype=bool))] = 0
-        return np.asarray(mask.to(torch.int16).cpu().numpy(), dtype=np.int16)
+    def run(image: FmiImage) -> npt.NDArray[np.int16]:
+        return segment(network, image, threshold=threshold)
 
-    return segment
+    return run
 
 
 def interpret_image(

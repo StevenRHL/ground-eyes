@@ -33,7 +33,6 @@ Deterministic: the baseline has no randomness and the fitter is seeded from
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import logging
 import sys
 from collections.abc import Callable
@@ -56,7 +55,13 @@ from dipnet.eval import (  # noqa: E402
     record_result,
     to_borehole_frame,
 )
-from dipnet.eval.splits import DepthBlock, Split, load_splits  # noqa: E402
+from dipnet.eval.splits import (  # noqa: E402
+    DepthBlock,
+    Split,
+    block_strip,
+    load_splits,
+    overlap,
+)
 from dipnet.fit.ransac import FitConfig, fit_mask  # noqa: E402
 from dipnet.geometry import sinusoid_depth_m  # noqa: E402
 from dipnet.io import forge  # noqa: E402
@@ -144,21 +149,6 @@ def load_image_and_survey() -> tuple[FmiImage, Survey] | None:
     log.info("reading %s", path.name)
     image = read_fmi(path, ReadOptions(image_channel=IMAGE_CHANNEL, no_data=ABSENT_VALUES))
     return image, read_survey(path)
-
-
-def block_strip(image: FmiImage, survey: Survey, block: DepthBlock) -> FmiImage:
-    """One block of the image, carrying the hole diameter measured across it.
-
-    The reader cannot supply a diameter - the processed file has six caliper
-    curves and no single number - so it leaves ``hole_diameter_m`` unset, and
-    without it neither the baseline nor the fitter can turn an amplitude into a
-    dip. The survey has the calipers; a block is short enough that their median
-    across it is the hole, not an average of two different holes.
-    """
-    strip = image.crop(block.md_start_m, block.md_stop_m)
-    depths = np.linspace(block.md_start_m, block.md_stop_m, 9)
-    diameter = float(np.median([survey.at(depth).hole_diameter_m for depth in depths]))
-    return dataclasses.replace(strip, hole_diameter_m=diameter)
 
 
 def hough_predictor(config: BaselineConfig) -> Predictor:
@@ -561,14 +551,6 @@ On orientation the two are {ransac.headline_within:.3f} and
 between them because both are at chance. Neither number is the gate."""
 
 
-def _overlap(first: tuple[float, float], second: tuple[float, float]) -> tuple[float, float]:
-    """The depths both ranges cover."""
-    low, high = max(first[0], second[0]), min(first[1], second[1])
-    if not high > low:
-        raise ValueError(f"{first} and {second} do not overlap, so there is nothing to score")
-    return low, high
-
-
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
@@ -590,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
     # 601 m and the pick log at 1681 m, so a block chosen from the image's
     # range alone can have no match available and would score as pure false
     # positives.
-    scored_range = _overlap(image.md_range_m, split.logged_md_range_m(load_picks(split.well)))
+    scored_range = overlap(image.md_range_m, split.logged_md_range_m(load_picks(split.well)))
     every = split.blocks(scored_range, args.block_height_m)
     blocks = split.blocks(scored_range, args.block_height_m, count=args.blocks)
     log.info(
