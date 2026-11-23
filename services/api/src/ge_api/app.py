@@ -22,6 +22,7 @@ back to something that is not the model. ``GET /health`` reports
 
 from __future__ import annotations
 
+import base64
 import logging
 import os
 import tempfile
@@ -30,8 +31,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Final
 
+from dipnet.io.picks import Pick
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile, status
 from ge_contract import UncertaintyRecord
+from ge_worker.imagery import render_strip
 from ge_worker.interpret import (
     InterpretRequest,
     Segmenter,
@@ -43,7 +46,9 @@ from ge_worker.jobs import Job, JobQueue, JobStatus, JobStore
 from ge_worker.reviews import DEFAULT_REVIEW_PATH, Decision, Review, ReviewStore
 
 from ge_api.schemas import (
+    ExpertsResponse,
     HealthResponse,
+    ImageResponse,
     InterpretBody,
     PicksResponse,
     ReviewBody,
@@ -81,10 +86,19 @@ class Services:
     reviews: ReviewStore
     segmenter: Segmenter | None
     load_image: Callable[[InterpretRequest], object]
+    load_experts: Callable[[str], list[Pick]]
+    """Published picks for a well. A seam for the same reason `load_image` is one."""
 
     @property
     def model_available(self) -> bool:
         return self.segmenter is not None
+
+
+def _load_experts_from_disk(well: str) -> list[Pick]:
+    """The published pick log for a well. Imported lazily like everything dipnet."""
+    from dipnet.io.picks import load_picks  # noqa: PLC0415
+
+    return list(load_picks(well))
 
 
 def _load_from_disk(request: InterpretRequest) -> object:
@@ -127,6 +141,7 @@ def default_services(
         reviews=ReviewStore(review_path),
         segmenter=segmenter,
         load_image=_load_from_disk,
+        load_experts=_load_experts_from_disk,
     )
 
 
@@ -221,6 +236,60 @@ def create_app(services: Services) -> FastAPI:
             records=list(job.records),
         )
 
+    @app.get("/image/{run_id}", response_model=ImageResponse, tags=["picks"])
+    def image(run_id: str) -> ImageResponse:
+        """The strip a run read, rendered, with the extent needed to draw on it."""
+        job = services.store.get(run_id)
+        if job is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=f"no run called {run_id!r}"
+            )
+        request = InterpretRequest(
+            well=job.well or "unknown",
+            md_start_m=job.md_start_m,
+            md_stop_m=job.md_stop_m,
+        )
+        strip = render_strip(services.load_image(request))  # type: ignore[arg-type]
+        return ImageResponse(
+            run_id=job.run_id,
+            well=job.well,
+            md_start_m=strip.md_start_m,
+            md_stop_m=strip.md_stop_m,
+            azimuth_start_deg=strip.azimuth_start_deg,
+            azimuth_stop_deg=strip.azimuth_stop_deg,
+            n_rows=strip.n_rows,
+            n_columns=strip.n_columns,
+            hole_diameter_m=strip.hole_diameter_m,
+            png_base64=base64.b64encode(strip.png).decode("ascii"),
+        )
+
+    @app.get("/experts/{well}", response_model=ExpertsResponse, tags=["picks"])
+    def experts(
+        well: str,
+        md_start_m: float | None = None,
+        md_stop_m: float | None = None,
+    ) -> ExpertsResponse:
+        """Published picks for a well, so a client can compare without the log."""
+        try:
+            picks = services.load_experts(well)
+        except (FileNotFoundError, KeyError, ValueError) as error:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"no published picks for {well!r}: {error}",
+            ) from error
+        inside = [
+            pick
+            for pick in picks
+            if (md_start_m is None or pick.md_m >= md_start_m)
+            and (md_stop_m is None or pick.md_m <= md_stop_m)
+        ]
+        return ExpertsResponse(
+            well=well,
+            md_start_m=md_start_m,
+            md_stop_m=md_stop_m,
+            records=[pick.as_record(source="expert", version=VERSION) for pick in inside],
+        )
+
     @app.post(
         "/review",
         response_model=ReviewResponse,
@@ -258,7 +327,12 @@ def create_app(services: Services) -> FastAPI:
 
 def _queue(services: Services, request: InterpretRequest) -> RunResponse:
     """Create the run and hand the work to the queue."""
-    job = services.store.create(request.description)
+    job = services.store.create(
+        request.description,
+        well=request.well,
+        md_start_m=request.md_start_m,
+        md_stop_m=request.md_stop_m,
+    )
     queued = services.queue.submit(job, lambda: _work(services, request))
     return _as_run(queued)
 
