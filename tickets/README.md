@@ -22,6 +22,7 @@ Backlog folders have no order in them, so this is where the order lives. As of
 | - | **GE-0037** assert the label inventory | independent of the above; protects a document rather than a number |
 | - | **GE-0038** fitter gates on a real mask | opened by GE-0033; best run *after* a better mask exists, not before |
 | - | **GE-0039** refresh the proposal's numbers | outward-facing and currently contradicts `docs/results.md`; needs Steven's answer first |
+| - | **GE-0040** byte-reproducible fixtures | the fix is already written in `7160b67`; a cherry-pick, not a design job |
 
 The reason this order exists rather than "highest priority first": the project's
 largest measured problem is the sim-to-real gap - pick F1 0.749 and precision
