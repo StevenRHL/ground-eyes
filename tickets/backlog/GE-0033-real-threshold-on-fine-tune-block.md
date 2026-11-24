@@ -46,6 +46,14 @@ block, never used for testing, precisely so that this kind of adaptation is
 available without touching the test set - so this is legitimate, and sweeping
 on the test well would not be.
 
+**The block has a budget now (ADR 0003 decision 4).** This threshold is the
+second thing fitted against the same 54 picks - GE-0019's isotonic calibrator
+was the first, and GE-0036 and GE-0020 are queued behind it. So report the
+chosen value with its split-half stability, shallow 50 m against deep 50 m and
+the reverse, and add the row to the fine-tune-block table in
+`docs/results.md`. A threshold that moves between the halves is a threshold
+fitted to 54 picks, which is worth knowing before it is served.
+
 This is a cheap partial measure, not the fix. The fix is the sim-to-real gap
 itself: GE-0020's masked-autoencoder pretraining on unlabelled real FMI, and
 GE-0021's realism ablation. Expect this ticket to recover part of the precision

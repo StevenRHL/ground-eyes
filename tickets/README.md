@@ -4,6 +4,28 @@ Every piece of work in Ground Eyes is a Markdown ticket in this folder. The
 backlog in MVP.md section 10 is the source of these tickets; MVP.md remains the
 source of truth for scope.
 
+## The current line of work
+
+Backlog folders have no order in them, so this is where the order lives. As of
+**2026-11-24**, after GE-0031:
+
+| # | Ticket | Why here |
+|---|---|---|
+| 0 | PR #35 (GE-0031) merged, GE-0031 and GE-0026 moved to `done/` | GE-0032, GE-0033, GE-0034, GE-0035 all depend on GE-0031 |
+| 1 | **GE-0032** serve the swept threshold | an hour's work, and the served path is currently several times worse than the checkpoint it reads |
+| 2 | **GE-0033** fit the threshold on the fine-tune block | cheap, and it builds the per-domain threshold plumbing the next two need |
+| 3 | **GE-0035** measure the domain gap | trains nothing; decides whether GE-0036 or GE-0020 is the lever |
+| 4 | **GE-0036** fit the generator / **GE-0020** pretrain on real FMI | the two levers on the sim-to-real gap (ADR 0003); either order, but the second re-states the first's baseline |
+| 5 | **GE-0034** retrain the ensemble | run once, on whichever recipe wins, rather than twice |
+| 6 | **GE-0024** + **GE-0025** ship v0.1.0 | the last three unchecked boxes in MVP.md's definition of done |
+| - | **GE-0021** cross-well on 16B | blocked on locating a 16B image product, which may not exist publicly |
+
+The reason this order exists rather than "highest priority first": the project's
+largest measured problem is the sim-to-real gap - pick F1 0.749 and precision
+1.000 on held-out synthetic against 0.235 and 0.136 on real 16A - and items 1
+and 2 are hours of work that sharpen the expensive items behind them. See
+[ADR 0003](../docs/adr/0003-calibrate-the-generator.md).
+
 ## Lifecycle
 
 A ticket is a file that moves between four folders with `git mv`:
