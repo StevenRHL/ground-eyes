@@ -1,0 +1,40 @@
+# On-feature thresholds by domain (GE-0033).
+#
+# A checkpoint carries one threshold: the value swept against held-out
+# synthetic strips at the training run's best check (GE-0031). Synthetic is the
+# only data whose labels are exact enough to sweep a pixel-level threshold
+# against, so that is the right value there and it stays in the checkpoint.
+#
+# It is the wrong value on real FMI by a wide margin. Swept on the 1800-1900 m
+# fine-tune block of 16A - the interval `configs/splits.yaml` reserves for
+# adaptation, never on a test depth - the same weights score pick F1 0.054 at
+# the 0.93 the checkpoint carries, and 0.273 at 0.9995
+# (`08-real-threshold` in `docs/results.md`).
+#
+# `null` means "use whatever the checkpoint recorded".
+
+synthetic: null
+
+# Fitted on real rock, and read with two caveats that matter.
+#
+# It is extreme because it is **confounded with the fitter's cap**. Until the
+# mask thins below about 1% of live pixels the fitter returns its
+# `max_features` ceiling of 40 features in every block, so for most of the
+# range the threshold changes which 40 candidates survive and not how many, and
+# F1 sits flat at 0.054 from 0.50 all the way to 0.98. The value below is
+# therefore as much a statement about `configs/fit.yaml` as about granite, and
+# GE-0038 exists to remove that confound.
+#
+# And it is fitted on 53 expert picks in 100 m. It is the best value on the
+# shallow half of that block (F1 0.200) and within 0.002 of the best on the
+# deep half (0.303 against 0.9999's 0.305) - while 0.9999, the deep half's
+# nominal winner, collapses to 0.087 on the shallow half. So this is the value
+# that is good on both halves rather than the value that won once, which is the
+# useful form of stability. The absolute F1 still differs between the halves by
+# 0.103, so treat it as the right order of magnitude rather than four
+# significant figures.
+#
+# Re-fit it after GE-0038 (uncap the fitter), GE-0036 (fit the generator's
+# texture) or GE-0020 (pretrain on real FMI). Any of the three changes the mask
+# this value was chosen for.
+real: 0.9995

@@ -44,6 +44,23 @@ change to the service. `test_worker.py:266` asserts the default is 0.5 and is
 the test this ticket should rewrite.
 
 
+### A correction to this ticket's own brief
+
+The brief above says the threshold was worth "held-out pixel F1 **0.370 at a
+threshold of 0.5 to 0.702 at 0.93**, precision 0.242 to 0.835". **That pair is
+not in `docs/results.md` and the threshold on it is the wrong model's.** It
+comes from the 24-strip diagnostic in GE-0031's notes; 0.93 is the GE-0031
+checkpoint's swept value, where the published figures are F1 0.718 at precision
+0.900, while the GE-0019 member's own swept value is 0.94 at F1 0.596 and
+precision 0.735.
+
+The direction is unaffected and so is this ticket: a half is the wrong cut
+either way. But the numbers had been copied into four code sites including a
+live operator warning, where "on the same weights" read as the checkpoint being
+loaded rather than the one measured. They are corrected on the GE-0033 branch,
+quoting `07-fit-and-accuracy` only. MVP.md section 11: never report a number
+that a script did not produce and `docs/results.md` does not log.
+
 ### What was built
 
 `segmenter_from` now goes through `dipnet.model.train.load_checkpoint` instead

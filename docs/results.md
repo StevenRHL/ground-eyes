@@ -22,6 +22,7 @@ contains a single bed-boundary pick (see `docs/pick-conventions.md`).
 | 05-hough-real | 16A(78)-32 | borehole | 0.2 | 0.050 | 0.843 | 0.095 | 0.029 | 60.8 | 83.1 | 0.412 | 0.699 | 102 / 121 |
 | 06-ensemble-test | 16A(78)-32 | borehole | 0.2 | 0.113 | 0.925 | 0.202 | 0.000 | 61.2 | 85.7 | 0.407 | 0.093 | 86 / 93 |
 | 07-model-synthetic | synthetic | borehole | 0.2 | 1.000 | 0.599 | 0.749 | 0.900 | 1.1 | 7.1 | 0.760 | 0.710 | 100 / 167 |
+| 08-real-threshold | 16A(78)-32 | borehole | 0.2 | 0.184 | 0.528 | 0.273 | 0.036 | 49.7 | 84.7 | 0.286 | 0.093 | 28 / 53 |
 
 <!-- results-detail -->
 
@@ -674,3 +675,114 @@ So the fitter can reach recall 0.868 when the mask is right, and reaches 0.599 o
 | 0.98 | 0.978 | 0.533 | 0.690 | 0.921 |
 
 The pixel-optimal 0.93 is also the best of these at the pick level, so the cheap pixel sweep is choosing the right point and the threshold in the checkpoint stands.
+
+### 08-real-threshold
+
+Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.125 | 0.358 | 0.185 | 19 / 53 |
+| 0.15 | 0.151 | 0.434 | 0.224 | 23 / 53 |
+| 0.2 | 0.184 | 0.528 | 0.273 | 28 / 53 |
+| 0.3 | 0.217 | 0.623 | 0.322 | 33 / 53 |
+| 0.5 | 0.230 | 0.660 | 0.341 | 35 / 53 |
+| 1 | 0.276 | 0.792 | 0.410 | 42 / 53 |
+
+Orientation error: median 49.7 deg, P90 84.7 deg over 28 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.036 within 10 deg, 0.143 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.093.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 0 | 12 | 0 |
+| resistive_fracture | 0 | 2 | 8 | 0 |
+| induced_fracture | 0 | 1 | 5 | 0 |
+
+_Run 2026-11-24._
+
+The on-feature threshold chosen on real rock instead of on synthetic strips, and what that is worth.
+
+**This is an in-sample fit, not a test score.** Every number here comes from the
+47 blocks of 1800-1900 m that `configs/splits.yaml` reserves for
+adaptation, holding 53 expert picks. The test blocks were never
+read: `Split.blocks` keeps only blocks lying entirely inside the split, and a
+test asserts that the sweep cannot reach a test depth. A threshold fitted here
+and then quoted on the test well is a legitimate adaptation; one fitted on the
+test well would not be, which is the whole reason this block is reserved.
+
+**Before and after.** Read from `ge0031-synthetic-seed0.pt`: the 0.93 the checkpoint carries scores F1 0.054 at precision 0.028, and
+the best of the swept values is **0.9995** at F1
+**0.273** (precision 0.184,
+recall 0.528).
+
+| threshold | masked share of live px | features / block | precision | recall | F1 |
+|---|---|---|---|---|---|
+| 0.5 | 28.4% | **40.0** (ceiling) | 0.028 | 0.981 | 0.054 |
+| 0.8 | 18.2% | **40.0** (ceiling) | 0.028 | 0.981 | 0.054 |
+| 0.93 | 11.6% | **40.0** (ceiling) | 0.028 | 0.981 | 0.054 |
+| 0.97 | 7.9% | 38.7 | 0.029 | 0.981 | 0.056 |
+| 0.99 | 4.6% | 33.0 | 0.032 | 0.943 | 0.062 |
+| 0.995 | 3.1% | 24.4 | 0.041 | 0.887 | 0.078 |
+| 0.998 | 1.8% | 12.5 | 0.075 | 0.830 | 0.138 |
+| 0.999 | 1.1% | 6.1 | 0.118 | 0.642 | 0.199 |
+| 0.9995 | 0.7% | 3.2 | 0.184 | 0.528 | 0.273 |
+| 0.9999 | 0.2% | 0.6 | 0.345 | 0.189 | 0.244 |
+| 0.99995 | 0.1% | 0.3 | 0.429 | 0.113 | 0.179 |
+
+**How dense the mask is, against what the model was trained to draw.** The
+generator's own class mask marks 3.8% of live
+pixels over 24 strips of the committed `configs/synth.yaml`. The
+real blocks are above that for most of the swept range, which is the sim-to-real
+gap showing up as a density rather than as a score.
+
+**The fitter's ceiling is doing the deciding, not the threshold.** `configs/fit.yaml`
+caps a block at 40 features, and the mask is dense enough on real
+granite to hit that cap across most of the swept range - the first threshold
+that comes off the cap is 0.97. While the cap binds, thinning
+the mask changes *which* 40 candidates survive rather than how
+many, so the pick count is a property of the fitter's configuration and not of
+the model or the cut. That is the shape of the result, and it is why the
+precision column moves as little as it does.
+
+**Split-half stability.** The block is 100 m and 53 picks, which
+is little to fit anything on, so every value fitted on it is reported with how
+well it holds across the block (ADR 0003 decision 4). The chosen
+0.9995 scores F1 0.200 on the shallow half
+against 0.303 on the deep half, a gap of
+0.103 - which is a large fraction of the F1 being reported, and
+the largest gap of any threshold that is not past the peak.
+
+| threshold | F1 shallow (< 1848 m) | F1 deep (>= 1848 m) | gap |
+|---|---|---|---|
+| 0.5 | 0.036 | 0.070 | 0.034 |
+| 0.8 | 0.036 | 0.070 | 0.034 |
+| 0.93 | 0.036 | 0.070 | 0.034 |
+| 0.97 | 0.037 | 0.074 | 0.037 |
+| 0.99 | 0.038 | 0.086 | 0.049 |
+| 0.995 | 0.049 | 0.105 | 0.056 |
+| 0.998 | 0.086 | 0.178 | 0.092 |
+| 0.999 | 0.160 | 0.222 | 0.062 |
+| 0.9995 | 0.200 | 0.303 | 0.103 |
+| 0.9999 | 0.087 | 0.305 | 0.218 |
+| 0.99995 | 0.000 | 0.245 | 0.245 |
+
+**The halves effectively agree.** 0.9995 beats the runner-up 0.9999 (0.200 against 0.087 shallow, 0.303 against 0.305 deep). The deep half prefers 0.9999, but by 0.002 of F1 - less than the 0.014 that **one** more matched pick would be worth on that half. A preference smaller than a single pick is not a disagreement, and on the other half the margin runs the other way by far more.
+
+**The type head has collapsed, and the accuracy above is that collapse.** Of the 28 matched picks it called 25 of them `resistive_fracture` (89%), so the type accuracy of 0.286 is close to that one class's prevalence among the matched picks rather than a four-class capability - the same caveat the Hough baseline's row carries, for the same reason. On held-out synthetic the same head reaches 0.694 (`07-fit-and-accuracy`), so this is a sim-to-real failure and not a weak head: it is what a classifier does when every input is out of its training distribution. It is also not addressable with a threshold, which only decides *where* the type head is read, never *what* it says. GE-0035 measures it.
+
+**What this does not address.** The sim-to-real gap itself. The mask is dense on
+real granite because the generator does not model the rock's texture, and a
+threshold can only choose where to cut probabilities that were learned from the
+wrong distribution. GE-0035 measures what differs, GE-0036 fits the generator to
+it, GE-0020 pretrains on unlabelled real FMI. Orientation is absent from this row
+deliberately: GE-0026 established no azimuth reference for this image, so a
+real-well orientation error carries an unmeasured rotation inside it.
+
+![Threshold on real rock](figures/real-threshold-sweep.png)
+

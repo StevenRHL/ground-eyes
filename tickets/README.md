@@ -19,6 +19,10 @@ Backlog folders have no order in them, so this is where the order lives. As of
 | 5 | **GE-0034** retrain the ensemble | run once, on whichever recipe wins, rather than twice |
 | 6 | **GE-0024** + **GE-0025** ship v0.1.0 | the last three unchecked boxes in MVP.md's definition of done |
 | - | **GE-0021** cross-well on 16B | blocked on locating a 16B image product, which may not exist publicly |
+| - | **GE-0037** assert the label inventory | independent of the above; protects a document rather than a number |
+| - | **GE-0038** fitter gates on a real mask | opened by GE-0033; best run *after* a better mask exists, not before |
+| - | **GE-0039** refresh the proposal's numbers | outward-facing and currently contradicts `docs/results.md`; needs Steven's answer first |
+| - | **GE-0040** byte-reproducible fixtures | the fix is already written in `7160b67`; a cherry-pick, not a design job |
 
 The reason this order exists rather than "highest priority first": the project's
 largest measured problem is the sim-to-real gap - pick F1 0.749 and precision

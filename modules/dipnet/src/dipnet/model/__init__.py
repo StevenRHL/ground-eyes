@@ -7,19 +7,27 @@ GE-0019.
 Imported the way the other packages are, so a caller writes
 ``from dipnet.model import DipNet, train`` rather than reaching for submodules.
 
-One name here is worth pointing at: prefer :func:`load_checkpoint` over
-:func:`load` for anything that *runs* the network. A checkpoint carries the
-on-feature threshold its weights were measured at, and reading those weights at
-a default instead costs most of their precision (GE-0031).
+Two names here are worth pointing at. :func:`load_checkpoint` is the only
+loader: a checkpoint carries the on-feature threshold its weights were measured
+at, and reading those weights at a default instead costs most of their
+precision (GE-0031). And :func:`predict` stops at the probabilities, so a
+threshold sweep pays for the network once per strip rather than once per
+candidate cut (GE-0033); :func:`segment` is the one-call form.
 """
 
 from dipnet.model.data import StripTensors, batches, normalise, tile, to_tensors
 from dipnet.model.losses import LossParts, LossWeights, masked_losses, soft_dice_loss
+from dipnet.model.predict import (
+    DEFAULT_THRESHOLD,
+    Prediction,
+    Thresholds,
+    predict,
+    segment,
+)
 from dipnet.model.train import (
     Checkpoint,
     TrainConfig,
     TrainResult,
-    load,
     load_checkpoint,
     train,
 )
@@ -36,26 +44,30 @@ from dipnet.model.validate import (
 )
 
 __all__ = [
+    "DEFAULT_THRESHOLD",
     "Assessment",
     "Checkpoint",
     "DipNet",
     "LossParts",
     "LossWeights",
     "ModelConfig",
+    "Prediction",
     "SegmentationScore",
     "StripTensors",
     "ThresholdSweep",
+    "Thresholds",
     "TrainConfig",
     "TrainResult",
     "assess",
     "batches",
     "build",
     "evaluate",
-    "load",
     "load_checkpoint",
     "masked_losses",
     "normalise",
+    "predict",
     "seeds_are_disjoint",
+    "segment",
     "soft_dice_loss",
     "sweep_threshold",
     "tile",

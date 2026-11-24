@@ -165,7 +165,10 @@ search-free: take the offset each pick prefers on its own, from its first
 harmonic, which has no constant term and so no pedestal to stand on, and ask
 whether they concentrate. The best agreement of any candidate is 0.11 against
 the 0.06 expected from picks carrying no azimuthal information at all, and no
-Rayleigh p comes near the 0.01 threshold. The same sweep recovers a planted
+Rayleigh p clears the 0.01 threshold - the best is 0.02, which is a factor of
+two away rather than orders. What fails decisively is the t bar: the best
+candidate reaches a searched t of +2.7 against the +4 required, with its
+held-out halves around zero. The same sweep recovers a planted
 rotation and the handedness on synthetic strips, so this is the image or the
 picks, not the measurement.
 
@@ -180,10 +183,19 @@ only the claim "the picks are drawn correctly on the image" that is still
 unearned, and GE-0026 has established that it cannot be earned from these
 picks on this image by this family of measurements.
 
-What would move it, for whoever picks this up: the dips scored here are 20 to
-70 degrees, and this is granite whose fractures are mostly steeper than that,
-so the population carrying the test is both small and the least sinusoidal part
-of the log. A measurement built on the near-vertical features instead - or on
+What would move it, for whoever picks this up: the scored dips are 20 to 70
+degrees, which is the gate `configs/alignment.yaml` sets (`min_dip_deg`,
+`max_dip_deg`) and not a property of the well - a third of 16A's usable picks
+are steeper than 70 degrees and excluded by it (from the published log, via
+`dipnet.io.picks`, so it is one command to check). That gate is two-sided for
+two different reasons, and both of them cut away the traces that carry azimuth
+best: a trace flatter than 20 degrees is nearly a straight line and has almost
+no phase to measure, while one steeper than 70 has an amplitude taller than the
+scoring window, so only a fragment of the sinusoid is visible and a fragment
+constrains phase poorly. What is left is the middle of the log, and the
+excluded picks are systematically steeper than it, so the test ran on an
+unrepresentative and middling slice. A measurement built on the near-vertical
+features instead - or on
 16B, once an image product for it is located - is a different experiment rather
 than a sharper version of this one.
 

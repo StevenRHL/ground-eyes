@@ -38,7 +38,7 @@ from dipnet.model.ensemble import (
     group_picks,
     raw_confidence,
 )
-from dipnet.model.predict import segment
+from dipnet.model.predict import Thresholds, predict, segment
 from dipnet.model.train import TrainConfig, train
 from dipnet.model.unet import DipNet, ModelConfig
 from dipnet.synth import SynthConfig
@@ -331,6 +331,21 @@ class TestSegment:
         high = int(np.count_nonzero(segment(network, image, threshold=0.9)))
         assert high <= low
 
+    def test_one_forward_pass_gives_the_same_mask_as_many(self) -> None:
+        # What the real-data threshold sweep rests on (GE-0033): the network is
+        # run once per strip and re-cut, so these two must not be allowed to
+        # drift apart.
+        network = self.network()
+        image = flat_image()
+        once = predict(network, image)
+        for threshold in (0.1, 0.5, 0.9):
+            direct = segment(network, image, threshold=threshold)
+            assert np.array_equal(once.mask_at(threshold), direct)
+
+    def test_a_cached_prediction_refuses_an_impossible_cut(self) -> None:
+        with pytest.raises(ValueError, match="threshold must be in"):
+            predict(self.network(), flat_image()).mask_at(0.0)
+
 
 class TestEnsemble:
     def checkpoint(self, tmp_path: Path, seed: int) -> Path:
@@ -421,3 +436,39 @@ class TestEnsemble:
         loaded = Ensemble.from_checkpoints(paths)
         with pytest.raises(ValueError, match="belongs to one member's weights"):
             Ensemble(members=loaded.members, seeds=loaded.seeds, thresholds=(0.9,))
+
+
+class TestThresholds:
+    """Per-domain thresholds (GE-0033): one number per checkpoint is one too few."""
+
+    def test_the_committed_file_loads(self) -> None:
+        # The committed value is a fitted constant, so a test reads it rather
+        # than trusting that the file parses.
+        thresholds = Thresholds.from_yaml()
+        assert thresholds.synthetic is None
+        assert thresholds.real is not None
+        assert 0.0 < thresholds.real < 1.0
+
+    def test_synthetic_defers_to_the_checkpoint(self) -> None:
+        # None means "whatever the weights were swept at", which is the right
+        # answer on the only data the sweep can be done against.
+        assert Thresholds(synthetic=None, real=0.9).for_domain("synthetic") is None
+
+    def test_a_domain_it_does_not_know_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="domain must be one of"):
+            Thresholds(synthetic=None, real=0.9).for_domain("granite")
+
+    def test_a_stored_threshold_outside_zero_to_one_is_refused(self, tmp_path: Path) -> None:
+        # A typo in the config would otherwise reach the fitter as a mask that
+        # is empty or the whole wall.
+        path = tmp_path / "predict.yaml"
+        path.write_text("synthetic: null\nreal: 1.0\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="threshold must be in"):
+            Thresholds.from_yaml(path)
+
+    def test_a_file_naming_neither_domain_is_all_defaults(self, tmp_path: Path) -> None:
+        path = tmp_path / "predict.yaml"
+        path.write_text("{}\n", encoding="utf-8")
+        loaded = Thresholds.from_yaml(path)
+        assert loaded.synthetic is None
+        assert loaded.real is None

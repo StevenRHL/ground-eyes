@@ -62,6 +62,7 @@ from dipnet.eval.splits import (  # noqa: E402
     block_strip,
     load_splits,
     overlap,
+    picks_inside,
 )
 from dipnet.io import forge  # noqa: E402
 from dipnet.io.dlis import ABSENT_VALUES, FmiImage, ReadOptions, read_fmi  # noqa: E402
@@ -492,7 +493,7 @@ def main(argv: list[str] | None = None) -> int:
     fit_blocks = fine_tune.blocks(fit_range, BLOCK_HEIGHT_M, count=args.fit_blocks)
     log.info("fitting the calibrator on %d block(s) of the fine-tune interval", len(fit_blocks))
     fit_candidates = candidates_over(ensemble, image, survey, fit_blocks, tolerance_m=tolerance)
-    fit_expert = to_borehole_frame(_inside(fine_tune.picks(every_pick), fit_blocks), survey)
+    fit_expert = to_borehole_frame(picks_inside(fine_tune.picks(every_pick), fit_blocks), survey)
     raw_scores, fit_correct = label(fit_candidates, fit_expert, tolerance_m=tolerance)
     if len(raw_scores) < RELIABILITY_BINS:
         log.warning("only %d candidate(s) on the fine-tune block", len(raw_scores))
@@ -505,7 +506,7 @@ def main(argv: list[str] | None = None) -> int:
     test_blocks = test.blocks(test_range, BLOCK_HEIGHT_M, count=args.test_blocks)
     log.info("scoring %d test block(s)", len(test_blocks))
     test_candidates = candidates_over(ensemble, image, survey, test_blocks, tolerance_m=tolerance)
-    test_expert = to_borehole_frame(_inside(test.picks(every_pick), test_blocks), survey)
+    test_expert = to_borehole_frame(picks_inside(test.picks(every_pick), test_blocks), survey)
     test_raw, test_correct = label(test_candidates, test_expert, tolerance_m=tolerance)
     calibrated_test = calibrator(test_raw)
     points = review_curve(
@@ -536,10 +537,6 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"recorded in {wrote}")
     return 0
-
-
-def _inside(picks: list[Pick], blocks: tuple[DepthBlock, ...]) -> list[Pick]:
-    return [pick for pick in picks if any(block.holds(pick.md_m) for block in blocks)]
 
 
 if __name__ == "__main__":

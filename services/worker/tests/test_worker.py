@@ -430,8 +430,8 @@ class TestSegmenterOnARealCheckpoint:
 
     def test_the_default_is_the_threshold_the_checkpoint_recorded(self, checkpoint: Path) -> None:
         # The whole point of GE-0032: the served model is the one that was
-        # evaluated. On the same weights, 0.5 against the swept value was worth
-        # held-out pixel F1 0.370 against 0.702 (GE-0031).
+        # evaluated. Reading weights at a half instead of their own swept value
+        # costs most of their precision (`07-fit-and-accuracy`).
         stored = load_checkpoint(checkpoint)
         served = segmenter_from(checkpoint)
         assert served.threshold == pytest.approx(stored.threshold)

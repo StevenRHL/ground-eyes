@@ -26,8 +26,9 @@ would silently stop matching it.
 **And that weight has a price, which is what the Dice term is for.** Weighting
 the positive class by about thirty tells the network a missed feature pixel
 costs thirty false ones, so it answers with a mask several times too fat and
-its sigmoid stops being a probability - measured on the GE-0019 checkpoint,
-precision 0.242 at recall 0.786 (GE-0031). Part of that is recoverable after
+its sigmoid stops being a probability - on the GE-0019 checkpoint read at a
+half, precision 0.242 at recall 0.786, from the 24-strip diagnostic GE-0031
+recorded in its ticket rather than in a results row. Part of that is recoverable after
 the fact by thresholding somewhere other than a half
 (:mod:`dipnet.model.validate`), but a threshold can only reorder pixels the
 network already ranks correctly. Soft Dice is scale-free in a way
