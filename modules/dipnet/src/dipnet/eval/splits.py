@@ -44,6 +44,7 @@ __all__ = [
     "block_strip",
     "load_splits",
     "overlap",
+    "picks_inside",
 ]
 
 DEFAULT_SPLITS_PATH: Final = repo_root() / "configs" / "splits.yaml"
@@ -219,6 +220,17 @@ def load_splits(path: Path | str = DEFAULT_SPLITS_PATH) -> Splits:
         ),
         is_draft="DRAFT" in text,
     )
+
+
+def picks_inside(picks: Iterable[Pick], blocks: Iterable[DepthBlock]) -> list[Pick]:
+    """The picks that fall inside one of ``blocks``.
+
+    A split says which depths *may* be scored; the blocks say which were. An
+    expert pick in the gap between two scored blocks is not a miss, because
+    nothing looked there - counting it as one measures the block spacing.
+    """
+    kept = tuple(blocks)
+    return [pick for pick in picks if any(block.holds(pick.md_m) for block in kept)]
 
 
 def block_strip(image: FmiImage, survey: Survey, block: DepthBlock) -> FmiImage:

@@ -238,11 +238,11 @@ class Ensemble:
     """Each member's own on-feature threshold, swept on held-out strips (GE-0031).
 
     Per member, not one for the ensemble: the threshold is a property of how
-    skewed that member's head came out, and members trained from different
-    seeds come out differently - across the GE-0031 runs the swept value moved
-    between 0.78 and 0.93. Reading them all at one number would put some
-    members at the wrong operating point and call the difference disagreement,
-    which is exactly the signal the confidence is built from.
+    skewed that member's head came out, and members trained differently come out
+    differently - `07-fit-and-accuracy` in `docs/results.md` records 0.93 for
+    one checkpoint and 0.94 for another. Reading them all at one number would
+    put some members at the wrong operating point and call the difference
+    disagreement, which is exactly the signal the confidence is built from.
 
     Empty when the checkpoints predate the sweep, in which case every member is
     read at a half.
