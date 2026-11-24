@@ -11,11 +11,12 @@ Backlog folders have no order in them, so this is where the order lives. As of
 
 | # | Ticket | Why here |
 |---|---|---|
-| 0 | PR #35 (GE-0031) merged, GE-0031 and GE-0026 moved to `done/` | GE-0032, GE-0033, GE-0034, GE-0035 all depend on GE-0031 |
-| 1 | **GE-0032** serve the swept threshold | an hour's work, and the served path is currently several times worse than the checkpoint it reads |
-| 2 | **GE-0033** fit the threshold on the fine-tune block | cheap, and it builds the per-domain threshold plumbing the next two need |
-| 3 | **GE-0035** measure the domain gap | trains nothing; decides whether GE-0036 or GE-0020 is the lever |
-| 4 | **GE-0036** fit the generator / **GE-0020** pretrain on real FMI | the two levers on the sim-to-real gap (ADR 0003); either order, but the second re-states the first's baseline |
+| ~~0~~ | ~~GE-0031, GE-0026~~ | done (#35, #36) |
+| ~~1~~ | ~~**GE-0032** serve the swept threshold~~ | done (#37) |
+| ~~2~~ | ~~**GE-0033** fit the threshold on the fine-tune block~~ | done (#38): 0.054 to 0.273, and the fitter's cap is the real constraint |
+| ~~3~~ | ~~**GE-0035** measure the domain gap~~ | done (#39): the gap is background texture, and the type head is unidentifiable |
+| 4a | **GE-0041** bed_boundary is unidentifiable | **first**: it bounds every type number the project reports, and it is a config fix rather than a training run |
+| 4b | **GE-0020** pretrain on real FMI / **GE-0036** fit the generator | the two levers. GE-0035 reordered these - see below |
 | 5 | **GE-0034** retrain the ensemble | run once, on whichever recipe wins, rather than twice |
 | 6 | **GE-0024** + **GE-0025** ship v0.1.0 | the last three unchecked boxes in MVP.md's definition of done |
 | - | **GE-0021** cross-well on 16B | blocked on locating a 16B image product, which may not exist publicly |
@@ -25,11 +26,21 @@ Backlog folders have no order in them, so this is where the order lives. As of
 | - | **GE-0040** byte-reproducible fixtures | the fix is already written in `7160b67`; a cherry-pick, not a design job |
 | 4b | **GE-0041** bed_boundary is unidentifiable | opened by GE-0035; bounds every type number, so it comes **before** GE-0034 |
 
-The reason this order exists rather than "highest priority first": the project's
-largest measured problem is the sim-to-real gap - pick F1 0.749 and precision
-1.000 on held-out synthetic against 0.235 and 0.136 on real 16A - and items 1
-and 2 are hours of work that sharpen the expensive items behind them. See
-[ADR 0003](../docs/adr/0003-calibrate-the-generator.md).
+**GE-0035 changed the order it was filed under, which is what it was for.**
+The ranked gap names `background.fractal_amplitude` by two independent routes,
+so GE-0036 has a target. But every rank correlation between a statistic and
+the network's firing rate is weak - the strongest is -0.21 - so the run says
+*what* differs without establishing *what causes* the model's behaviour. If the
+gap is not in statistics a generator can be tuned towards, GE-0020's
+pretraining on real FMI may beat GE-0036's knob-tuning, and it is no longer
+obvious which should run first.
+
+What is unambiguous is that **GE-0041 comes before both**, and before GE-0034:
+`bed_boundary` and `conductive_fracture` are drawn pixel-identically by the
+generator, so part of every type accuracy the project reports is a labelling
+defect rather than model quality, and nobody has measured how much.
+
+See [ADR 0003](../docs/adr/0003-calibrate-the-generator.md).
 
 ## Lifecycle
 
