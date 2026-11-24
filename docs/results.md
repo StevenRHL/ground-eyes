@@ -584,6 +584,41 @@ deploying. The shape of the curve is the result; its height is not yet.
 
 ![Review queue](figures/ensemble-review-queue.png)
 
+### 07-fit-and-accuracy
+
+Whether the trained network is over- or underfitted, measured rather than assumed, and what its mask scores once it is read at the right threshold.
+
+**Why this was not measurable before.** The training loop reported a training loss and nothing else. Over- and underfitting are both statements about the gap between seen and unseen data, and one curve cannot show a gap, so no checkpoint this project had produced could be called either. `dipnet.model.validate` adds a held-out stream whose seeds sit 1,000,000 past the training stream's - far enough that no run can reach them, which a test asserts as arithmetic over the configured run rather than as a comment.
+
+| checkpoint | steps | best step | held-out F1 | precision | recall | IoU | threshold | type accuracy | seen - held-out loss | verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| dipnet-synthetic | 24000 | 23000 | 0.718 | 0.900 | 0.597 | 0.560 | 0.93 | 0.694 | +0.040 | neither |
+| ge0019-ensemble-0 (GE-0019) | 2000 | n/a | 0.596 | 0.735 | 0.501 | 0.424 | 0.94 | 0.683 | n/a | underfitting |
+
+**The predecessor was underfitting, not overfitting.** Read at its own swept threshold of 0.94, on these same held-out strips, the GE-0019 member scores pixel F1 0.596 at precision 0.735 - so 0.718 against 0.596 is the like-for-like comparison, both models at their best cut.
+
+Its *gap* is what settled which way it had missed. Measured over 24 strips either side at the untuned half the pipeline then used, it scored **0.312 on strips it had trained on against 0.370 on strips it had not**. A model that generalises *better* than it fits has memorised nothing, so there was nothing to regularise - the fix was more of the training it had stopped short of, and a threshold that matched the head it had grown. Those two figures are quoted at 0.5 and the table above at each model's swept threshold; mixing the two is what makes a threshold look like an improvement in the weights.
+
+**This run.** 24,000 steps, keeping step 23000 on held-out pixel F1. Held-out loss 1.357 against 1.397 on strips the training stream does see - the same weights, the same mode, the same threshold, the same moment - a gap of +0.040 - inside the 0.05 that separates the two losses from their own sampling noise. The verdict is **neither**.
+
+**Why the gap is measured that way.** The obvious comparison - the running training loss against the held-out one - is not like for like. The running loss is taken in training mode, batch by batch as the data arrives, from weights the pending step has not improved yet. All three biases push it upward, and so all three flatter the gap in the direction of "not overfitting", which is the one conclusion this measurement exists to be able to refuse. So a second fixed set is drawn from the training seeds and scored exactly as the held-out set is.
+
+**What pixel F1 can actually award.** Not one. The generator draws traces a median of four pixels thick, so an otherwise exactly correct mask sitting a single row out of place scores 0.775 - and two rows out, 0.586. Meanwhile the fitter that consumes the mask accepts an inlier within 15 mm of its candidate sinusoid, about six pixels at the FMI's sampling, so a mask a pixel out everywhere is one it is entirely happy with. The underfitting bar is therefore 85% of that ceiling, 0.667, and not a fraction of one. The first version of this bar was 0.75 picked by eye, which sits almost *at* the ceiling: it would have demanded sub-pixel placement nothing downstream needs and called a good model underfitted forever.
+
+**The threshold is half the result.** The on-feature head is trained with the rare class weighted up by about thirty (`dipnet.model.losses`), so its sigmoid is not a calibrated probability and a half is not its break-even point. Swept on held-out strips, this run's best cut is 0.93, where the mask scores precision 0.900 at recall 0.597. The sweep is fitted on synthetic strips whose labels are exact and never on a real well, and the chosen value is written into the checkpoint beside the weights it belongs to: a threshold is a property of how skewed one particular head came out, not of the image.
+
+**The curve.** The first check, at step 500, scored held-out F1 0.446, and it kept climbing from there - which is what a run with steps left on the table looks like. It passed the predecessor's 0.596 at step 2000 and went on improving for the rest of the run. The seen and held-out curves move together throughout (1.396 against 1.360 at the end) and never diverge, so the extra steps bought generalisation and not memorisation.
+
+**The width the real image actually has.** The generator draws 180 azimuth columns of two degrees; the processed 16A deliverable is 360 of one, and nothing resamples between them. A sinusoid spans the full turn either way, but its slope in pixels is halved, and a convolution sees slope. Scored on the same held-out strips regenerated at 360 columns, at the same threshold, the mask scores pixel F1 0.723 against 0.718 - a change of +0.005. So the sampling mismatch is not what stands between this model and the real well.
+
+**What this does not show.** Pixel F1 is the mask, not the picks. The fitter groups thresholded pixels and fits a sinusoid through them, and its own error is on top of this; the pick-level numbers are the rows scored by `dipnet.eval`. And none of it touches the real-data orientation problem: GE-0026 measured this image's azimuth reference as unestablished, so the azimuth half of an orientation error on 16A is not addressable from the model side at any level of fit.
+
+![Train against held-out](figures/fit-train-vs-validation.png)
+
+![Threshold sweep](figures/fit-threshold-sweep.png)
+
+_Run 2026-11-24._
+
 ### 07-model-synthetic
 
 Well synthetic. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
@@ -620,6 +655,15 @@ The trained model's picks on held-out synthetic strips, scored by the same `dipn
 
 **The mask behind it.** Held-out pixel F1 0.718 at precision 0.900 and recall 0.597, read at the swept threshold 0.93 (07-fit-and-accuracy). The fitter's own error sits on top of that, which is why this row is below the mask it is fitted to.
 
+**Where the error that is left actually lives.** The network and the fitter are in series, so this row mixes two error sources and improving the wrong one is wasted work. Handing the same fitter the generator's *exact* class mask over the same strips removes the network from the chain:
+
+| mask the fitter was given | precision | recall | F1 | within 5 deg |
+|---|---|---|---|---|
+| the model's, at 0.93 | 1.000 | 0.599 | 0.749 | 0.870 |
+| the generator's, exact | 0.980 | 0.868 | 0.921 | 0.924 |
+
+So the fitter can reach recall 0.868 when the mask is right, and reaches 0.599 on this one. **The remaining gap is the network's recall, not the fitter's gates** - it is missing whole features rather than mis-fitting the ones it finds, which the precision of 1.000 says directly. A sweep of the fitter's gates confirmed it: loosening the azimuth-span requirement from 120 to 90 degrees buys F1 0.749 to 0.775 and gives back orientation within 5 degrees, 0.870 to 0.864, because a sinusoid fitted to a shorter arc is less constrained in amplitude - exactly what that gate is there to prevent. `configs/fit.yaml` is therefore left alone; the next gain is in the network.
+
 **Is the pixel-optimal threshold also pick-optimal?** Not automatically, and there is a reason to expect it not to be. The threshold is swept on pixel F1, while the number anyone reads is pick F1, and the fitter is asymmetric between the two errors it can be handed: it needs enough inliers spanning 120 degrees to constrain a sinusoid, so pixels missing from the middle of a trace it has already found cost it almost nothing, while a false trace costs it a whole wrong pick. That should favour a lower threshold than pixel F1 picks. So it is measured.
 
 | threshold | pick precision | pick recall | pick F1 | within 10 deg |
@@ -630,38 +674,3 @@ The trained model's picks on held-out synthetic strips, scored by the same `dipn
 | 0.98 | 0.978 | 0.533 | 0.690 | 0.921 |
 
 The pixel-optimal 0.93 is also the best of these at the pick level, so the cheap pixel sweep is choosing the right point and the threshold in the checkpoint stands.
-
-### 07-fit-and-accuracy
-
-Whether the trained network is over- or underfitted, measured rather than assumed, and what its mask scores once it is read at the right threshold.
-
-**Why this was not measurable before.** The training loop reported a training loss and nothing else. Over- and underfitting are both statements about the gap between seen and unseen data, and one curve cannot show a gap, so no checkpoint this project had produced could be called either. `dipnet.model.validate` adds a held-out stream whose seeds sit 1,000,000 past the training stream's - far enough that no run can reach them, which a test asserts as arithmetic over the configured run rather than as a comment.
-
-| checkpoint | steps | best step | held-out F1 | precision | recall | IoU | threshold | type accuracy | seen - held-out loss | verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| dipnet-synthetic | 24000 | 23000 | 0.718 | 0.900 | 0.597 | 0.560 | 0.93 | 0.694 | +0.040 | neither |
-| ge0019-ensemble-0 (GE-0019) | 2000 | n/a | 0.596 | 0.735 | 0.501 | 0.424 | 0.94 | 0.683 | n/a | underfitting |
-
-**The predecessor was underfitting, not overfitting.** Read at its own swept threshold of 0.94, on these same held-out strips, the GE-0019 member scores pixel F1 0.596 at precision 0.735 - so 0.718 against 0.596 is the like-for-like comparison, both models at their best cut.
-
-Its *gap* is what settled which way it had missed. Measured over 24 strips either side at the untuned half the pipeline then used, it scored **0.312 on strips it had trained on against 0.370 on strips it had not**. A model that generalises *better* than it fits has memorised nothing, so there was nothing to regularise - the fix was more of the training it had stopped short of, and a threshold that matched the head it had grown. Those two figures are quoted at 0.5 and the table above at each model's swept threshold; mixing the two is what makes a threshold look like an improvement in the weights.
-
-**This run.** 24,000 steps, keeping step 23000 on held-out pixel F1. Held-out loss 1.357 against 1.397 on strips the training stream does see - the same weights, the same mode, the same threshold, the same moment - a gap of +0.040 - inside the 0.05 that separates the two losses from their own sampling noise. The verdict is **neither**.
-
-**Why the gap is measured that way.** The obvious comparison - the running training loss against the held-out one - is not like for like. The running loss is taken in training mode, batch by batch as the data arrives, from weights the pending step has not improved yet. All three biases push it upward, and so all three flatter the gap in the direction of "not overfitting", which is the one conclusion this measurement exists to be able to refuse. So a second fixed set is drawn from the training seeds and scored exactly as the held-out set is.
-
-**What pixel F1 can actually award.** Not one. The generator draws traces a median of four pixels thick, so an otherwise exactly correct mask sitting a single row out of place scores 0.775 - and two rows out, 0.586. Meanwhile the fitter that consumes the mask accepts an inlier within 15 mm of its candidate sinusoid, about six pixels at the FMI's sampling, so a mask a pixel out everywhere is one it is entirely happy with. The underfitting bar is therefore 85% of that ceiling, 0.667, and not a fraction of one. The first version of this bar was 0.75 picked by eye, which sits almost *at* the ceiling: it would have demanded sub-pixel placement nothing downstream needs and called a good model underfitted forever.
-
-**The threshold is half the result.** The on-feature head is trained with the rare class weighted up by about thirty (`dipnet.model.losses`), so its sigmoid is not a calibrated probability and a half is not its break-even point. Swept on held-out strips, this run's best cut is 0.93, where the mask scores precision 0.900 at recall 0.597. The sweep is fitted on synthetic strips whose labels are exact and never on a real well, and the chosen value is written into the checkpoint beside the weights it belongs to: a threshold is a property of how skewed one particular head came out, not of the image.
-
-**The curve.** The first check, at step 500, scored held-out F1 0.446, and it kept climbing from there - which is what a run with steps left on the table looks like. It passed the predecessor's 0.596 at step 2000 and went on improving for the rest of the run. The seen and held-out curves move together throughout (1.396 against 1.360 at the end) and never diverge, so the extra steps bought generalisation and not memorisation.
-
-**The width the real image actually has.** The generator draws 180 azimuth columns of two degrees; the processed 16A deliverable is 360 of one, and nothing resamples between them. A sinusoid spans the full turn either way, but its slope in pixels is halved, and a convolution sees slope. Scored on the same held-out strips regenerated at 360 columns, at the same threshold, the mask scores pixel F1 0.723 against 0.718 - a change of +0.005. So the sampling mismatch is not what stands between this model and the real well.
-
-**What this does not show.** Pixel F1 is the mask, not the picks. The fitter groups thresholded pixels and fits a sinusoid through them, and its own error is on top of this; the pick-level numbers are the rows scored by `dipnet.eval`. And none of it touches the real-data orientation problem: GE-0026 measured this image's azimuth reference as unestablished, so the azimuth half of an orientation error on 16A is not addressable from the model side at any level of fit.
-
-![Train against held-out](figures/fit-train-vs-validation.png)
-
-![Threshold sweep](figures/fit-threshold-sweep.png)
-
-_Run 2026-11-24._

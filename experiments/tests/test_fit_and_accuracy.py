@@ -323,28 +323,28 @@ class TestPickThresholdSweep:
 
     def test_the_pixel_optimal_point_is_marked_in_the_table(self) -> None:
         sweep = ((0.70, self.report(0.6)), (0.90, self.report(0.8)))
-        table = experiment.pick_sweep_table(sweep, 0.90)  # type: ignore[arg-type]
+        table = experiment.pick_sweep_table(sweep, 0.90)
         assert "0.90 (pixel-optimal)" in table
         assert "0.70 (pixel-optimal)" not in table
 
     def test_agreement_is_reported_as_the_threshold_standing(self) -> None:
         sweep = ((0.70, self.report(0.6)), (0.90, self.report(0.8)))
-        body = experiment.picks_note(self.report(0.8), fit(threshold=0.90), sweep)  # type: ignore[arg-type]
+        body = experiment.picks_note(self.report(0.8), fit(threshold=0.90), sweep)
         assert "threshold in the checkpoint stands" in body
 
     def test_disagreement_is_reported_rather_than_silently_adopted(self) -> None:
         sweep = ((0.70, self.report(0.9)), (0.90, self.report(0.6)))
-        body = experiment.picks_note(self.report(0.6), fit(threshold=0.90), sweep)  # type: ignore[arg-type]
+        body = experiment.picks_note(self.report(0.6), fit(threshold=0.90), sweep)
         assert "pick-level optimum is 0.70" in body
         assert "belongs in a ticket" in body
 
     def test_a_missing_orientation_share_is_written_as_not_available(self) -> None:
         sweep = ((0.90, self.report(0.8, within=float("nan"))),)
-        table = experiment.pick_sweep_table(sweep, 0.90)  # type: ignore[arg-type]
+        table = experiment.pick_sweep_table(sweep, 0.90)
         assert "n/a" in table
 
     def test_without_a_sweep_the_note_omits_the_question(self) -> None:
-        body = experiment.picks_note(self.report(0.8), fit(), ())  # type: ignore[arg-type]
+        body = experiment.picks_note(self.report(0.8), fit(), ())
         assert "pick-optimal" not in body
 
 
@@ -377,7 +377,7 @@ class TestFitterCeiling:
     def test_the_note_puts_both_masks_in_one_table(self) -> None:
         model = self.report(precision=1.0, recall=0.6, f1=0.75)
         exact = self.report(precision=0.98, recall=0.868, f1=0.921)
-        body = experiment.picks_note(model, fit(), (), exact)  # type: ignore[arg-type]
+        body = experiment.picks_note(model, fit(), (), exact)
         assert "the generator's, exact" in body
         assert "0.868" in body
         assert "0.921" in body
@@ -385,13 +385,13 @@ class TestFitterCeiling:
     def test_it_names_the_network_as_where_the_gap_is(self) -> None:
         model = self.report(precision=1.0, recall=0.6, f1=0.75)
         exact = self.report(precision=0.98, recall=0.868, f1=0.921)
-        body = experiment.picks_note(model, fit(), (), exact)  # type: ignore[arg-type]
+        body = experiment.picks_note(model, fit(), (), exact)
         assert "the network's recall, not the fitter's gates" in body
         assert "configs/fit.yaml` is therefore left alone" in body.replace("\n", " ")
 
     def test_without_a_ceiling_the_note_omits_the_comparison(self) -> None:
         model = self.report(precision=1.0, recall=0.6, f1=0.75)
-        body = experiment.picks_note(model, fit(), (), None)  # type: ignore[arg-type]
+        body = experiment.picks_note(model, fit(), (), None)
         assert "the generator's, exact" not in body
 
 

@@ -178,6 +178,27 @@ file makes about itself. It was regenerated with:
 uv run python -m dipnet.model.train
 ```
 
+**And the claim held exactly, which is worth recording as its own result.** The
+regenerated run reproduced every figure in `docs/results.md` to the digit:
+best step 23000, held-out pixel F1 0.718 at precision 0.900 and recall 0.597,
+swept threshold 0.93, type accuracy 0.694, gap +0.040, verdict `neither`. Not
+within a tolerance - identical, including the per-check training log from step
+200 onward and both regenerated figures byte for byte. Re-running experiment 7
+against the new checkpoint changed no number in `docs/results.md` either; it
+only *added* the fitter-ceiling table, which the script has produced since this
+branch added it but which had never been re-recorded because the intervening
+runs all used `--skip-picks`.
+
+That is a stronger statement than the config comment makes. Determinism across
+a 24,000-step `mps` run was assumed, not tested, and floating-point reductions
+on Metal are not generally order-stable; it is now tested, once.
+
+A copy is parked at `models/ge0031-synthetic-seed0.pt`, because the hazard that
+destroyed the original is still live: `checkpoint.name` is fixed in the config
+with no CLI override, so *any* future run of any width overwrites
+`models/dipnet-synthetic.pt`. GE-0034's retrain loop documents the same `mv`
+-aside guard.
+
 `models/dipnet-wide48.pt` (33 MB, the losing width) is still on disk and is
 nobody's input. Delete it whenever convenient; it is left in place because
 MVP.md section 11 asks before deleting files.
