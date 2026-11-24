@@ -131,9 +131,13 @@ def checkpoints(directory: Path = MODELS_DIR) -> list[Path]:
     if not found:
         raise FileNotFoundError(
             f"no ensemble checkpoints in {directory}. Train them with:\n"
-            "  for s in 0 1 2 3 4; do uv run python -m dipnet.model.train "
-            "--seed $s --steps 2000; mv models/dipnet-synthetic.pt "
-            "models/dipnet-ensemble-$s.pt; done"
+            "  for s in 0 1 2; do uv run python -m dipnet.model.train "
+            "--seed $s; mv models/dipnet-synthetic.pt "
+            "models/dipnet-ensemble-$s.pt; done\n"
+            "The step count comes from `configs/train.yaml` and is no longer "
+            "passed here: GE-0031 measured that the 2,000 this line used to ask "
+            "for left the network underfitted, at held-out pixel F1 0.370 "
+            "against a one-pixel ceiling of 0.785."
         )
     return found
 

@@ -22,6 +22,20 @@ everywhere scores well and learns nothing. The weight is computed from the
 batch rather than configured, because it is a property of the data: the
 generator's feature density changes with its own config, and a hand-set weight
 would silently stop matching it.
+
+**And that weight has a price, which is what the Dice term is for.** Weighting
+the positive class by about thirty tells the network a missed feature pixel
+costs thirty false ones, so it answers with a mask several times too fat and
+its sigmoid stops being a probability - measured on the GE-0019 checkpoint,
+precision 0.242 at recall 0.786 (GE-0031). Part of that is recoverable after
+the fact by thresholding somewhere other than a half
+(:mod:`dipnet.model.validate`), but a threshold can only reorder pixels the
+network already ranks correctly. Soft Dice is scale-free in a way
+cross-entropy is not: it compares the overlap of the predicted and true masks
+with their combined size, so a mask twice too fat scores badly however rare the
+class is, and no per-batch weight is needed to make the rare class count. The
+two are summed rather than swapped - cross-entropy keeps a useful gradient on
+pixels Dice has stopped caring about once the overlap is roughly right.
 """
 
 from __future__ import annotations
@@ -38,8 +52,10 @@ from dipnet.synth.generator import BACKGROUND_CLASS
 
 __all__ = [
     "LossParts",
+    "LossWeights",
     "masked_losses",
     "positive_weight",
+    "soft_dice_loss",
 ]
 
 MAX_POSITIVE_WEIGHT: Final = 200.0
@@ -52,21 +68,71 @@ numerical guard, not a tuned value.
 
 
 @dataclass(frozen=True, slots=True)
+class LossWeights:
+    """How the parts of the objective count against each other.
+
+    One object rather than a pair of floats because they travel together
+    everywhere: the training step, the held-out score that has to be comparable
+    with it, and the config that sets both.
+    """
+
+    type_weight: float = 1.0
+    dice_weight: float = 0.0
+
+    def __post_init__(self) -> None:
+        for name in ("type_weight", "dice_weight"):
+            value = getattr(self, name)
+            if value < 0.0:
+                raise ValueError(f"{name} must not be negative, got {value}")
+
+
+DICE_EPS: Final = 1.0
+"""Smoothing added to both halves of the Dice ratio.
+
+One, in units of pixels. A tile whose measured area holds no feature at all has
+an undefined overlap ratio; with this it scores zero loss for predicting
+nothing there, which is the right answer, instead of dividing by zero.
+"""
+
+
+@dataclass(frozen=True, slots=True)
 class LossParts:
-    """The total and its two halves, for logging."""
+    """The total and its parts, for logging."""
 
     total: Tensor
     on_feature: Tensor
     feature_type: Tensor
     n_feature_pixels: int
+    dice: Tensor | None = None
 
     def as_floats(self) -> dict[str, float]:
-        return {
+        parts = {
             "loss": float(self.total.detach()),
             "on_feature": float(self.on_feature.detach()),
             "type": float(self.feature_type.detach()),
             "feature_px": float(self.n_feature_pixels),
         }
+        if self.dice is not None:
+            parts["dice"] = float(self.dice.detach())
+        return parts
+
+
+def soft_dice_loss(on_logits: Tensor, on_target: Tensor, measured: Tensor) -> Tensor:
+    """One minus the soft Dice overlap of the predicted and true masks.
+
+    Computed per tile and averaged, not over the batch pooled together: pooling
+    would let one feature-rich tile's overlap carry a tile that found nothing,
+    and the fitter reads one strip at a time.
+
+    Probabilities enter directly rather than thresholded, which is what makes
+    this differentiable - "soft" is the whole trick.
+    """
+    probs = torch.sigmoid(on_logits.squeeze(1)) * measured
+    truth = on_target * measured
+    axes = tuple(range(1, probs.ndim))
+    overlap = (probs * truth).sum(dim=axes)
+    sizes = probs.sum(dim=axes) + truth.sum(dim=axes)
+    return (1.0 - (2.0 * overlap + DICE_EPS) / (sizes + DICE_EPS)).mean()
 
 
 def positive_weight(on_feature: Tensor, pad_mask: Tensor) -> Tensor:
@@ -92,14 +158,15 @@ def masked_losses(
     type_logits: Tensor,
     targets: StripTensors,
     *,
-    type_weight: float = 1.0,
+    weights: LossWeights | None = None,
 ) -> LossParts:
     """Score both heads over the pixels each one is answerable for.
 
     ``on_logits`` is ``(B, 1, H, W)`` and ``type_logits`` ``(B, C, H, W)``;
-    the targets carry the batch's masks. Returns the weighted total and both
-    parts, so a run can log which half is learning.
+    the targets carry the batch's masks. Returns the weighted total and every
+    part, so a run can log which one is learning.
     """
+    weights = weights if weights is not None else LossWeights()
     measured = targets.pad_mask
     if not bool(measured.any()):
         raise ValueError("this batch has no measured pixels at all; nothing to learn from")
@@ -123,9 +190,18 @@ def masked_losses(
         logits = type_logits.permute(0, 2, 3, 1)[on_feature]
         type_loss = F.cross_entropy(logits, classes)
 
+    dice = (
+        soft_dice_loss(on_logits, on_target, measured.to(on_logits.dtype))
+        if weights.dice_weight > 0.0
+        else None
+    )
+    total = on_loss + weights.type_weight * type_loss
+    if dice is not None:
+        total = total + weights.dice_weight * dice
     return LossParts(
-        total=on_loss + type_weight * type_loss,
+        total=total,
         on_feature=on_loss,
         feature_type=type_loss,
         n_feature_pixels=n_feature,
+        dice=dice,
     )

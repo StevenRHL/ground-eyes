@@ -26,13 +26,27 @@ if TYPE_CHECKING:  # pragma: no cover - imported for types only
 __all__ = ["DEFAULT_THRESHOLD", "segment"]
 
 DEFAULT_THRESHOLD: Final = 0.5
-"""Probability above which a pixel is called a feature.
+"""Probability above which a pixel is called a feature, when nothing better is known.
 
-A plain half, and deliberately not tuned. The on-feature head is trained with
-the rare class weighted up, so its outputs are not calibrated probabilities; a
-threshold swept against them would be fitting one unknown to another. GE-0019
-calibrates the *pick* confidence, which is the number anyone downstream
-actually reads.
+A fallback now, not a choice. This file used to argue that a half was right
+*because* the head is trained with the rare class weighted up, so its outputs
+are not calibrated probabilities and "a threshold swept against them would be
+fitting one unknown to another". The first half of that is true and the
+conclusion was backwards: the weighting is precisely why a half is the wrong
+cut, and the second unknown stopped being unknown once there was a held-out
+synthetic set with exact labels to sweep against.
+
+GE-0031 measured it on the GE-0019 checkpoint. At a half it scored pixel F1
+0.370 at precision 0.242; at the swept 0.93, F1 0.702 at precision 0.835 - the
+same weights, read at the right cut. The mask being several times too fat was
+the upstream cause of the fitter saturating at its 40-candidate ceiling in
+every block and so of the 0.113 precision reported on 16A.
+
+So a threshold belongs to the weights that were measured at it, and it is
+written into the checkpoint beside them
+(:func:`dipnet.model.train.load_checkpoint`). Prefer that over this constant.
+It stays because the checkpoints from before GE-0031 carry no threshold and are
+still the comparison every new number is quoted against.
 """
 
 

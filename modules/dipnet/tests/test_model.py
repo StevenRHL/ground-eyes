@@ -80,8 +80,13 @@ def tiny_config(**overrides: object) -> TrainConfig:
         "learning_rate": 0.001,
         "weight_decay": 0.0,
         "type_weight": 1.0,
+        "dice_weight": 0.0,
         "device": "cpu",
         "log_every": 1,
+        "val_every": 1,
+        "val_batches": 1,
+        "warmup_steps": 1,
+        "min_lr_fraction": 0.05,
         "checkpoint_dir": Path("models"),
         "checkpoint_name": "test.pt",
     }

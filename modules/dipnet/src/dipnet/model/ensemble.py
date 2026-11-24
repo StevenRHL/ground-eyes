@@ -234,6 +234,19 @@ class Ensemble:
 
     members: tuple[DipNet, ...]
     seeds: tuple[int, ...]
+    thresholds: tuple[float, ...] = ()
+    """Each member's own on-feature threshold, swept on held-out strips (GE-0031).
+
+    Per member, not one for the ensemble: the threshold is a property of how
+    skewed that member's head came out, and members trained from different
+    seeds come out differently - across the GE-0031 runs the swept value moved
+    between 0.78 and 0.93. Reading them all at one number would put some
+    members at the wrong operating point and call the difference disagreement,
+    which is exactly the signal the confidence is built from.
+
+    Empty when the checkpoints predate the sweep, in which case every member is
+    read at a half.
+    """
 
     def __post_init__(self) -> None:
         if not self.members:
@@ -242,6 +255,11 @@ class Ensemble:
             raise ValueError(
                 f"{len(self.members)} member(s) but {len(self.seeds)} seed(s); "
                 "every member must say which seed produced it"
+            )
+        if self.thresholds and len(self.thresholds) != len(self.members):
+            raise ValueError(
+                f"{len(self.members)} member(s) but {len(self.thresholds)} threshold(s); "
+                "a threshold belongs to one member's weights or to none of them"
             )
 
     @property
@@ -257,25 +275,44 @@ class Ensemble:
         informative, and an ensemble of the same checkpoint five times would
         report perfect confidence everywhere.
         """
-        import torch  # noqa: PLC0415  (deferred: importing torch is slow)
-
-        from dipnet.model.train import load  # noqa: PLC0415
+        from dipnet.model.train import load_checkpoint  # noqa: PLC0415
 
         if not paths:
             raise ValueError("an ensemble needs at least one checkpoint")
         members = []
         seeds = []
+        thresholds = []
         for path in paths:
-            blob = torch.load(Path(path), map_location="cpu", weights_only=True)
-            seeds.append(int(blob["seed"]))
-            members.append(load(Path(path)))
+            read = load_checkpoint(Path(path))
+            seeds.append(read.seed)
+            members.append(read.network)
+            thresholds.append(read.threshold)
         if len(set(seeds)) < len(seeds):
             raise ValueError(
                 f"the checkpoints were trained from seeds {seeds}, which repeat: members that "
                 "saw the same initialisation and the same data cannot disagree informatively"
             )
-        log.info("loaded %d ensemble member(s) from seeds %s", len(members), seeds)
-        return cls(members=tuple(members), seeds=tuple(seeds))
+        log.info(
+            "loaded %d ensemble member(s) from seeds %s at thresholds %s",
+            len(members),
+            seeds,
+            [f"{value:.2f}" for value in thresholds],
+        )
+        return cls(members=tuple(members), seeds=tuple(seeds), thresholds=tuple(thresholds))
+
+    def member_thresholds(self, override: float | None = None) -> tuple[float, ...]:
+        """The threshold to read each member at.
+
+        ``override`` forces one value across the ensemble, which is what an
+        ablation wants and what a caller comparing against the pre-GE-0031
+        numbers needs. Otherwise each member is read at its own swept value, or
+        at a half if its checkpoint carries none.
+        """
+        if override is not None:
+            return (override,) * len(self.members)
+        if self.thresholds:
+            return self.thresholds
+        return (0.5,) * len(self.members)
 
     def candidates(
         self,
@@ -283,12 +320,13 @@ class Ensemble:
         *,
         well: str,
         tolerance_m: float,
-        threshold: float = 0.5,
+        threshold: float | None = None,
         scale_deg: float = DEFAULT_SPREAD_SCALE_DEG,
     ) -> list[Candidate]:
         """Every member's picks for one strip, grouped into candidates."""
         per_member = [
-            self._picks(member, image, well=well, threshold=threshold) for member in self.members
+            self._picks(member, image, well=well, threshold=at)
+            for member, at in zip(self.members, self.member_thresholds(threshold), strict=True)
         ]
         return group_picks(per_member, tolerance_m=tolerance_m, scale_deg=scale_deg)
 
