@@ -786,3 +786,97 @@ real-well orientation error carries an unmeasured rotation inside it.
 
 ![Threshold on real rock](figures/real-threshold-sweep.png)
 
+### 09-domain-gap
+
+What a real FMI strip has that a generated one does not, measured on what the network is given.
+
+**Why these statistics and not others.** The network sees what
+`dipnet.model.data.normalise` returns: `log10`, then standardised by each
+strip's own live pixels. So the mean and the variance of any two strips are
+matched **by construction** and cannot be the gap. Pad coverage cannot be
+either - 51% on the real deliverable against the generator's 55% - and GE-0031
+measured the 180-against-360 column mismatch at +0.005 pixel F1. What is left
+is higher-order texture, which is exactly the part of `configs/synth.yaml` that
+GE-0015 chose by eye. Everything below reads only windows that are entirely
+live, because `normalise` writes 0.0 into a pad gap and that zero is
+indistinguishable from a live pixel sitting at the mean.
+
+**Populations.** real-fine-tune (47), real-test (60), synthetic (24).
+Well 58-32 is not downloaded, so the only real rock measured here is 16A - which means the gap is characterised against one well and GE-0036 should treat it as such. The ranked table is computed from the
+reserved fine-tune block only; the 16A test
+blocks are described for context and are never an input to it, which a test
+asserts. A generator fitted against the test well
+would be a test-trained model with its leakage hidden in a YAML file.
+
+| statistic | real | synthetic | real - synthetic, in real's own spread | knob |
+|---|---|---|---|---|
+| live fraction *(control)* | 0.509 | 0.545 | **-5.16** | `artefacts.pad_gaps.pad_coverage (the control)` |
+| contrast 8px | 0.448 | 0.276 | **+2.61** | `background.fractal_amplitude` |
+| contrast 16px | 0.606 | 0.384 | **+2.18** | `background.bed_thickness_m, background.fractal_lacunarity` |
+| contrast 4px | 0.325 | 0.194 | **+2.02** | `features.thickness_m, features.contrast` |
+| gradient p50 | 0.089 | 0.021 | **+1.08** | `background.fractal_amplitude` |
+| run length | 2.046 | 2.521 | **-1.07** | `features.count, background.fractal_gain` |
+| column gain | 0.331 | 0.264 | **+0.75** | `artefacts.button_noise.column_gain_sigma` |
+| gradient p90 | 0.581 | 0.339 | **+0.70** | `background.fractal_amplitude, features.contrast` |
+| spectrum slope | -1.605 | -1.343 | **-0.48** | `background.fractal_lacunarity, background.fractal_gain` |
+| gradient p99 | 1.929 | 1.941 | **-0.01** | `features.contrast, artefacts.button_noise.sigma` |
+
+**The largest difference that is a target is contrast 8px**: real rock has more of it, by 2.61 of the spread *within* real blocks themselves. That is the unit that matters - a difference smaller than the variation between one real block and the next is not something a generator can be asked to match. `background.fractal_amplitude` is where GE-0036 should start.
+
+**The control outranks it, and that is the caveat to carry.** `live fraction` comes out at -5.16, above every real target, from an absolute difference of 0.036 - the 51%-against-55% pad coverage that has been known since GE-0008 and is deliberately not something to tune. It ranks first because the unit is the spread *within* real blocks, and every block of one well has very nearly the same coverage, so a tiny spread turns a tiny difference into a large score. Standardising is still the right comparison - it is what stops a statistic with large units dominating one with small ones - but it promotes anything that is uniform across blocks, and the control is here to make that visible rather than to be fixed.
+
+**contrast 8px, contrast 16px, contrast 4px are one statistic at three scales, not three findings.** They are computed from the same pixels over nested boxes and move together, so a reader taking the top rows as independent evidence would count contrast three times and see a broader result than there is.
+
+**The mechanism, which is not the largest difference but is the readable one.** Real rock's **median** gradient is 4.2 times the generator's (0.089 against 0.021), while its **99th percentile is the same to within 1%** (1.929 against 1.941). The generator draws a smooth background with sharp features on it; real rock is textured *everywhere* and its strongest edges are no stronger than the ones already being drawn. Run length agrees from the other side: real strong-gradient pixels sit in *shorter* runs than generated ones, 2.05 against 2.52, which is what speckle looks like next to traces.
+
+That is the dense mask explained. A head trained to fire on "an edge here" finds edge-like evidence over the whole wall on real rock. And it says what to change: raise the background's texture and leave `features.contrast` alone, which is the opposite of what a table led by feature-scale contrast would suggest.
+
+**Both routes name the same setting, which is the strongest thing in this run.** The largest target, contrast 8px at +2.61, and the readable mechanism, gradient p50 at +1.08, attribute to `background.fractal_amplitude` independently - one chosen by size, the other by physics. A recommendation two different arguments arrive at separately is worth more than either, and it is what earns leading on the smaller row.
+
+**What the network does on each population.** Every figure here is a mean over
+blocks of that block's own share, not a pooled count over pixels - so a block
+marking 0.4% of its live pixels counts the same as one marking 0.7%. The two
+differ: pooled over marked pixels, `resistive_fracture` at the real cut comes
+out around 45% rather than 42%. Per-block is the right weighting when the
+question is what the network does to a *block*, which is what the fitter is
+handed.
+
+| population | cut | threshold | marked share of live px | bed_boundary | conductive_fracture | induced_fracture | resistive_fracture |
+|---|---|---|---|---|---|---|---|
+| real-fine-tune | synthetic | 0.93 | 11.6% | 0.000 | 0.565 | 0.153 | 0.282 |
+| real-fine-tune | real | 0.9995 | 0.7% | 0.000 | 0.246 | 0.227 | 0.528 |
+| real-test | synthetic | 0.93 | 10.6% | 0.000 | 0.702 | 0.118 | 0.180 |
+| real-test | real | 0.9995 | 0.4% | 0.000 | 0.463 | 0.197 | 0.340 |
+| synthetic | synthetic | 0.93 | 2.6% | 0.000 | 0.576 | 0.039 | 0.385 |
+| synthetic | real | 0.9995 | 1.5% | 0.000 | 0.470 | 0.052 | 0.479 |
+
+**The type head collapses, and which class it lands on is not stable even within one checkpoint.** On **real-fine-tune** it is `conductive_fracture` at 0.93 (56%) and `resistive_fracture` at 0.9995 (53%) - a different class from the same weights on the same blocks, decided by where the mask is cut. On **real-test** it is `conductive_fracture` at both cuts (70% at 0.93, 46% at 0.9995). GE-0033 reported the class as a property of the checkpoint, because the GE-0019 ensemble lands elsewhere; this says it is not reliably that either, since one checkpoint gives two answers on the same blocks. The two populations do not agree about it, which is a further reason to treat the class as an artefact of the operating point rather than a finding about rock. What follows for GE-0034 is concrete: a type accuracy quoted on real data is reporting the cut and the blocks as much as the model, and belongs with the threshold it was read at printed beside it. And the population that flips is the **fine-tune block** - the 100 m interval `configs/splits.yaml` reserves for adaptation, where GE-0033 chose the real-domain threshold and where GE-0036 and GE-0020 will fit. So on the class question it is the outlier of the two intervals measured, and anything fitted there inherits that. `bed_boundary` is never predicted on real rock - and it is never predicted on **synthetic** either, where the generator draws it at a class weight of 0.15. So this is not the head recognising granite. `LABEL_MAP` maps no published label to `bed_boundary` for either well, so refusing it happens to be correct here, but the head refuses it everywhere: it would be equally silent on a sedimentary well where bedding is most of the log. A right answer for no reason, and a thing the generator is failing to teach.
+
+**Which difference predicts the firing rate.** The table above says the images
+differ; this says which difference moves the thing that has to change. Rank
+correlation over real blocks, so one extreme block cannot carry it.
+
+| statistic | rank correlation with the firing share |
+|---|---|
+| spectrum slope | -0.21 |
+| contrast 8px | +0.13 |
+| contrast 16px | +0.11 |
+| live fraction | -0.07 |
+| gradient p90 | -0.06 |
+| contrast 4px | +0.06 |
+| run length | +0.06 |
+| gradient p99 | -0.04 |
+| gradient p50 | -0.02 |
+| column gain | +0.02 |
+
+**The strongest link is spectrum slope at -0.21, and that is weak.** No statistic measured here explains how hard the network fires, which is a real outcome and the one that argues for GE-0020 over GE-0036: if the gap is not in these statistics, teaching the encoder real texture may beat trying to draw it.
+
+**What this does not do.** It changes no knob and trains nothing. A correlation
+across blocks names a candidate; only moving the setting and re-measuring
+tests it, which is GE-0036. The sample is 47 fine-tune blocks against
+24 generated strips, so a correlation here is an
+indication and not an estimate. The responses are from `ge0031-synthetic-seed0.pt` at its own stored threshold.
+
+![The domain gap](figures/domain-gap.png)
+
+_Run 2026-11-24._

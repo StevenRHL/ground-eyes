@@ -23,6 +23,13 @@ re-record the real-16A row they produce.
 - [ ] The **real** runs read `configs/predict.yaml`'s real-domain threshold
       rather than each member's synthetic one (GE-0033), and the row says which
       value it used
+- [ ] The type accuracy is quoted **with the threshold it was read at**, because
+      GE-0035 measured the dominant class changing with the cut on one
+      checkpoint (see below)
+- [ ] The type accuracy is quoted against the generator's **identifiability
+      ceiling** from GE-0041, or this ticket waits for it - part of the gap
+      between the reported number and 1.0 is a labelling defect in the
+      generator, not the network
 - [ ] The calibration still fitted on the fine-tune block alone, and the review
       curve still reported on test blocks the calibrator never saw
 - [ ] Experiment 7 of MVP.md section 6.6 (review savings) restated against the
@@ -69,6 +76,23 @@ value is in `configs/predict.yaml` with its caveats; `dipnet.model.predict`
 has a `Thresholds` loader for it. Nothing reads it on a real run yet, and this
 ticket is the first that should - otherwise it will re-record the stale row at
 a threshold GE-0033 measured as five times worse.
+
+**The type number needs its threshold printed beside it.** GE-0035 read the
+same checkpoint over the same blocks at two cuts and the type head collapsed
+onto a *different* class at each: `conductive_fracture` at the checkpoint's
+stored 0.93, `resistive_fracture` at the real-domain 0.9995 that GE-0033
+fitted. GE-0033 had reported the class as a property of the checkpoint, because
+the GE-0019 ensemble lands elsewhere; it is not even that. So a type accuracy
+quoted on real data is reporting the operating point as much as the model, and
+this ticket is the one that is meant to settle that row. If it quotes a bare
+number the ambiguity re-enters through the result that exists to remove it.
+
+What *is* stable across both checkpoints and both cuts: `bed_boundary` takes
+under 1% of the marked pixels everywhere, while the generator draws all four
+classes and the network learned all four on synthetic. `induced_fracture` is
+different and the distinction matters for this ticket - it takes 11.8-22.7% of
+marked *pixels* and never appears among matched *picks*, so it survives the
+segmentation and not the fitter.
 
 Note the two rows are not comparable as they stand: GE-0033's is one member
 un-grouped on 47 fine-tune blocks, this one is several members grouped into

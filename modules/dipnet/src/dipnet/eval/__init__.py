@@ -6,6 +6,9 @@ section 6.2).
 
 * :mod:`dipnet.eval.alignment` - do expert picks sit on the image? (the GE-0010 gate)
 * :mod:`dipnet.eval.config` - tolerances and bins, from ``configs/eval.yaml``
+* :mod:`dipnet.eval.domain` - what separates a real strip from a generated one
+  (GE-0035); a submodule rather than a re-export, like `azimuth` and `splits`,
+  because only the experiment that measures the gap needs it
 * :mod:`dipnet.eval.matching` - pairing predicted picks with expert picks
 * :mod:`dipnet.eval.metrics` - F1, orientation error, type confusion, calibration
 * :mod:`dipnet.eval.report` - one run, and the row it writes to ``docs/results.md``

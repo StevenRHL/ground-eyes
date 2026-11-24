@@ -1,0 +1,40 @@
+# Statistics for the sim-to-real domain gap (GE-0035).
+#
+# Every number here changes what the measurement can find, so none of them is
+# hard-coded in `dipnet.eval.domain` (MVP.md section 9).
+#
+# All of these are measured on what `dipnet.model.data.normalise` returns,
+# which log-scales and then standardises each strip by its own live pixels. So
+# the mean and the variance are matched between any two strips by construction
+# and cannot be the gap; what is listed below is the higher-order structure
+# that can be.
+
+# Percentiles of the depth-gradient magnitude. The median says how textured the
+# rock is between features; the 90th and 99th say how strong its strongest
+# edges are, which is what an on-feature head keys on.
+gradient_percentiles: [50.0, 90.0, 99.0]
+
+# Box sizes for the local-contrast statistic, in depth samples.
+#
+# Four is the generator's median trace thickness, so it asks "how much contrast
+# is there at the scale of a feature". Eight and sixteen ask the same question
+# at scales no feature occupies, where a difference is texture rather than
+# anything the labels describe.
+contrast_windows_px: [4, 8, 16]
+
+# Gradient quantile above which a pixel joins a run.
+#
+# 0.9 rather than 0.5, because the question is how the *strong* gradients are
+# organised: a fracture trace is a long vertical run of them and granite
+# speckle is a scatter of short ones. Two strips can match on every percentile
+# above and still differ entirely here.
+run_length_quantile: 0.9
+
+# Wavelength band, in depth samples, over which the power-law slope is fitted.
+#
+# From 4 px - below that the spectrum is dominated by the sampling itself - to
+# 128 px, which is the training tile height and so the largest structure the
+# network ever sees in one view. A fractal background is a power law across
+# this band, and `fractal_lacunarity` and `fractal_gain` in `configs/synth.yaml`
+# are what set its exponent.
+spectrum_band_px: [4, 128]
