@@ -1,0 +1,74 @@
+---
+id: GE-0034
+title: Retrain the ensemble on the GE-0031 recipe and re-record experiment 6
+module: dipnet
+owner: ml-engineer
+priority: high
+depends_on: [GE-0031]
+branch: ge-0034-retrain-the-ensemble
+---
+## Goal
+Replace the ensemble members, which were trained at 2,000 steps and read at an
+untuned threshold, with members trained the way GE-0031 established, and
+re-record the real-16A row they produce.
+
+## Acceptance criteria
+- [ ] Three members trained from seeds 0, 1 and 2 on the committed
+      `configs/train.yaml`, each keeping its own best-on-validation checkpoint
+      and its own swept threshold
+- [ ] `experiments/06_ensemble_calibration.py` re-run and recorded, replacing
+      the stale `06-ensemble-test` row in `docs/results.md`
+- [ ] Each member read at its own threshold, not one value across the ensemble
+      (`Ensemble.member_thresholds`, already built in GE-0031)
+- [ ] The calibration still fitted on the fine-tune block alone, and the review
+      curve still reported on test blocks the calibrator never saw
+- [ ] Experiment 7 of MVP.md section 6.6 (review savings) restated against the
+      new numbers, including whether the confidence now *orders* picks
+- [ ] `uv run pytest`, `ruff`, `mypy` green
+
+## Notes / handoff
+Split out of GE-0031 rather than done inside it, so that a finished ticket did
+not sit in `doing/` for 4.5 hours of GPU while GE-0032 and GE-0033 waited on
+it. It was never in GE-0031's acceptance criteria.
+
+**Why the current row is stale.** `06-ensemble-test` (precision 0.113, recall
+0.925, F1 0.202 on 16A) came from five members trained for 2,000 steps and read
+at a threshold of 0.5. GE-0031 measured that recipe as underfitted - held-out
+pixel F1 0.370 at 0.5, 0.596 at its own swept threshold, against 0.718 for the
+24,000-step model - and the fat mask it produces is why the fitter saturates
+its 40-feature ceiling in every block, which is what a recall of 0.925 at a
+precision of 0.113 actually means.
+
+A single 24,000-step member read at 0.93 already scores precision 0.136 and F1
+0.235 on the same blocks (measured in GE-0031 but deliberately not recorded,
+because a one-member ensemble has a meaningless ECE). So this ticket should
+move the row, and the point of running it as a proper ensemble is the
+confidence column rather than the F1.
+
+**Three members, not five.** MVP.md section 6.3 asks for three to five. Three
+at 24,000 steps is about 4.5 hours; five would be 7.5 for a confidence estimate
+that is unlikely to change shape. Raise it if the disagreement signal looks too
+coarse.
+
+**Expect the headline to stay poor, and say so.** GE-0031 found the mask is
+roughly three times too dense on real rock - about 11.6% of a block's live
+pixels against the generator's 4% - because the generator does not model the
+texture the real image has. Better members will not fix that; GE-0033 (fit the
+threshold on the reserved fine-tune block) and GE-0020 (pretraining) are what
+address it. Orientation on 16A stays at chance regardless, because GE-0026
+established no azimuth reference for that image.
+
+**Gotcha.** A training run writes to the checkpoint name in
+`configs/train.yaml`, so each member must be moved aside before the next run
+starts. GE-0031 lost a checkpoint exactly this way:
+
+```bash
+for s in 0 1 2; do
+  uv run python -m dipnet.model.train --seed $s
+  mv models/dipnet-synthetic.pt models/dipnet-ensemble-$s.pt
+done
+```
+
+`experiments/06_ensemble_calibration.py` globs `dipnet-ensemble-*.pt`; the
+GE-0019 members are parked under `ge0019-ensemble-*.pt` and should stay there
+so the comparison remains identifiable.

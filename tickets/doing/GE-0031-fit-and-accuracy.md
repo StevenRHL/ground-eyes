@@ -14,20 +14,20 @@ validation curve says it is neither, and report the pick-level accuracy that
 follows from it.
 
 ## Acceptance criteria
-- [ ] `dipnet.model.train` evaluates a held-out synthetic stream on a fixed
+- [x] `dipnet.model.train` evaluates a held-out synthetic stream on a fixed
       interval: loss, on-feature pixel precision/recall/F1/IoU, type accuracy
-- [ ] Validation seeds provably disjoint from the training stream's seeds, with
+- [x] Validation seeds provably disjoint from the training stream's seeds, with
       a test that asserts it
-- [ ] Best-on-validation checkpoint selection, and the history saved beside the
+- [x] Best-on-validation checkpoint selection, and the history saved beside the
       weights so a run can be re-read without retraining
-- [ ] An experiment script that writes the train-vs-validation curve as a
+- [x] An experiment script that writes the train-vs-validation curve as a
       figure and the fit verdict (over / under / neither) to `docs/results.md`
-- [ ] Underfitting closed: held-out on-feature pixel F1 materially above the
+- [x] Underfitting closed: held-out on-feature pixel F1 materially above the
       0.370 the GE-0019 ensemble member reaches, with train and validation
       within a stated gap of each other
-- [ ] Pick-level F1 and orientation on a held-out synthetic block re-measured
+- [x] Pick-level F1 and orientation on a held-out synthetic block re-measured
       with the new checkpoint, through the existing `dipnet.eval` path
-- [ ] `uv run pytest`, `ruff`, `mypy` green
+- [x] `uv run pytest`, `ruff`, `mypy` green
 
 ## Notes / handoff
 ### What the diagnostic found
@@ -137,18 +137,60 @@ real rock: at 0.93 the real blocks hand the fitter ~16,800 masked pixels each,
 what the generator does not model. That is **GE-0033** (sweep it on the
 reserved fine-tune block) and then **GE-0020** (pretraining).
 
-### Still to do
+### Capacity: measured, and a null
 
-- [x] The 24,000-step run: verdict **neither**, held-out pixel F1 0.718
-- [x] `experiments/07_fit_and_accuracy.py` records the verdict and the
-      `07-model-synthetic` row
-- [ ] A `base_channels: 48` run (8.1M parameters against 3.6M) is in flight.
-      The gap is entirely in the high-bias direction, so capacity is the lever
-      the measurement points at; if it wins it becomes the committed width and
-      the ensemble is trained from it.
-- [ ] Then 2 more members and `experiments/06_ensemble_calibration.py`
-      recorded properly. The real data is present locally (13 GB under
-      `data/raw`), so this is runnable.
+The gap is entirely in the high-bias direction, so capacity was the lever the
+measurement pointed at. It was tried and it is not one. A `base_channels: 48`
+run (8,076,965 parameters against 32's 3,592,133), identical in every other
+respect and trained for the same 24,000 steps:
+
+| | held-out pixel F1 | precision | recall | gap | pick F1 | within 10 deg |
+|---|---|---|---|---|---|---|
+| `base_channels: 32` | 0.718 | 0.900 | 0.597 | +0.040 | **0.749** | **0.900** |
+| `base_channels: 48` | **0.722** | 0.904 | 0.601 | +0.033 | 0.737 | 0.878 |
+
+2.25x the parameters and 1.7x the wall clock for +0.004 pixel F1 and **-0.012
+pick F1**. The two curves tracked each other to within noise at every check
+from step 500 to step 24,000, through the cosine decay, and both came out
+**neither** over- nor underfitted. So the committed width is unchanged at 32,
+and the next person should not re-run this.
+
+**These six numbers are not in `docs/results.md` and should not be quoted as
+results.** They were produced by the same `experiments/07_fit_and_accuracy.py`
+path but recorded nowhere, the same way the real-16A figures below were. The
+reason is that they change no decision - 32 was already the committed value and
+stays - while recording them properly would mean keeping a second checkpoint
+alive and spending another 2.3 hours to regenerate it. If that trade ever looks
+wrong, the run is `uv run python -m dipnet.model.train --base-channels 48`.
+
+### The checkpoint behind the recorded rows had to be regenerated
+
+`models/dipnet-synthetic.pt` was destroyed during this ticket: the capacity run
+above writes to the checkpoint name in `configs/train.yaml` like any other run,
+and renaming its output afterwards took the 32-channel file with it.
+
+Nothing was lost. `models/` is gitignored (MVP.md section 11: never commit
+weights) and `configs/train.yaml` carries `seed: 0`, so the run is reproducible
+from the config and the seed and nothing else - which is exactly the claim that
+file makes about itself. It was regenerated with:
+
+```bash
+uv run python -m dipnet.model.train
+```
+
+`models/dipnet-wide48.pt` (33 MB, the losing width) is still on disk and is
+nobody's input. Delete it whenever convenient; it is left in place because
+MVP.md section 11 asks before deleting files.
+
+### The ensemble retrain is GE-0034
+
+The `06-ensemble-test` row in `docs/results.md` (F1 0.202 on real 16A) was
+produced by five members trained at the old 2,000 steps, which this ticket
+measured as underfitted. Refreshing it means retraining three members on this
+recipe and re-running `experiments/06_ensemble_calibration.py` - about 4.5
+hours of GPU, and never part of this ticket's acceptance criteria. It is
+**GE-0034** so that a finished ticket does not sit in `doing/` holding up
+GE-0032 and GE-0033, both of which declare `depends_on: [GE-0031]`.
 
 ### Out of scope, deliberately
 
