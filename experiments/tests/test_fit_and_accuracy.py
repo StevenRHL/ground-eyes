@@ -340,3 +340,50 @@ class TestPickThresholdSweep:
     def test_without_a_sweep_the_note_omits_the_question(self) -> None:
         body = experiment.picks_note(self.report(0.8), fit(), ())  # type: ignore[arg-type]
         assert "pick-optimal" not in body
+
+
+class TestFitterCeiling:
+    """The row that says which of the two stages to work on next (GE-0031).
+
+    The network and the fitter are in series, so a pick-level score mixes two
+    error sources. Handing the fitter the exact mask removes one of them, and
+    the difference is the network's share. Without it, a reader cannot tell a
+    fitter that needs loosening from a network that is missing features.
+    """
+
+    def report(self, *, precision: float, recall: float, f1: float, within: float = 0.9) -> object:
+        class Score:
+            pass
+
+        Score.precision = precision  # type: ignore[attr-defined]
+        Score.recall = recall  # type: ignore[attr-defined]
+        Score.f1 = f1  # type: ignore[attr-defined]
+
+        class Orientation:
+            within_deg = {5.0: within, experiment.WITHIN_DEG: within}
+
+        class Report:
+            headline = Score()
+            orientation = Orientation()
+
+        return Report()
+
+    def test_the_note_puts_both_masks_in_one_table(self) -> None:
+        model = self.report(precision=1.0, recall=0.6, f1=0.75)
+        exact = self.report(precision=0.98, recall=0.868, f1=0.921)
+        body = experiment.picks_note(model, fit(), (), exact)  # type: ignore[arg-type]
+        assert "the generator's, exact" in body
+        assert "0.868" in body
+        assert "0.921" in body
+
+    def test_it_names_the_network_as_where_the_gap_is(self) -> None:
+        model = self.report(precision=1.0, recall=0.6, f1=0.75)
+        exact = self.report(precision=0.98, recall=0.868, f1=0.921)
+        body = experiment.picks_note(model, fit(), (), exact)  # type: ignore[arg-type]
+        assert "the network's recall, not the fitter's gates" in body
+        assert "configs/fit.yaml` is therefore left alone" in body.replace("\n", " ")
+
+    def test_without_a_ceiling_the_note_omits_the_comparison(self) -> None:
+        model = self.report(precision=1.0, recall=0.6, f1=0.75)
+        body = experiment.picks_note(model, fit(), (), None)  # type: ignore[arg-type]
+        assert "the generator's, exact" not in body

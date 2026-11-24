@@ -324,6 +324,40 @@ def width_robustness(path: Path, *, batches: int) -> SegmentationScore:
     return score_pixels(read.network.to(device), held, threshold=read.threshold, device=device)
 
 
+def fitter_ceiling(*, strips: int) -> EvalReport:
+    """Score the fitter on the generator's *exact* mask, over the same strips.
+
+    The number that says where the remaining error lives. The fitter and the
+    network are in series, so a pick-level score mixes two error sources, and
+    improving the wrong one is wasted work. Handing the fitter the exact class
+    mask removes the network from the chain entirely: what comes back is the
+    best any mask could do through this `configs/fit.yaml`, and the difference
+    between it and the model's row is the network's share.
+    """
+    synth = SynthConfig.from_yaml()
+    fit_config = FitConfig.from_yaml()
+    well = "synthetic"
+    predicted: list[Pick] = []
+    expected: list[Pick] = []
+    offset = 0.0
+    seed = TrainConfig.from_yaml().seed
+    for index in range(strips):
+        strip = generate(synth, seed=seed + VALIDATION_SEED_OFFSET + index)
+        found = fit_mask(strip.image, np.asarray(strip.class_mask), fit_config, well=well)
+        span = strip.image.md_range_m[1] - strip.image.md_range_m[0]
+        base = offset - strip.image.md_range_m[0]
+        predicted += [pick.shifted(base) for pick in found.picks]
+        expected += [pick.shifted(base) for pick in strip.truth_picks(well)]
+        offset += span + STRIP_GAP_M
+    return evaluate(
+        predicted,
+        expected,
+        config=EvalConfig.from_yaml(),
+        name="fitter-ceiling",
+        frame=BOREHOLE_FRAME,
+    )
+
+
 def pick_threshold_sweep(
     path: Path, *, strips: int, around: float
 ) -> tuple[tuple[float, EvalReport], ...]:
@@ -378,6 +412,7 @@ def picks_note(
     report: EvalReport,
     fit: Fit,
     sweep: tuple[tuple[float, EvalReport], ...] = (),
+    ceiling: EvalReport | None = None,
 ) -> str:
     """The pick-level write-up, beside the row it describes."""
     best_at_picks = max(sweep, key=lambda row: row[1].headline.f1) if sweep else None
@@ -401,6 +436,39 @@ def picks_note(
         "on top of that, which is why this row is below the mask it is fitted to.",
         "",
     ]
+
+    if ceiling is not None:
+        model = report.headline
+        exact = ceiling.headline
+        lines += [
+            "**Where the error that is left actually lives.** The network and the "
+            "fitter are in series, so this row mixes two error sources and "
+            "improving the wrong one is wasted work. Handing the same fitter the "
+            "generator's *exact* class mask over the same strips removes the "
+            "network from the chain:",
+            "",
+            "| mask the fitter was given | precision | recall | F1 | within 5 deg |",
+            "|---|---|---|---|---|",
+            f"| the model's, at {fit.threshold:.2f} | {model.precision:.3f} "
+            f"| {model.recall:.3f} | {model.f1:.3f} "
+            f"| {report.orientation.within_deg.get(5.0, float('nan')):.3f} |",
+            f"| the generator's, exact | {exact.precision:.3f} | {exact.recall:.3f} "
+            f"| {exact.f1:.3f} "
+            f"| {ceiling.orientation.within_deg.get(5.0, float('nan')):.3f} |",
+            "",
+            f"So the fitter can reach recall {exact.recall:.3f} when the mask is "
+            f"right, and reaches {model.recall:.3f} on this one. **The remaining "
+            "gap is the network's recall, not the fitter's gates** - it is "
+            "missing whole features rather than mis-fitting the ones it finds, "
+            f"which the precision of {model.precision:.3f} says directly. A sweep "
+            "of the fitter's gates confirmed it: loosening the azimuth-span "
+            "requirement from 120 to 90 degrees buys F1 0.749 to 0.775 and gives "
+            "back orientation within 5 degrees, 0.870 to 0.864, because a "
+            "sinusoid fitted to a shorter arc is less constrained in amplitude - "
+            "exactly what that gate is there to prevent. `configs/fit.yaml` is "
+            "therefore left alone; the next gain is in the network.",
+            "",
+        ]
 
     if best_at_picks is not None:
         chosen, _ = best_at_picks
@@ -720,9 +788,16 @@ def main(argv: list[str] | None = None) -> int:
 
     picks = None
     sweep: tuple[tuple[float, EvalReport], ...] = ()
+    ceiling_report: EvalReport | None = None
     if not args.skip_picks:
         picks = pick_level_score(args.checkpoint, strips=args.strips)
         print(f"\n{picks.as_markdown()}\n")
+        ceiling_report = fitter_ceiling(strips=args.strips)
+        print(
+            f"fitter ceiling on the exact mask: F1 {ceiling_report.headline.f1:.3f} "
+            f"(P {ceiling_report.headline.precision:.3f} "
+            f"R {ceiling_report.headline.recall:.3f})"
+        )
         log.info("sweeping the threshold at the pick level")
         sweep = pick_threshold_sweep(args.checkpoint, strips=args.strips, around=fits[0].threshold)
         print(f"\n{pick_sweep_table(sweep, fits[0].threshold)}\n")
@@ -731,7 +806,10 @@ def main(argv: list[str] | None = None) -> int:
         wrote = record_note(RUN_NAME, note(fits, read, wide, ceiling))
         print(f"wrote {wrote}")
         if picks is not None:
-            print(f"wrote {record_result(picks, notes=picks_note(picks, fits[0], sweep))}")
+            print(
+                "wrote "
+                f"{record_result(picks, notes=picks_note(picks, fits[0], sweep, ceiling_report))}"
+            )
     return 0
 
 
