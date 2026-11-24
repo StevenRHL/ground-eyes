@@ -19,13 +19,23 @@ threshold:
 
 | | held-out synthetic | real 16A |
 |---|---|---|
-| pick F1 | 0.749 | 0.235 |
-| pick precision | 1.000 | 0.136 |
-| masked pixels per block | 4% of live | 11.6% of live |
+| pick F1 | 0.749 | 0.202 |
+| pick precision | 1.000 | 0.113 |
 
-The mask is roughly three times too dense on real granite, so the fitter
-saturates its 40-feature ceiling in **every** block and a recall of 0.892 means
-"a prediction in nearly every depth slot" rather than detection. A model that
+Both columns are published rows: `07-model-synthetic` and `06-ensemble-test`.
+The real column is the GE-0019 ensemble at an untuned threshold, because that
+is the recorded real-data number - GE-0031 measured a single 24,000-step member
+at 0.235 and 0.136 on the same blocks but deliberately did not record it, since
+a one-member ensemble has a meaningless calibration error. GE-0034 is what
+moves that row. The direction of the gap is the same either way, and larger on
+the recorded pair.
+
+The mask is also several times too dense on real granite - GE-0031 logged the
+real blocks handing the fitter about 11.6% of their live pixels against the
+generator's 4%, in its ticket rather than in a row - so the fitter saturates
+its feature ceiling in **every** block and a recall above 0.9 means "a
+prediction in nearly every depth slot" rather than detection. GE-0033 measured
+that saturation directly and recorded it. A model that
 is excellent on its own training distribution and poor on the one it is
 deployed on is a statement about the distribution, not only about the weights,
 and the distribution here is a config file.

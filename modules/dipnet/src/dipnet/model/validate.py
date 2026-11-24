@@ -85,7 +85,9 @@ THRESHOLD_GRID: Final = tuple(float(value) for value in np.round(np.arange(0.05,
 """Thresholds the sweep considers: 0.05 to 0.99 in hundredths.
 
 Hundredths because the optimum sits high and sharply: on the GE-0019 member,
-F1 rose from 0.370 at 0.50 to a peak near 0.93 and fell back to 0.185 by 0.999,
+F1 rose from 0.370 at 0.50 to a peak and fell back to 0.185 by 0.999 - the
+shape is from GE-0031's diagnostic, recorded in its ticket rather than in a
+results row, and `07-fit-and-accuracy` publishes the chosen value,
 so a coarse grid would miss the peak and the far end would look like success.
 """
 
