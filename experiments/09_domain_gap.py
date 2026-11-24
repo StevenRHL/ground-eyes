@@ -34,7 +34,7 @@ import dataclasses
 import logging
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -59,7 +59,7 @@ from dipnet.io.forge import ForgeDataError  # noqa: E402
 from dipnet.io.picks import load_picks  # noqa: E402
 from dipnet.io.registry import repo_root  # noqa: E402
 from dipnet.io.survey import Survey, read_survey  # noqa: E402
-from dipnet.model.predict import predict  # noqa: E402
+from dipnet.model.predict import Thresholds, predict  # noqa: E402
 from dipnet.model.train import load_checkpoint  # noqa: E402
 from dipnet.model.unet import DipNet  # noqa: E402
 from dipnet.synth import CLASS_INDEX, SynthConfig, generate  # noqa: E402
@@ -92,19 +92,41 @@ Below this the spread is floating-point noise rather than variation between
 blocks, and standardising by it reports a difference of order 1e15.
 """
 
+STORED: Final = "synthetic"
+REAL: Final = "real"
+"""The two cuts. `synthetic` is the threshold the checkpoint carries, swept on
+generated strips; `real` is the one GE-0033 fitted on the reserved block of
+16A. They differ by a factor of sixteen in mask density, so a statement about
+one is not a statement about the other."""
+
+CONTROLS: Final = frozenset({"live fraction"})
+"""Statistics that are *known* to differ and are not targets.
+
+Pad coverage is 51% real against 55% generated and has been since GE-0008; it
+is measured to prove the comparison is working, not to be matched. It must be
+kept out of any "start here" conclusion, because the standardised unit can and
+does promote it to the top of the table (see the write-up).
+"""
+
 FITTABLE: Final = ("real-fine-tune", "real-58-32")
 """Populations GE-0036 may tune the generator against. 16A test blocks are not one."""
 
 
 @dataclass(frozen=True, slots=True)
 class Response:
-    """What the network did on one strip, before anything is fitted to it."""
+    """What the network did on one strip at one cut, before anything is fitted."""
 
+    threshold: float
     on_feature_share: float
-    """Share of live pixels the on-feature head marks at the checkpoint's threshold."""
+    """Share of live pixels the on-feature head marks."""
 
     class_shares: dict[str, float]
     """Share of the *marked* pixels each type the head assigned, so a collapse is visible."""
+
+    @property
+    def dominant(self) -> tuple[str, float]:
+        """The class taking the largest share, and that share."""
+        return max(self.class_shares.items(), key=lambda pair: pair[1])
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,8 +135,15 @@ class Sample:
 
     population: str
     stats: StripStats
-    response: Response | None
-    """``None`` when no checkpoint was given, which is a legitimate run."""
+    responses: dict[str, Response]
+    """Keyed by cut - `synthetic` for the checkpoint's own threshold, `real` for
+    the one GE-0033 fitted on real rock. Empty when no checkpoint was given,
+    which is a legitimate run: measuring the images needs no network."""
+
+    @property
+    def response(self) -> Response | None:
+        """The reading at the checkpoint's own threshold, which is the default cut."""
+        return self.responses.get(STORED)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +158,11 @@ class Difference:
 
     knob: str
     """The `configs/synth.yaml` setting that moves this, for GE-0036."""
+
+    @property
+    def is_control(self) -> bool:
+        """Known to differ, and not something to tune the generator towards."""
+        return self.name in CONTROLS
 
     @property
     def standardised(self) -> float:
@@ -179,19 +213,32 @@ def flatten(stats: StripStats) -> dict[str, float]:
     return flat
 
 
-def respond(network: DipNet, image: FmiImage, *, threshold: float) -> Response:
-    """The network's own reading of one strip, as shares rather than counts."""
+def respond(
+    network: DipNet, image: FmiImage, *, thresholds: Mapping[str, float]
+) -> dict[str, Response]:
+    """The network's reading of one strip at each cut, as shares rather than counts.
+
+    Both cuts come out of **one** forward pass. They are measured together
+    because GE-0033 found the pick-level type collapse at the real-domain
+    threshold while the natural cut to describe a mask with is the checkpoint's
+    own, and reporting one as though it were the other joins two measurements
+    that differ by a factor of sixteen in mask density.
+    """
     prediction = predict(network, image)
     live = int(np.count_nonzero(prediction.live)) or 1
-    mask = prediction.mask_at(threshold)
-    marked = int(np.count_nonzero(mask)) or 1
-    return Response(
-        on_feature_share=int(np.count_nonzero(mask)) / live,
-        class_shares={
-            name: float(np.count_nonzero(mask == index)) / marked
-            for name, index in CLASS_INDEX.items()
-        },
-    )
+    readings: dict[str, Response] = {}
+    for label, threshold in thresholds.items():
+        mask = prediction.mask_at(threshold)
+        marked = int(np.count_nonzero(mask)) or 1
+        readings[label] = Response(
+            threshold=threshold,
+            on_feature_share=int(np.count_nonzero(mask)) / live,
+            class_shares={
+                name: float(np.count_nonzero(mask == index)) / marked
+                for name, index in CLASS_INDEX.items()
+            },
+        )
+    return readings
 
 
 def load_image_and_survey() -> tuple[FmiImage, Survey] | None:
@@ -229,7 +276,7 @@ def synthetic_samples(config: DomainConfig, *, strips: int) -> list[Sample]:
         Sample(
             population="synthetic",
             stats=measure(generate(synth, seed=seed).image, config),
-            response=None,
+            responses={},
         )
         for seed in range(strips)
     ]
@@ -322,45 +369,45 @@ def difference_table(ranked: Sequence[Difference]) -> str:
             if math.isfinite(difference.standardised)
             else "n/a"
         )
+        name = f"{difference.name} *(control)*" if difference.is_control else difference.name
         rows.append(
-            f"| {difference.name} | {difference.real:.3f} | {difference.synthetic:.3f} "
+            f"| {name} | {difference.real:.3f} | {difference.synthetic:.3f} "
             f"| {standardised} | `{difference.knob}` |"
         )
     return "\n".join(rows)
 
 
 def response_table(samples: Sequence[Sample]) -> str:
-    """What the network does on each population, as shares of what it marked."""
-    populations = [
-        name for name in ("real-fine-tune", "real-test") if _with_response(samples, name)
-    ]
-    if not populations:
-        return ""
+    """What the network does on each population, at each cut, as shares of what it marked."""
     classes = sorted(CLASS_INDEX)
     rows = [
-        "| population | marked share of live px | " + " | ".join(classes) + " |",
-        "|" + "---|" * (len(classes) + 2),
+        "| population | cut | threshold | marked share of live px | " + " | ".join(classes) + " |",
+        "|" + "---|" * (len(classes) + 4),
     ]
-    for population in populations:
-        responses = _with_response(samples, population)
-        marked = float(np.mean([response.on_feature_share for response in responses]))
-        shares = [
-            float(np.mean([response.class_shares[name] for response in responses]))
-            for name in classes
-        ]
-        rows.append(
-            f"| {population} | {100 * marked:.1f}% | "
-            + " | ".join(f"{share:.3f}" for share in shares)
-            + " |"
-        )
-    return "\n".join(rows)
+    found = False
+    for population in ("real-fine-tune", "real-test"):
+        for label in (STORED, REAL):
+            responses = _with_response(samples, population, label)
+            if not responses:
+                continue
+            found = True
+            marked = float(np.mean([response.on_feature_share for response in responses]))
+            shares = [
+                float(np.mean([response.class_shares[name] for response in responses]))
+                for name in classes
+            ]
+            rows.append(
+                f"| {population} | {label} | {responses[0].threshold:g} "
+                f"| {100 * marked:.1f}% | " + " | ".join(f"{share:.3f}" for share in shares) + " |"
+            )
+    return "\n".join(rows) if found else ""
 
 
-def _with_response(samples: Sequence[Sample], population: str) -> list[Response]:
+def _with_response(samples: Sequence[Sample], population: str, label: str) -> list[Response]:
     return [
-        sample.response
+        sample.responses[label]
         for sample in samples
-        if sample.population == population and sample.response is not None
+        if sample.population == population and label in sample.responses
     ]
 
 
@@ -400,18 +447,28 @@ def figure(samples: Sequence[Sample], ranked: Sequence[Difference]) -> Path:
     fig, (left, right) = plt.subplots(1, 2, figsize=(11.0, 5.0))
 
     usable = [d for d in ranked if math.isfinite(d.standardised)]
-    names = [d.name for d in usable][::-1]
+    # The control is drawn grey and labelled, because it is the largest bar and
+    # a reader who takes the longest bar as the finding would take away the
+    # opposite of what this run concluded.
+    names = [f"{d.name} (control)" if d.is_control else d.name for d in usable][::-1]
     values = [d.standardised for d in usable][::-1]
-    left.barh(names, values, color=["tab:red" if v > 0 else "tab:blue" for v in values])
+    colours = [
+        "tab:grey" if d.is_control else ("tab:red" if d.standardised > 0 else "tab:blue")
+        for d in usable
+    ][::-1]
+    left.barh(names, values, color=colours)
     left.axvline(0.0, color="black", linewidth=0.8)
     left.set_xlabel("real - synthetic, in units of the within-real spread")
-    left.set_title("What differs, ranked", fontsize=10)
+    left.set_title("What differs, ranked (grey is the control, not a target)", fontsize=9)
     left.grid(alpha=0.3, axis="x")
 
     scored = [sample for sample in samples if sample.response is not None]
     if scored:
+        linked = {
+            name: value for name, value in correlations(samples).items() if name not in CONTROLS
+        }
         best = max(
-            correlations(samples).items(),
+            linked.items(),
             key=lambda pair: abs(pair[1]) if math.isfinite(pair[1]) else -1.0,
         )[0]
         right.scatter(
@@ -446,7 +503,6 @@ def note(
 ) -> str:
     """The write-up: what differs, what predicts the firing rate, and what is next."""
     tally = counts(samples)
-    biggest = next((d for d in ranked if math.isfinite(d.standardised)), None)
     linked = correlations(samples)
     strongest = (
         max(linked.items(), key=lambda pair: abs(pair[1]) if math.isfinite(pair[1]) else -1.0)
@@ -477,10 +533,21 @@ would be a test-trained model with its leakage hidden in a YAML file.
 
 {difference_table(ranked)}
 
-{_headline(biggest)}
+{_headline(ranked)}
 
-**What the network does on each population.** Shares of what it marked, so a
-collapse is visible as a share rather than hidden in a count.
+{_correlated_rows(ranked)}
+
+{_mechanism(ranked)}
+
+{_convergence(ranked)}
+
+**What the network does on each population.** Every figure here is a mean over
+blocks of that block's own share, not a pooled count over pixels - so a block
+marking 0.4% of its live pixels counts the same as one marking 0.7%. The two
+differ: pooled over marked pixels, `resistive_fracture` at the real cut comes
+out around 45% rather than 42%. Per-block is the right weighting when the
+question is what the network does to a *block*, which is what the fitter is
+handed.
 
 {response_table(samples)}
 
@@ -524,43 +591,263 @@ def _source_sentence(checkpoint: Path | None) -> str:
     return f" The responses are from `{checkpoint.name}` at its own stored threshold."
 
 
-def _headline(biggest: Difference | None) -> str:
-    if biggest is None:
-        return "**No statistic could be compared**, which means the populations did not both load."
-    direction = "more" if biggest.standardised > 0 else "less"
+def _mechanism(ranked: Sequence[Difference]) -> str:
+    """The interpretable finding, which is not the same as the largest one.
+
+    Generated rather than written, because it is a claim about a ratio between
+    two rows and would go stale the moment either moved.
+    """
+    by_name = {difference.name: difference for difference in ranked}
+    typical, extreme = by_name.get("gradient p50"), by_name.get("gradient p99")
+    if typical is None or extreme is None or typical.synthetic <= 0.0:
+        return ""
+    ratio = typical.real / typical.synthetic
+    extreme_gap = abs(extreme.real - extreme.synthetic) / max(abs(extreme.real), 1e-12)
+    runs = by_name.get("run length")
+    run_clause = (
+        f" Run length agrees from the other side: real strong-gradient pixels sit in "
+        f"*shorter* runs than generated ones, {runs.real:.2f} against {runs.synthetic:.2f}, "
+        f"which is what speckle looks like next to traces."
+        if runs is not None
+        else ""
+    )
     return (
-        f"**The largest difference is {biggest.name}**: real rock has {direction} of it, by "
-        f"{abs(biggest.standardised):.2f} of the spread *within* real blocks themselves. That is "
-        f"the unit that matters - a difference smaller than the variation between one real block "
-        f"and the next is not something a generator can be asked to match. `{biggest.knob}` is "
-        f"where GE-0036 should start."
+        f"**The mechanism, which is not the largest difference but is the readable one.** "
+        f"Real rock's **median** gradient is {ratio:.1f} times the generator's "
+        f"({typical.real:.3f} against {typical.synthetic:.3f}), while its **99th percentile "
+        f"is the same to within {100 * extreme_gap:.0f}%** ({extreme.real:.3f} against "
+        f"{extreme.synthetic:.3f}). The generator draws a smooth background with sharp "
+        f"features on it; real rock is textured *everywhere* and its strongest edges are no "
+        f"stronger than the ones already being drawn.{run_clause}\n\n"
+        f'That is the dense mask explained. A head trained to fire on "an edge here" finds '
+        f"edge-like evidence over the whole wall on real rock. And it says what to change: "
+        f"raise the background's texture and leave `features.contrast` alone, which is the "
+        f"opposite of what a table led by feature-scale contrast would suggest."
+    )
+
+
+def _knobs_of(difference: Difference | None) -> set[str]:
+    """The settings a row attributes to, split out of its comma-separated list."""
+    if difference is None:
+        return set()
+    return {part.strip() for part in difference.knob.split(",") if part.strip()}
+
+
+def _convergence(ranked: Sequence[Difference]) -> str:
+    """Whether the largest target and the readable mechanism agree on a setting.
+
+    They are independent routes to a recommendation - one picks the biggest
+    standardised difference, the other reads the physics - so agreeing on a
+    parameter is worth considerably more than either alone, and a reader who
+    notices the write-up leading with a middling row will be looking for it.
+    """
+    by_name = {difference.name: difference for difference in ranked}
+    usable = [d for d in ranked if math.isfinite(d.standardised) and not d.is_control]
+    biggest = usable[0] if usable else None
+    mechanism = by_name.get("gradient p50")
+    if biggest is None or mechanism is None or biggest.name == mechanism.name:
+        return ""
+    shared = _knobs_of(biggest) & _knobs_of(mechanism)
+    if not shared:
+        return (
+            f"**The two routes disagree about the setting.** The largest target "
+            f"({biggest.name}) attributes to `{biggest.knob}` and the mechanism "
+            f"({mechanism.name}) to `{mechanism.knob}`. GE-0036 should treat neither as "
+            "settled and change one at a time."
+        )
+    names = ", ".join(f"`{knob}`" for knob in sorted(shared))
+    return (
+        f"**Both routes name the same setting, which is the strongest thing in this run.** "
+        f"The largest target, {biggest.name} at {biggest.standardised:+.2f}, and the readable "
+        f"mechanism, {mechanism.name} at {mechanism.standardised:+.2f}, attribute to "
+        f"{names} independently - one chosen by size, the other by physics. A recommendation "
+        "two different arguments arrive at separately is worth more than either, and it is "
+        "what earns leading on the smaller row."
+    )
+
+
+def _correlated_rows(ranked: Sequence[Difference]) -> str:
+    """Warn that the contrast rows are one statistic at three scales."""
+    family = [d.name for d in ranked if d.name.startswith("contrast ")]
+    if len(family) < 2:  # noqa: PLR2004
+        return ""
+    return (
+        f"**{', '.join(family)} are one statistic at three scales, not three findings.** They "
+        "are computed from the same pixels over nested boxes and move together, so a reader "
+        "taking the top rows as independent evidence would count contrast three times and see "
+        "a broader result than there is."
+    )
+
+
+def _headline(ranked: Sequence[Difference]) -> str:
+    """The biggest difference that is actually a target, and what the control did."""
+    usable = [d for d in ranked if math.isfinite(d.standardised)]
+    if not usable:
+        return "**No statistic could be compared**, which means the populations did not both load."
+    biggest = next((d for d in usable if not d.is_control), None)
+    control = next((d for d in usable if d.is_control), None)
+    if biggest is None:
+        return (
+            "**Every statistic that could be compared is a control**, so this run names no "
+            "target. That is a failure of the measurement rather than a finding about the rock."
+        )
+    direction = "more" if biggest.standardised > 0 else "less"
+    headline = (
+        f"**The largest difference that is a target is {biggest.name}**: real rock has "
+        f"{direction} of it, by {abs(biggest.standardised):.2f} of the spread *within* real "
+        f"blocks themselves. That is the unit that matters - a difference smaller than the "
+        f"variation between one real block and the next is not something a generator can be "
+        f"asked to match. `{biggest.knob}` is where GE-0036 should start."
+    )
+    if control is None or abs(control.standardised) <= abs(biggest.standardised):
+        return headline
+    return (
+        f"{headline}\n\n**The control outranks it, and that is the caveat to carry.** "
+        f"`{control.name}` comes out at {control.standardised:+.2f}, above every real target, "
+        f"from an absolute difference of {abs(control.real - control.synthetic):.3f} - the "
+        f"51%-against-55% pad coverage that has been known since GE-0008 and is deliberately "
+        f"not something to tune. It ranks first because the unit is the spread *within* real "
+        f"blocks, and every block of one well has very nearly the same coverage, so a tiny "
+        f"spread turns a tiny difference into a large score. Standardising is still the right "
+        f"comparison - it is what stops a statistic with large units dominating one with small "
+        f"ones - but it promotes anything that is uniform across blocks, and the control is "
+        f"here to make that visible rather than to be fixed."
+    )
+
+
+def _dominant(
+    samples: Sequence[Sample], label: str, *, population: str | None = None
+) -> tuple[str, float, float] | None:
+    """The class taking the largest mean share at one cut, optionally in one population.
+
+    Population matters. Pooling the fine-tune and test blocks averages two
+    answers that need not agree, and on the first run they did not: pooled, the
+    class looked as though it flipped with the cut; per population it flips on
+    one and holds on the other. A sentence built on the pooled number would
+    have been true and misleading at once.
+    """
+    chosen = [
+        sample
+        for sample in samples
+        if label in sample.responses and (population is None or sample.population == population)
+    ]
+    if not chosen:
+        return None
+    responses = [sample.responses[label] for sample in chosen]
+    means = {
+        name: float(np.mean([response.class_shares[name] for response in responses]))
+        for name in sorted(CLASS_INDEX)
+    }
+    top, share = max(means.items(), key=lambda pair: pair[1])
+    return top, share, responses[0].threshold
+
+
+def _flip(samples: Sequence[Sample], population: str) -> str:
+    """Whether one population's dominant class survives the change of cut."""
+    at_stored = _dominant(samples, STORED, population=population)
+    at_real = _dominant(samples, REAL, population=population)
+    if at_stored is None or at_real is None:
+        return ""
+    top, share, cut = at_stored
+    real_top, real_share, real_cut = at_real
+    if top == real_top:
+        return (
+            f"On **{population}** it is `{top}` at both cuts "
+            f"({share:.0%} at {cut:g}, {real_share:.0%} at {real_cut:g})."
+        )
+    return (
+        f"On **{population}** it is `{top}` at {cut:g} ({share:.0%}) and `{real_top}` at "
+        f"{real_cut:g} ({real_share:.0%}) - a different class from the same weights on the "
+        f"same blocks, decided by where the mask is cut."
     )
 
 
 def _collapse_sentence(samples: Sequence[Sample]) -> str:
-    responses = [sample.response for sample in samples if sample.response is not None]
-    if not responses:
+    """What the type head does, at both cuts and in each population separately.
+
+    GE-0033 measured the pick-level collapse at the real-domain threshold and
+    this run describes masks at the checkpoint's own. Those differ by a factor
+    of sixteen in density, so reporting one as "the same collapse" the other
+    found would join two different measurements - and pooling the populations
+    would join two more.
+    """
+    at_stored = _dominant(samples, STORED)
+    if at_stored is None:
         return "No checkpoint was given, so there is no response to read."
-    classes = sorted(CLASS_INDEX)
-    means = {
-        name: float(np.mean([response.class_shares[name] for response in responses]))
-        for name in classes
-    }
-    top, share = max(means.items(), key=lambda pair: pair[1])
-    silent = [name for name, value in means.items() if value < 0.01]  # noqa: PLR2004
-    return (
-        f"The type head puts {share:.0%} of what it marks into `{top}`"
-        + (
-            f", and never meaningfully predicts {', '.join(f'`{name}`' for name in silent)} at all"
-            if silent
-            else ""
-        )
-        + ". GE-0033 found the same collapse at the pick level and found that the GE-0019 "
-        "ensemble collapses onto a *different* class, so the collapse is a property of real "
-        "rock and the class it lands on is a property of the checkpoint. A statistic that "
-        "predicted which class it lands on would say what the real texture resembles to a "
-        "network that has only seen the generator's."
+    silent = _never_predicted(samples)
+    never = (
+        f" Across every population and both cuts, "
+        f"{' and '.join(f'`{name}`' for name in silent)} "
+        f"{'is' if len(silent) == 1 else 'are'} never meaningfully predicted on real rock at "
+        f"all, while the generator draws all four classes and the network learned all four on "
+        f"synthetic. That is the part of the collapse that is stable."
+        if silent
+        else ""
     )
+    flips = [
+        line
+        for line in (_flip(samples, population) for population in ("real-fine-tune", "real-test"))
+        if line
+    ]
+    if not flips:
+        return f"The type head collapses onto `{at_stored[0]}`.{never}"
+    unstable = any("decided by where the mask is cut" in line for line in flips)
+    if not unstable:
+        return (
+            "**The type head collapses, and the class survives the cut.** "
+            + " ".join(flips)
+            + never
+        )
+    return (
+        "**The type head collapses, and which class it lands on is not stable even within one "
+        "checkpoint.** "
+        + " ".join(flips)
+        + " GE-0033 reported the class as a property of the checkpoint, because the GE-0019 "
+        "ensemble lands elsewhere; this says it is not reliably that either, since one "
+        "checkpoint gives two answers on the same blocks. The two populations do not agree "
+        "about it, which is a further reason to treat the class as an artefact of the "
+        "operating point rather than a finding about rock. What follows for GE-0034 is "
+        "concrete: a type accuracy quoted on real data is reporting the cut and the blocks "
+        "as much as the model, and belongs with the threshold it was read at printed beside "
+        "it." + _outlier_warning(samples) + never
+    )
+
+
+def _outlier_warning(samples: Sequence[Sample]) -> str:
+    """Flag it when the population that flips is the one being fitted on.
+
+    `configs/splits.yaml` reserves the fine-tune block for adaptation, so it is
+    where GE-0033 chose the real threshold and where GE-0036 and GE-0020 will
+    fit. If its class behaviour is the one that differs from the rest of the
+    well, every value fitted there inherits that.
+    """
+    flipped = [
+        population
+        for population in ("real-fine-tune", "real-test")
+        if "decided by where the mask is cut" in _flip(samples, population)
+    ]
+    if flipped != ["real-fine-tune"]:
+        return ""
+    return (
+        " And the population that flips is the **fine-tune block** - the 100 m interval "
+        "`configs/splits.yaml` reserves for adaptation, where GE-0033 chose the real-domain "
+        "threshold and where GE-0036 and GE-0020 will fit. So on the class question it is the "
+        "outlier of the two intervals measured, and anything fitted there inherits that."
+    )
+
+
+def _never_predicted(samples: Sequence[Sample]) -> list[str]:
+    """Classes that take under one per cent of what is marked, at either cut."""
+    silent: list[str] = []
+    for name in sorted(CLASS_INDEX):
+        shares = [
+            response.class_shares[name]
+            for sample in samples
+            for response in sample.responses.values()
+        ]
+        if shares and float(np.mean(shares)) < 0.01:  # noqa: PLR2004
+            silent.append(name)
+    return silent
 
 
 def _link_sentence(strongest: tuple[str, float] | None) -> str:
@@ -602,9 +889,22 @@ def main(argv: list[str] | None = None) -> int:
     splits = load_splits()
 
     checkpoint = None
+    cuts: dict[str, float] = {}
     if args.checkpoint.exists():
         checkpoint = load_checkpoint(args.checkpoint)
-        log.info("responses from %s at %.4g", args.checkpoint.name, checkpoint.threshold)
+        cuts = {STORED: checkpoint.threshold}
+        # The real-domain threshold GE-0033 fitted, if one is stored. Both cuts
+        # come out of one forward pass, and reporting only the checkpoint's own
+        # would describe a mask sixteen times denser than the one a real run
+        # actually uses.
+        real = Thresholds.from_yaml().for_domain("real")
+        if real is not None:
+            cuts[REAL] = real
+        log.info(
+            "responses from %s at %s",
+            args.checkpoint.name,
+            ", ".join(f"{label} {value:g}" for label, value in cuts.items()),
+        )
     else:
         log.warning("%s does not exist; measuring the images without the network", args.checkpoint)
 
@@ -621,10 +921,10 @@ def main(argv: list[str] | None = None) -> int:
                 Sample(
                     population=population,
                     stats=measure(strip, config),
-                    response=(
-                        respond(checkpoint.network, strip, threshold=checkpoint.threshold)
+                    responses=(
+                        respond(checkpoint.network, strip, thresholds=cuts)
                         if checkpoint is not None
-                        else None
+                        else {}
                     ),
                 )
             )

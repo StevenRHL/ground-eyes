@@ -43,21 +43,33 @@ def stats(gradient: float) -> StripStats:
     )
 
 
-def sample(population: str, gradient: float, *, firing: float | None = None) -> Any:  # noqa: ANN401
-    response = (
-        experiment.Response(
-            on_feature_share=firing,
-            class_shares={
-                "bed_boundary": 0.0,
-                "conductive_fracture": 1.0,
-                "resistive_fracture": 0.0,
-                "induced_fracture": 0.0,
-            },
-        )
-        if firing is not None
-        else None
+def response(firing: float, *, threshold: float, dominant: str) -> Any:  # noqa: ANN401
+    shares = dict.fromkeys(
+        ("bed_boundary", "conductive_fracture", "resistive_fracture", "induced_fracture"), 0.0
     )
-    return experiment.Sample(population=population, stats=stats(gradient), response=response)
+    shares[dominant] = 1.0
+    return experiment.Response(threshold=threshold, on_feature_share=firing, class_shares=shares)
+
+
+def sample(
+    population: str,
+    gradient: float,
+    *,
+    firing: float | None = None,
+    real_dominant: str | None = None,
+) -> Any:  # noqa: ANN401
+    responses: dict[str, Any] = {}
+    if firing is not None:
+        responses[experiment.STORED] = response(
+            firing, threshold=0.93, dominant="conductive_fracture"
+        )
+        if real_dominant is not None:
+            responses[experiment.REAL] = response(firing, threshold=0.9995, dominant=real_dominant)
+    return experiment.Sample(population=population, stats=stats(gradient), responses=responses)
+
+
+def population_samples() -> list[Any]:
+    return population("synthetic", SYNTHETIC_GRADIENT)
 
 
 def population(name: str, gradient: float, *, n: int = 4) -> list[Any]:
@@ -196,3 +208,213 @@ class TestTheWriteUpRenders:
         ] + population("synthetic", SYNTHETIC_GRADIENT)
         body = experiment.note(samples, experiment.targets(samples), checkpoint=None)
         assert "that is weak" in body or "No statistic could be correlated" in body
+
+
+class TestTheControlCannotBecomeTheConclusion:
+    """The failure this guards actually happened on the first real run.
+
+    `live fraction` is the control: pad coverage is 51% real against 55%
+    generated, known since GE-0008 and deliberately not a thing to tune. But
+    every block of one well has nearly the same coverage, so its within-real
+    spread is tiny, and standardising a small difference by a tiny spread put
+    it at the top of the ranked table at -5.16 - above every real target. The
+    write-up duly instructed the next ticket to go and change
+    `pad_gaps.pad_coverage`, which is the one row in the table that must never
+    be an instruction.
+    """
+
+    @staticmethod
+    def ranked(control_size: float, target_size: float) -> list[Any]:
+        return [
+            experiment.Difference(
+                name="live fraction",
+                real=0.509,
+                synthetic=0.545,
+                spread=abs(0.509 - 0.545) / control_size,
+                knob="artefacts.pad_gaps.pad_coverage (the control)",
+            ),
+            experiment.Difference(
+                name="contrast 8px",
+                real=0.448,
+                synthetic=0.276,
+                spread=abs(0.448 - 0.276) / target_size,
+                knob="background.fractal_amplitude",
+            ),
+        ]
+
+    def test_the_control_is_named_as_one(self) -> None:
+        control, target = self.ranked(5.16, 2.61)
+        assert control.is_control
+        assert not target.is_control
+
+    def test_a_control_that_outranks_everything_is_not_the_instruction(self) -> None:
+        body = experiment._headline(self.ranked(5.16, 2.61))
+        assert "contrast 8px" in body
+        assert "`background.fractal_amplitude` is where GE-0036 should start" in body
+        assert "pad_coverage (the control)` is where GE-0036 should start" not in body
+
+    def test_and_the_write_up_explains_why_it_outranked_them(self) -> None:
+        body = experiment._headline(self.ranked(5.16, 2.61))
+        assert "The control outranks it" in body
+        assert "tiny spread" in body
+
+    def test_a_control_that_does_not_outrank_needs_no_caveat(self) -> None:
+        body = experiment._headline(self.ranked(0.5, 2.61))
+        assert "contrast 8px" in body
+        assert "The control outranks it" not in body
+
+    def test_the_table_marks_the_control_row(self) -> None:
+        table = experiment.difference_table(self.ranked(5.16, 2.61))
+        assert "live fraction *(control)*" in table
+        assert "contrast 8px *(control)*" not in table
+
+
+class TestTheTwoCutsAreNotJoined:
+    """GE-0033 measured the collapse at one threshold; this run describes another.
+
+    They differ by a factor of sixteen in mask density, so the write-up must
+    report both rather than call one "the same collapse" the other found - and
+    when the dominant class *changes* between them, that is a finding in itself:
+    it means the class is a property of the operating point, not of the model.
+    """
+
+    @staticmethod
+    def samples(*, real_dominant: str) -> list[Any]:
+        return [
+            sample(
+                "real-fine-tune",
+                FINE_TUNE_GRADIENT + index * 0.01,
+                firing=0.10 + index * 0.02,
+                real_dominant=real_dominant,
+            )
+            for index in range(4)
+        ] + population("synthetic", SYNTHETIC_GRADIENT)
+
+    def test_a_class_that_changes_with_the_cut_is_reported_as_the_finding(self) -> None:
+        body = experiment.note(
+            self.samples(real_dominant="resistive_fracture"),
+            experiment.targets(self.samples(real_dominant="resistive_fracture")),
+            checkpoint=None,
+        )
+        assert "decided by where the mask is cut" in body
+        assert "not stable even within one checkpoint" in body
+        assert "reporting the cut and the blocks" in body
+
+    def test_a_class_that_survives_the_cut_is_reported_as_agreement(self) -> None:
+        body = experiment.note(
+            self.samples(real_dominant="conductive_fracture"),
+            experiment.targets(self.samples(real_dominant="conductive_fracture")),
+            checkpoint=None,
+        )
+        assert "the class survives the cut" in body
+        assert "at both cuts" in body
+        assert "decided by where the mask is cut" not in body
+
+    def test_both_cuts_appear_in_the_table_with_their_thresholds(self) -> None:
+        table = experiment.response_table(self.samples(real_dominant="resistive_fracture"))
+        assert "| synthetic | 0.93 |" in table
+        assert "| real | 0.9995 |" in table
+
+    def test_the_contrast_family_is_flagged_as_one_statistic(self) -> None:
+        samples = self.samples(real_dominant="resistive_fracture")
+        body = experiment.note(samples, experiment.targets(samples), checkpoint=None)
+        assert "one statistic at three scales, not three findings" in body
+
+
+class TestTheTwoRoutesToARecommendation:
+    """Largest-difference and readable-mechanism are independent arguments.
+
+    Agreeing on a setting is the strongest evidence this run can produce, and
+    disagreeing is a warning rather than a detail - so both are stated, and
+    both are tested.
+    """
+
+    @staticmethod
+    def ranked(mechanism_knob: str) -> list[Any]:
+        return [
+            experiment.Difference(
+                name="contrast 8px",
+                real=0.448,
+                synthetic=0.276,
+                spread=(0.448 - 0.276) / 2.61,
+                knob="background.fractal_amplitude",
+            ),
+            experiment.Difference(
+                name="gradient p50",
+                real=0.089,
+                synthetic=0.021,
+                spread=(0.089 - 0.021) / 1.08,
+                knob=mechanism_knob,
+            ),
+            experiment.Difference(
+                name="gradient p99",
+                real=1.929,
+                synthetic=1.941,
+                spread=0.5,
+                knob="features.contrast",
+            ),
+        ]
+
+    def test_agreement_is_called_the_strongest_thing_in_the_run(self) -> None:
+        body = experiment._convergence(self.ranked("background.fractal_amplitude"))
+        assert "Both routes name the same setting" in body
+        assert "`background.fractal_amplitude`" in body
+
+    def test_a_shared_setting_is_found_inside_a_list_of_them(self) -> None:
+        # Knobs are comma-separated, so the overlap has to be per setting and
+        # not a string comparison of the whole field.
+        body = experiment._convergence(
+            self.ranked("background.fractal_amplitude, features.contrast")
+        )
+        assert "Both routes name the same setting" in body
+
+    def test_disagreement_is_a_warning_rather_than_silence(self) -> None:
+        body = experiment._convergence(self.ranked("artefacts.button_noise.sigma"))
+        assert "The two routes disagree about the setting" in body
+        assert "change one at a time" in body
+
+    def test_the_mechanism_derives_its_ratio_from_the_rows_it_reads(self) -> None:
+        body = experiment._mechanism(self.ranked("background.fractal_amplitude"))
+        # 0.089 / 0.021 = 4.238..., and |1.929 - 1.941| / 1.929 = 0.6%.
+        assert "4.2 times" in body
+        assert "within 1%" in body
+
+
+class TestTheFittedPopulationBeingTheOutlier:
+    """If the interval everything is fitted on is the odd one out, say so.
+
+    `configs/splits.yaml` reserves the fine-tune block for adaptation, so it is
+    where GE-0033 chose the real-domain threshold and where GE-0036 and GE-0020
+    will fit. A class behaviour peculiar to that interval is inherited by every
+    value chosen there, and the warning only makes sense when it is *that*
+    population flipping rather than the other.
+    """
+
+    @staticmethod
+    def samples(*, fine_tune_flips: bool, test_flips: bool) -> list[Any]:
+        rows = []
+        for population, flips in (("real-fine-tune", fine_tune_flips), ("real-test", test_flips)):
+            rows += [
+                sample(
+                    population,
+                    FINE_TUNE_GRADIENT + index * 0.01,
+                    firing=0.10 + index * 0.02,
+                    real_dominant="resistive_fracture" if flips else "conductive_fracture",
+                )
+                for index in range(3)
+            ]
+        return rows + population_samples()
+
+    def test_the_warning_fires_when_only_the_fitted_block_flips(self) -> None:
+        body = experiment._collapse_sentence(self.samples(fine_tune_flips=True, test_flips=False))
+        assert "the population that flips is the **fine-tune block**" in body
+        assert "outlier of the two intervals" in body
+
+    def test_it_does_not_fire_when_both_flip(self) -> None:
+        # Both flipping is a statement about the cut, not about one interval.
+        body = experiment._collapse_sentence(self.samples(fine_tune_flips=True, test_flips=True))
+        assert "outlier of the two intervals" not in body
+
+    def test_it_does_not_fire_when_the_test_blocks_are_the_odd_ones(self) -> None:
+        body = experiment._collapse_sentence(self.samples(fine_tune_flips=False, test_flips=True))
+        assert "outlier of the two intervals" not in body
