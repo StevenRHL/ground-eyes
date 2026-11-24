@@ -880,3 +880,71 @@ indication and not an estimate. The responses are from `ge0031-synthetic-seed0.p
 ![The domain gap](figures/domain-gap.png)
 
 _Run 2026-11-24._
+
+### 10-type-identifiability
+
+The best type accuracy `configs/synth.yaml` permits, whatever the network.
+
+**The ceiling is 0.771.** So 22.9% of every type
+accuracy this project reports on synthetic is a property of the generator and
+not of the model, and no amount of training closes it.
+
+| class | share of drawn features | best achievable recall |
+|---|---|---|
+| `bed_boundary` | 0.130 | **0.000** |
+| `conductive_fracture` | 0.433 | 0.965 |
+| `induced_fracture` | 0.220 | 0.620 |
+| `resistive_fracture` | 0.217 | 1.000 |
+
+**Why `bed_boundary` cannot be learned.** `synth.generator.place` draws every feature
+with `features.thickness_m`, `features.contrast`, `features.visible_fraction`
+and `features.dip_deg` whatever its label, and the only route from the label to
+the pixels is one line of `_draw_feature`:
+
+```python
+sign = 1.0 if draw.label == "resistive_fracture" else -1.0
+```
+
+So `bed_boundary` and `conductive_fracture` are drawn **pixel-identically** -
+same polarity, same thickness and contrast distributions, same dip range, same
+visibility - and differ in nothing but the integer written to `class_mask`.
+That is an identifiability failure rather than a training one: no classifier
+separates two classes with identical likelihoods, and the Bayes-optimal
+response is to always predict the larger prior. GE-0035 measured exactly that,
+finding the type head predicting `bed_boundary` on nothing at all - not on real rock,
+and not on generated strips either, where the generator draws `bed_boundary` at a class weight of 0.15.
+
+**Why `induced_fracture` escapes at a lower weight.** It has a second
+placement path the others do not:
+
+```python
+place("induced_fracture", induced.dip_deg, 1.0)  # 82-89.5 degrees, full visibility
+```
+
+Above `features.dip_deg`'s ceiling that band belongs to nothing else, so those
+copies are identifiable. The copies drawn through `class_weights` are not,
+which is why its recall is partial rather than complete - and why a class at
+weight 0.1 is separable while one at 0.15 is not, an asymmetry the priors alone
+get backwards.
+
+**What this does to the published numbers.** Both read very differently
+against a ceiling than against 1.0:
+
+| row | reported type accuracy | share of the ceiling it reaches |
+|---|---|---|
+| `07-fit-and-accuracy` | 0.694 | 90% |
+| `07-model-synthetic` | 0.760 | 99% |
+
+So the pick-level 0.760 is close to everything the generator allows, and the
+remaining shortfall is mostly not the network's to fix. Neither row should be
+quoted again without this number beside it.
+
+**What it does not say.** Nothing about real data. This is the ceiling on
+*synthetic* strips, where the labels are exact; a real-data type accuracy has
+this defect underneath it plus the sim-to-real gap on top, and GE-0035 found
+the real-data class also moves with the threshold and the depth interval. And
+it is a statement about the committed config: change `features.class_weights`
+or give `bed_boundary` its own thickness and contrast, and re-running this is
+how you learn what the new ceiling is.
+
+_Run 2026-11-24._

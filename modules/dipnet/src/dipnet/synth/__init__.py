@@ -3,6 +3,8 @@
 * :mod:`dipnet.synth.config` - settings from ``configs/synth.yaml``, every
   artefact independently switchable for the realism ablation
 * :mod:`dipnet.synth.generator` - :func:`~dipnet.synth.generator.generate`
+* :mod:`dipnet.synth.identifiability` - the best type accuracy the generator
+  permits, whatever the network (GE-0041)
 """
 
 from dipnet.synth.config import DEFAULT_SYNTH_CONFIG_PATH, ArtefactConfig, SynthConfig
@@ -13,14 +15,17 @@ from dipnet.synth.generator import (
     generate,
     generate_many,
 )
+from dipnet.synth.identifiability import Ceiling, ceiling
 
 __all__ = [
     "BACKGROUND_CLASS",
     "CLASS_INDEX",
     "DEFAULT_SYNTH_CONFIG_PATH",
     "ArtefactConfig",
+    "Ceiling",
     "SynthConfig",
     "SyntheticStrip",
+    "ceiling",
     "generate",
     "generate_many",
 ]
