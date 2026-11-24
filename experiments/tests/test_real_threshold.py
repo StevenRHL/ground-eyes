@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import math
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 from dipnet.eval import EvalConfig, evaluate
+from dipnet.eval.metrics import PickScore
 from dipnet.eval.splits import load_splits, picks_inside
 from dipnet.io.dlis import AzimuthReference, FmiImage
 from dipnet.io.picks import Pick
@@ -39,6 +41,13 @@ instead of the hundred thousand the real sampling would need.
 
 SHORT_RUN_BLOCKS = 3
 """Blocks a `--blocks` run asks for, as a named value rather than a literal."""
+
+SMALL_MARGIN = 0.002
+"""The margin by which the real run's deep half preferred a different threshold.
+
+Named because the point of measuring the unit in picks is that a difference
+this size is below anything a single pick could have produced.
+"""
 
 CEILING = 40
 """The fitter's `max_features` in `configs/fit.yaml`, named here so the stub is readable."""
@@ -270,3 +279,89 @@ class TestTheFigureDraws:
         single = dataclasses.replace(full, scored=full.scored[:1], carried=None)
         assert experiment.figure(single) == target
         assert target.stat().st_size > 0
+
+
+class TestTheDominanceVerdict:
+    """Which of the two paragraphs fires is a claim about the data, not a format.
+
+    A wide split-half gap means something different depending on whether the
+    halves disagree about the ranking or merely about the magnitude, and the
+    write-up says which. Both branches are exercised here because getting the
+    wrong one printed would be a confident sentence about the wrong thing.
+    """
+
+    @staticmethod
+    def rows(
+        *,
+        best_shallow: bool,
+        best_deep: bool,
+        runner_shallow: bool = False,
+        runner_deep: bool = False,
+    ) -> Any:  # noqa: ANN401
+        config = EvalConfig.from_yaml()
+
+        def report(hit: bool) -> Any:  # noqa: ANN401
+            expert = [pick_at(1850.0)]
+            return evaluate(expert if hit else [], expert, config=config, name="stub")
+
+        def scored(threshold: float, shallow: bool, deep: bool) -> Any:  # noqa: ANN401
+            return experiment.Scored(
+                threshold=threshold,
+                report=report(shallow or deep),
+                shallow=report(shallow),
+                deep=report(deep),
+                density=0.01,
+                features_per_block=3.0,
+                ceiling=CEILING,
+            )
+
+        best = scored(0.9995, shallow=best_shallow, deep=best_deep)
+        runner_up = scored(0.999, shallow=runner_shallow, deep=runner_deep)
+        return experiment.Outcome(
+            scored=(runner_up, best),
+            best=best,
+            carried=None,
+            n_blocks=47,
+            n_expert=53,
+            boundary_m=1848.0,
+            ceiling=CEILING,
+            checkpoint=Path("models/stub.pt"),
+            generator_density=0.038,
+        )
+
+    def test_winning_on_both_halves_reads_as_a_level_difference(self) -> None:
+        body = experiment.note(self.rows(best_shallow=True, best_deep=True))
+        assert "The gap is in the level, not in the ranking" in body
+        assert "halves do not agree" not in body
+
+    def test_losing_a_half_by_a_whole_pick_reads_as_a_disagreement(self) -> None:
+        # The branch that matters: it tells a future run that the value it just
+        # fitted is not safe to carry. Here the losing half is lost outright,
+        # which is far more than one pick's worth.
+        body = experiment.note(
+            self.rows(best_shallow=False, best_deep=True, runner_shallow=True, runner_deep=False)
+        )
+        assert "The halves do not agree on the choice" in body
+        assert "provisional" in body
+
+    def test_one_pick_is_the_unit_the_margin_is_judged_in(self) -> None:
+        # A half holding 25 expert picks and 25 predictions scores 0.5 F1 at 12
+        # matched; one more match is worth about 0.04, so a 0.002 preference is
+        # not a disagreement and must not be reported as one.
+        score = PickScore(tolerance_m=0.2, n_matched=12, n_predicted=25, n_expert=25)
+        unit = experiment.one_pick_f1(score)
+        assert unit > 0.0
+        assert unit > SMALL_MARGIN
+
+    def test_a_half_with_no_expert_pick_has_no_unit(self) -> None:
+        # Nothing to find, so no margin on it means anything.
+        empty = PickScore(tolerance_m=0.2, n_matched=0, n_predicted=0, n_expert=0)
+        assert math.isinf(experiment.one_pick_f1(empty))
+
+    def test_a_half_that_predicted_nothing_still_has_a_unit(self) -> None:
+        # The failure this guards: if "one more pick" were free where there are
+        # no predictions, a half lost outright would be reported as agreement.
+        silent = PickScore(tolerance_m=0.2, n_matched=0, n_predicted=0, n_expert=25)
+        unit = experiment.one_pick_f1(silent)
+        assert math.isfinite(unit)
+        assert unit > 0.0

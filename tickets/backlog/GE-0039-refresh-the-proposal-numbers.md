@@ -91,9 +91,10 @@ published 6.6 sells the baseline short by a factor of five. If that document
 went anywhere, it **undersold** the work.
 
 For dating: `Ground Eyes - Program Proposal.docx` is stamped 16 Nov 19:36 and
-19 commits have landed on `main` since, including GE-0019, GE-0023, GE-0031 and
-GE-0032. "Label them with the run date" means about nine days and four tickets
-ago.
+**21** commits have landed on `origin/main` since, including GE-0019, GE-0023,
+GE-0031 and GE-0032. "Label them with the run date" means about nine days and
+four tickets ago. (Counted against `origin/main`, not a local `main` that was
+two merges behind - which is how this first went in as 19.)
 
 The durable fix is the last criterion. `dipnet.eval.results` already owns the
 results document and `record_result` writes it, so a reader could parse the row

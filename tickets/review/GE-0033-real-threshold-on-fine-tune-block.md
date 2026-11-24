@@ -151,12 +151,27 @@ line said `best threshold 1.000`. Fixed to six significant figures.)
   rather than the one that won on either, which is the useful form of
   stability. The absolute F1 still differs across the halves by 0.103, so it is
   the right order of magnitude and not four significant figures.
-- **The type head collapses on real rock.** Of the 34 matched picks at the
-  chosen threshold, 33 were called `resistive_fracture`, including all 14
-  matched conductive fractures and all 6 matched induced ones. On held-out
-  synthetic the same head is right about three quarters of the time. That is a
-  sim-to-real symptom nobody had looked for, it is not addressable with a
-  threshold, and it belongs in GE-0035's measurement.
+- **The type head collapses on real rock.** Of the 28 matched picks at the
+  chosen threshold, **25 were called `resistive_fracture`** - all 12 matched
+  conductive fractures, and 5 of the 6 matched induced ones. Type accuracy is
+  0.286, which is close to that one class's prevalence among the matched picks
+  rather than a four-class capability. On held-out synthetic the same head
+  reaches 0.694 (`07-fit-and-accuracy`), so this is a distribution failure and
+  not a weak head. `bed_boundary` and `induced_fracture` are never predicted on
+  real rock by this checkpoint *or* by the GE-0019 ensemble, which leans the
+  other way, onto `conductive_fracture` (60 of 86 in `06-ensemble-test`) - so
+  the collapse is stable across checkpoints and the class it lands on is not.
+  Not addressable with a threshold, which only decides *where* the type head is
+  read and never *what* it says. It belongs in GE-0035's measurement.
+
+  (The first version of this bullet said "33 of 34, including all 14 conductive
+  and all 6 induced". Those are the **0.999 run's** counts, from a grid this
+  ticket superseded - the headline moved to 0.9995 and the confusion table with
+  it. Caught in review. It is the same stale-snapshot defect this branch spent
+  half its commits fixing in other people's documents, which is the argument
+  for the write-up generating its own figures: `collapse_note` now counts the
+  predicted column and names the class, so this sentence cannot go stale
+  again.)
 
 ### Why this row must not be compared with `06-ensemble-test`
 
@@ -166,6 +181,22 @@ members whose picks are grouped into candidates, on 80 test blocks. Grouping
 collapses several members' picks into one candidate, so the two have different
 denominators by construction. The honest comparison here is internal: 0.054
 against 0.273 on identical blocks with identical picks.
+
+### A small readability defect in `docs/results.md`, found by causing an error
+
+Reviewing this row, a careful reader attributed `05-edge-ransac-real`'s
+confusion table to `06-ensemble-test` and reported a collapse onto the wrong
+class. The numbers were read correctly; the heading they were read under was
+not. A recorded section ends with its confusion table, then `_Run <date>._`,
+then the next `###` with no rule between them, so a trailing table and the
+following section's opening are hard to tell apart when scrolling.
+
+Not filed as a ticket because the fix is awkward for the benefit: formatting
+lives in `dipnet.eval.results`, and changing it would restyle only the sections
+that happen to be re-recorded next, leaving the document in two styles until
+every experiment has run again. Worth doing when something re-records all of
+them anyway - GE-0036 will, if the generator changes and every synthetic row
+has to be regenerated (ADR 0003 decision 6).
 
 ### One thing ADR 0003 asks for and this ticket does not deliver
 

@@ -28,7 +28,9 @@ read in eval mode, so the same checkpoint and blocks always give the same curve.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import logging
+import math
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -48,6 +50,7 @@ from dipnet.eval import (  # noqa: E402
     record_result,
     to_borehole_frame,
 )
+from dipnet.eval.metrics import PickScore  # noqa: E402
 from dipnet.eval.splits import (  # noqa: E402
     DepthBlock,
     Split,
@@ -417,6 +420,119 @@ def stability_table(outcome: Outcome) -> str:
     return "\n".join(rows)
 
 
+def collapse_note(report: EvalReport) -> str:
+    """Whether the type head spread its predictions or landed on one class.
+
+    Generated from the confusion matrix rather than eyeballed, because the
+    class it collapses onto differs between checkpoints and a sentence naming
+    the wrong one is worse than no sentence.
+    """
+    confusion = report.confusion
+    total = confusion.total
+    if not total:
+        return "No pick matched, so there is no type confusion to read."
+    by_predicted = {
+        predicted: sum(confusion.counts[(expert, predicted)] for expert in confusion.classes)
+        for predicted in confusion.classes
+    }
+    top, count = max(by_predicted.items(), key=lambda pair: pair[1])
+    share = count / total
+    return (
+        f"**The type head has collapsed, and the accuracy above is that collapse.** "
+        f"Of the {total} matched picks it called {count} of them `{top}` "
+        f"({share:.0%}), so the type accuracy of {confusion.accuracy:.3f} is close to "
+        f"that one class's prevalence among the matched picks rather than a "
+        f"four-class capability - the same caveat the Hough baseline's row carries, "
+        f"for the same reason. On held-out synthetic the same head reaches 0.694 "
+        f"(`07-fit-and-accuracy`), so this is a sim-to-real failure and not a weak "
+        f"head: it is what a classifier does when every input is out of its training "
+        f"distribution. It is also not addressable with a threshold, which only "
+        f"decides *where* the type head is read, never *what* it says. GE-0035 "
+        f"measures it."
+    )
+
+
+def one_pick_f1(score: PickScore) -> float:
+    """What one more matched pick would be worth, in F1, on this half.
+
+    The natural unit for "do the halves disagree". A half holds about
+    twenty-five expert picks, so differences below this are differences no
+    single pick could have produced and are not evidence of anything - whereas
+    a fixed tolerance would be a number chosen to make the answer come out.
+
+    A half that predicted nothing needs the prediction as well as the match, so
+    the count is raised to cover it; otherwise "one more pick" would be free
+    there and a half lost outright would read as agreement. With no expert pick
+    to find, F1 is undefined and nothing can be concluded, which is infinity.
+    """
+    if not score.n_expert:
+        return math.inf
+    matched = score.n_matched + 1
+    nudged = dataclasses.replace(
+        score, n_matched=matched, n_predicted=max(score.n_predicted, matched)
+    )
+    return nudged.f1 - score.f1
+
+
+def _dominance(outcome: Outcome) -> str:
+    """Whether the chosen threshold wins on each half, or only on their sum.
+
+    This is the question the gap column cannot answer. A value can have a wide
+    gap because the two halves disagree about which threshold is best, which
+    would make the choice unstable, or because both halves simply score higher
+    there, which does not.
+    """
+    best = outcome.best
+    others = [row for row in outcome.scored if row.threshold != best.threshold]
+    if not others:
+        return ""
+    runner_up = max(others, key=lambda row: row.report.headline.f1)
+    halves = (
+        ("shallow", best.shallow.headline, runner_up.shallow.headline),
+        ("deep", best.deep.headline, runner_up.deep.headline),
+    )
+    scores = (
+        f"({best.shallow.headline.f1:.3f} against {runner_up.shallow.headline.f1:.3f} "
+        f"shallow, {best.deep.headline.f1:.3f} against "
+        f"{runner_up.deep.headline.f1:.3f} deep)"
+    )
+    lost = [
+        (name, theirs.f1 - mine.f1, one_pick_f1(mine))
+        for name, mine, theirs in halves
+        if theirs.f1 > mine.f1
+    ]
+    if not lost:
+        return (
+            f"**The gap is in the level, not in the ranking.** {best.threshold:g} beats "
+            f"the runner-up {runner_up.threshold:g} on *each* half taken separately "
+            f"{scores}, so the halves agree about which threshold is better and differ "
+            f"only about how much it is worth. That is the distinction the gap column "
+            f"cannot make on its own, and it is the one that decides whether a fitted "
+            f"value is safe to carry."
+        )
+    within = [name for name, margin, unit in lost if margin < unit]
+    if len(within) == len(lost):
+        names = " and ".join(within)
+        margin = max(margin for _, margin, _ in lost)
+        return (
+            f"**The halves effectively agree.** {best.threshold:g} beats the runner-up "
+            f"{runner_up.threshold:g} {scores}. The {names} half prefers "
+            f"{runner_up.threshold:g}, but by {margin:.3f} of F1 - less than the "
+            f"{min(unit for _, _, unit in lost):.3f} that **one** more matched pick "
+            f"would be worth on that half. A preference smaller than a single pick is "
+            f"not a disagreement, and on the other half the margin runs the other way "
+            f"by far more."
+        )
+    beaten = " and ".join(name for name, margin, unit in lost if margin >= unit)
+    return (
+        f"**The halves do not agree on the choice.** {best.threshold:g} wins overall, but "
+        f"the {beaten} half prefers {runner_up.threshold:g} by more than one matched pick "
+        f"is worth {scores}. On {outcome.n_expert} picks over 100 m that is weak evidence "
+        f"for the chosen value, and it should be carried as provisional until it can be "
+        f"re-fitted on more labelled depth."
+    )
+
+
 def note(outcome: Outcome) -> str:
     """The write-up: what the sweep bought, and what it could not touch."""
     best, carried = outcome.best, outcome.carried
@@ -465,9 +581,14 @@ is little to fit anything on, so every value fitted on it is reported with how
 well it holds across the block (ADR 0003 decision 4). The chosen
 {best.threshold:g} scores F1 {best.shallow.headline.f1:.3f} on the shallow half
 against {best.deep.headline.f1:.3f} on the deep half, a gap of
-{best.half_gap:.3f}.
+{best.half_gap:.3f} - which is a large fraction of the F1 being reported, and
+the largest gap of any threshold that is not past the peak.
 
 {stability_table(outcome)}
+
+{_dominance(outcome)}
+
+{collapse_note(best.report)}
 
 **What this does not address.** The sim-to-real gap itself. The mask is dense on
 real granite because the generator does not model the rock's texture, and a

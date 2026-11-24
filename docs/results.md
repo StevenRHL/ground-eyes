@@ -755,7 +755,8 @@ is little to fit anything on, so every value fitted on it is reported with how
 well it holds across the block (ADR 0003 decision 4). The chosen
 0.9995 scores F1 0.200 on the shallow half
 against 0.303 on the deep half, a gap of
-0.103.
+0.103 - which is a large fraction of the F1 being reported, and
+the largest gap of any threshold that is not past the peak.
 
 | threshold | F1 shallow (< 1848 m) | F1 deep (>= 1848 m) | gap |
 |---|---|---|---|
@@ -770,6 +771,10 @@ against 0.303 on the deep half, a gap of
 | 0.9995 | 0.200 | 0.303 | 0.103 |
 | 0.9999 | 0.087 | 0.305 | 0.218 |
 | 0.99995 | 0.000 | 0.245 | 0.245 |
+
+**The halves effectively agree.** 0.9995 beats the runner-up 0.9999 (0.200 against 0.087 shallow, 0.303 against 0.305 deep). The deep half prefers 0.9999, but by 0.002 of F1 - less than the 0.014 that **one** more matched pick would be worth on that half. A preference smaller than a single pick is not a disagreement, and on the other half the margin runs the other way by far more.
+
+**The type head has collapsed, and the accuracy above is that collapse.** Of the 28 matched picks it called 25 of them `resistive_fracture` (89%), so the type accuracy of 0.286 is close to that one class's prevalence among the matched picks rather than a four-class capability - the same caveat the Hough baseline's row carries, for the same reason. On held-out synthetic the same head reaches 0.694 (`07-fit-and-accuracy`), so this is a sim-to-real failure and not a weak head: it is what a classifier does when every input is out of its training distribution. It is also not addressable with a threshold, which only decides *where* the type head is read, never *what* it says. GE-0035 measures it.
 
 **What this does not address.** The sim-to-real gap itself. The mask is dense on
 real granite because the generator does not model the rock's texture, and a
