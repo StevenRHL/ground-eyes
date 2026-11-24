@@ -13,7 +13,7 @@ Give `bed_boundary` pixel evidence that distinguishes it from
 current generator puts on every type accuracy the project reports.
 
 ## Acceptance criteria
-- [ ] The achievable type accuracy on the committed generator **measured**,
+- [x] The achievable type accuracy on the committed generator **measured**,
       not assumed: the share of drawn features whose class cannot be
       identified from pixels, taken from the generator rather than reasoned
       about
@@ -25,7 +25,7 @@ current generator puts on every type accuracy the project reports.
 - [ ] The cost to the other three classes reported
 - [ ] `libs/contract` keeps all four classes either way; this is about what the
       *generator draws*, not about the contract (a change there needs an ADR)
-- [ ] A row or note in `docs/results.md` carrying the measured ceiling, so any
+- [x] A row or note in `docs/results.md` carrying the measured ceiling, so any
       future type number can be read against it
 
 ## Notes / handoff
@@ -113,3 +113,67 @@ without touching any physics.
 The alternative is defensible too: neither FORGE well holds a single bedding
 pick, so a class that costs capacity and appears in no test set may not be
 worth drawing. That is a decision to record, not to leave implicit.
+
+
+## Measured: the ceiling is 0.771
+
+`dipnet.synth.identifiability.ceiling` integrates the generator's own densities
+over the only two observables that carry any information about a label - the
+polarity, and the dip - and returns the accuracy a classifier with perfect
+knowledge of the generator would reach. Recorded as `10-type-identifiability`.
+
+| class | share of drawn features | best achievable recall |
+|---|---|---|
+| `bed_boundary` | 0.130 | **0.000** |
+| `conductive_fracture` | 0.433 | 0.965 |
+| `induced_fracture` | 0.220 | 0.620 |
+| `resistive_fracture` | 0.217 | 1.000 |
+
+**So 22.9% of every synthetic type accuracy this project reports is the
+generator, not the network.** `bed_boundary` is exactly as unlearnable as
+predicted - zero recall, not merely low - and `induced_fracture` comes out
+partial rather than complete, because only the copies placed through its
+artefact path at 82-89.5 degrees are separable while those drawn through
+`features.class_weights` are absorbed into `conductive_fracture` like the
+bedding ones.
+
+That last part is why the ceiling had to be computed rather than reasoned out.
+A first estimate of "1 minus the bedding weight", about 0.85, is eight points
+too generous: it misses that induced is drawn through *both* paths.
+
+### What it does to the two published numbers
+
+| row | reported | share of the ceiling |
+|---|---|---|
+| `07-fit-and-accuracy` | 0.694 | 90% |
+| `07-model-synthetic` | 0.760 | **99%** |
+
+The pick-level 0.760 is within one per cent of everything the generator allows.
+What read as mediocre type performance is a network at the ceiling, and the
+shortfall to 1.0 is almost entirely a labelling defect. Neither row should be
+quoted again without this number beside it - which is why **GE-0034 now waits
+on this ticket**, since it is about to re-record a type accuracy on real data.
+
+### Why the generator is not changed here
+
+ADR 0003 decision 6: a change to `configs/synth.yaml` voids every synthetic row
+until the baseline is re-run on the new generator. `01-hough-synthetic`,
+`07-fit-and-accuracy` and `07-model-synthetic` would all need regenerating, and
+GE-0036 is the ticket that already has to do exactly that for the texture work.
+Doing it here would mean regenerating them twice.
+
+So the remaining criteria - giving `bed_boundary` the bed-like thickness and
+contrast ranges that already exist under `background`, or dropping it, and
+re-measuring - **should land with GE-0036**, which can re-run the ceiling for
+free. The measurement is the part GE-0034 was blocked on and it is done.
+
+### The fix, for whoever takes it
+
+`configs/synth.yaml` already carries `background.bed_thickness_m: [0.05, 0.4]`
+and `background.bed_contrast: [0.05, 0.35]`, used for the layered background -
+drawn as level changes that write the image and never `class_mask`, so they are
+unlabelled texture. Real bed boundaries are thick and low-contrast; the
+generator knows that for its background and then draws *labelled* bed
+boundaries with fracture thickness and fracture contrast. Giving the
+`bed_boundary` label those ranges makes the class identifiable without touching
+any physics, and re-running experiment 10 says by how much.
