@@ -13,6 +13,14 @@ Close the half of the week-1 gate that GE-0010 could not: show that the publishe
 ## Acceptance criteria
 - [x] The trace-contrast measurement is extended with a full phase sweep (not just the half-turn control) and a scan over the hole's relative bearing, and the result recorded in `docs/results.md`
 - [ ] The processed image's azimuth reference is established (north, highside, or tool) and passed explicitly by every reader, replacing `AzimuthReference.UNKNOWN`
+      - **Not met, and not achievable from this image.** Closed on 2026-11-24
+        on the ticket's Goal ("...or find out why they do not"), per the
+        recommendation in the handoff below. The box stays unticked rather than
+        reworded, because MVP.md section 2 says a missed target is reported and
+        never quietly changed. Every reader still passes
+        `AzimuthReference.UNKNOWN`, which is the honest value; the consequence
+        is carried in `docs/pick-conventions.md` and in every row that reports
+        a real-well orientation.
 - [x] `docs/pick-conventions.md` is updated with whatever the image says, including the case where it disagrees with the 16B-derived convention (the overlay wins)
 - [x] If the measurement itself is the limit rather than the data, a sharper one (matched filter along the trace, or a local dip scan) is tried and reported either way
 
