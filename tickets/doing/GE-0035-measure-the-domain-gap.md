@@ -33,8 +33,8 @@ instead of a plausible one.
 - [ ] A ranked table of standardised differences - real minus synthetic, in
       units of the within-real spread - and for each one the
       `configs/synth.yaml` knob that would move it
-- [ ] A figure and a `08-domain-gap` row in `docs/results.md` naming the
-      mis-set knobs and by how much
+- [ ] A figure and a `09-domain-gap` row in `docs/results.md` naming the
+      mis-set knobs and by how much (08 is GE-0033's `08-real-threshold`)
 - [ ] A test that nothing is *fitted* to a 16A test depth: the test blocks may
       be described, and the fitting path refuses any depth outside the
       fine-tune block (ADR 0003 decision 3)
@@ -58,6 +58,23 @@ are already closed, and a report that re-lists them has not done its job:
 3. **The column-count mismatch is small.** GE-0031 regenerated the held-out
    strips at 360 columns instead of 180 and the mask scored 0.723 against
    0.718.
+
+**GE-0033 added a second thing to explain, and it may be the sharper one.**
+On the fine-tune block the type head does not merely weaken on real rock, it
+*reroutes*: 25 of 28 matched picks come back `resistive_fracture` (89%) for a
+type accuracy of 0.286, against 0.694 on held-out synthetic. The GE-0019
+ensemble collapses too, but onto `conductive_fracture` (60 of 86), and
+**neither checkpoint ever predicts `bed_boundary` or `induced_fracture` on real
+rock at all** - both columns are entirely zero in both confusion matrices,
+while the generator draws all four classes and the network plainly learned
+them on synthetic.
+
+So this ticket should measure the *per-class* response as well as the
+on-feature firing rate: the share of masked pixels each class head claims, per
+block, against the same statistics. A statistic that predicts which class the
+head reroutes to is worth considerably more than one that only confirms the
+images differ, because it names what the real texture resembles to a network
+that has only ever seen the generator's.
 
 **The hypothesis, which is to be tested rather than assumed.** Fracture-free
 granite carries more fine-scale gradient than a 5-octave fractal at amplitude
