@@ -66,6 +66,7 @@ from dipnet.io.survey import Survey, read_survey  # noqa: E402
 from dipnet.model.predict import predict  # noqa: E402
 from dipnet.model.train import load_checkpoint  # noqa: E402
 from dipnet.model.unet import DipNet  # noqa: E402
+from dipnet.synth import SynthConfig, generate_many  # noqa: E402
 
 log = logging.getLogger("experiment-08")
 
@@ -81,20 +82,28 @@ GRID: Final = (0.50, 0.70, 0.80, 0.85, 0.90, 0.93, 0.95, 0.97, 0.98, 0.99, 0.995
 """Thresholds to try, and why they bunch at the top.
 
 Coarse below 0.9 because nothing there is a candidate: a probe over two blocks
-found the mask marking 26% of live pixels at 0.5, against the 4% feature
-density the generator draws. Dense above 0.97 because that is where the mask
-finally thins, and because that probe got the fitter's `max_features` ceiling of
-40 picks per block back at *every* threshold from 0.50 to 0.98 - so if the
-threshold moves the pick count at all it begins past 0.98, and a grid stopping
-there would have measured a flat line and called it a null.
+found the mask marking 26% of live pixels at 0.5, many times the density the
+generator draws (measured by :func:`generator_density` rather than quoted).
+Dense above 0.97 because that is where the mask finally thins, and because that
+probe got the fitter's `max_features` ceiling of 40 picks per block back at
+*every* threshold from 0.50 to 0.98 - so if the threshold moves the pick count
+at all it begins past 0.98, and a grid stopping there would have measured a
+flat line and called it a null.
 
 Twelve values, not the 95 in `dipnet.model.validate.THRESHOLD_GRID`: each one
 costs a RANSAC fit per block, about 1.5 seconds, where the pixel sweep that
 grid serves costs one array comparison.
 """
 
-SYNTHETIC_DENSITY: Final = 0.04
-"""Share of live pixels the generator's class mask marks, for the figure's reference line."""
+DENSITY_STRIPS: Final = 24
+"""Strips drawn to measure what the generator's own class mask marks.
+
+The real mask's density is only meaningful against the density the model was
+trained to produce, so that reference is measured here rather than carried as a
+constant - a hard-coded 4% would be a number this script did not produce.
+Twenty-four strips is what GE-0031 used for the same kind of average, and they
+cost a few seconds.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,12 +225,29 @@ class Outcome:
     boundary_m: float
     ceiling: int
     checkpoint: Path
+    generator_density: float
+    """What the generator's exact class mask marks, as a share of live pixels."""
 
     @property
     def escapes_at(self) -> str:
         """The lowest swept threshold where the fitter stopped returning its ceiling."""
         free = [row.threshold for row in self.scored if not row.saturated]
         return f"{min(free):g}" if free else "nowhere in the swept range"
+
+
+def generator_density(*, strips: int = DENSITY_STRIPS) -> float:
+    """Share of live pixels the generator's own class mask marks.
+
+    This is the density the network was trained to reproduce, so it is the line
+    the real mask's density has to be read against.
+    """
+    config = SynthConfig.from_yaml()
+    marked = live = 0
+    for strip in generate_many(config, seeds=range(strips)):
+        pad = np.asarray(strip.image.pad_mask, dtype=bool)
+        marked += int(np.count_nonzero((strip.class_mask > 0) & pad))
+        live += int(np.count_nonzero(pad))
+    return marked / live if live else 0.0
 
 
 def load_image_and_survey() -> tuple[FmiImage, Survey] | None:
@@ -303,10 +329,10 @@ def figure(outcome: Outcome) -> Path:
         label="masked share of live pixels",
     )
     bottom.axhline(
-        100.0 * SYNTHETIC_DENSITY,
+        100.0 * outcome.generator_density,
         color="tab:grey",
         linestyle=":",
-        label=f"the generator's {100 * SYNTHETIC_DENSITY:g}%",
+        label=f"the generator's {100 * outcome.generator_density:.1f}%",
     )
     bottom.set_ylabel("% of live pixels marked")
     bottom.set_xlabel("on-feature threshold")
@@ -400,6 +426,12 @@ the best of the swept values is **{best.threshold:g}** at F1
 recall {best.report.headline.recall:.3f}).
 
 {sweep_table(outcome)}
+
+**How dense the mask is, against what the model was trained to draw.** The
+generator's own class mask marks {100 * outcome.generator_density:.1f}% of live
+pixels over {DENSITY_STRIPS} strips of the committed `configs/synth.yaml`. The
+real blocks are above that for most of the swept range, which is the sim-to-real
+gap showing up as a density rather than as a score.
 
 **The fitter's ceiling is doing the deciding, not the threshold.** `configs/fit.yaml`
 caps a block at {outcome.ceiling} features, and the mask is dense enough on real
@@ -509,6 +541,7 @@ def main(argv: list[str] | None = None) -> int:
         boundary_m=context.reader.boundary_m,
         ceiling=context.fit.max_features,
         checkpoint=args.checkpoint,
+        generator_density=generator_density(),
     )
     log.info("wrote %s", figure(outcome))
     log.info(

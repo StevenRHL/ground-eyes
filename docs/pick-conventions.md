@@ -187,10 +187,15 @@ What would move it, for whoever picks this up: the scored dips are 20 to 70
 degrees, which is the gate `configs/alignment.yaml` sets (`min_dip_deg`,
 `max_dip_deg`) and not a property of the well - a third of 16A's usable picks
 are steeper than 70 degrees and excluded by it (from the published log, via
-`dipnet.io.picks`, so it is one command to check). Since a steeper plane traces a
-larger-amplitude sinusoid, the gate keeps the flattest, least sinusoidal
-two-thirds of the log and throws away the traces an azimuth measurement would
-find easiest. A measurement built on the near-vertical features instead - or on
+`dipnet.io.picks`, so it is one command to check). That gate is two-sided for
+two different reasons, and both of them cut away the traces that carry azimuth
+best: a trace flatter than 20 degrees is nearly a straight line and has almost
+no phase to measure, while one steeper than 70 has an amplitude taller than the
+scoring window, so only a fragment of the sinusoid is visible and a fragment
+constrains phase poorly. What is left is the middle of the log, and the
+excluded picks are systematically steeper than it, so the test ran on an
+unrepresentative and middling slice. A measurement built on the near-vertical
+features instead - or on
 16B, once an image product for it is located - is a different experiment rather
 than a sharper version of this one.
 

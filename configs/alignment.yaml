@@ -20,10 +20,22 @@ trace_tolerance_m: 0.005
 shift_limit_m: 0.6
 shift_step_m: 0.01
 
-# Dips scored. Below the minimum a sinusoid is nearly a straight line, so its
-# azimuth carries no information; above the maximum its amplitude is taller
-# than the window and most of the trace is missing. Induced fractures are
-# excluded in code: they are near-vertical by definition.
+# Dips scored. The gate is two-sided for two different reasons: below the
+# minimum a sinusoid is nearly a straight line, so its azimuth carries no
+# information, and above the maximum its amplitude is taller than the window,
+# so most of the trace is missing and the phase is poorly constrained by the
+# fragment that is left.
+#
+# Induced fractures are excluded in code, and not for their dip: the scorer
+# needs a stated contrast polarity to know what it is looking for, and the
+# induced and bed-boundary classes have none (`_SCORED_TYPES` in
+# `dipnet.eval.alignment`). This comment used to say they were "near-vertical
+# by definition", which the published log contradicts - 16A's 333 induced
+# picks run 13.8 to 89.5 degrees with a median of 42.6, below the log's own
+# median and squarely inside the scored band (from the published log via
+# `dipnet.io.picks`, so it is one command to check). The genuinely near-vertical
+# population is the separate `True Vertical Feature` class, excluded by label
+# in `dipnet.io.picks`.
 min_dip_deg: 20.0
 max_dip_deg: 70.0
 
