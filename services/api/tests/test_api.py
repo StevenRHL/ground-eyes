@@ -24,7 +24,7 @@ from __future__ import annotations
 import base64
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
@@ -34,9 +34,12 @@ from dipnet.io.picks import Pick
 from fastapi.testclient import TestClient
 from ge_api import Services, create_app
 from ge_contract import UncertaintyRecord
-from ge_worker.interpret import Segmenter
+from ge_worker.interpret import ModelSegmenter, Segmenter
 from ge_worker.jobs import JobQueue, JobStatus, JobStore
 from ge_worker.reviews import ReviewStore
+
+if TYPE_CHECKING:  # pragma: no cover - imported for types only
+    from dipnet.model.unet import DipNet
 
 WELL = "16A(78)-32"
 OK = 200
@@ -137,6 +140,21 @@ class TestHealth:
             assert with_model.get("/health").json()["model_available"] is True
         with TestClient(create_app(build(tmp_path, segmenter=None))) as without:
             assert without.get("/health").json()["model_available"] is False
+
+    def test_it_reports_the_threshold_the_model_is_read_at(self, tmp_path: Path) -> None:
+        # Two deployments of the same weights at different thresholds are two
+        # different models, and this field is what tells them apart. The
+        # network is never called, so it does not need to be real - which also
+        # keeps torch out of this test.
+        served = ModelSegmenter(network=cast("DipNet", object()), threshold=0.93, tuned=True)
+        with TestClient(create_app(build(tmp_path, segmenter=served))) as tuned:
+            assert tuned.get("/health").json()["on_feature_threshold"] == pytest.approx(0.93)
+        # A substituted segmenter has no operating point to report, and neither
+        # does a service with no model at all.
+        with TestClient(create_app(build(tmp_path))) as substituted:
+            assert substituted.get("/health").json()["on_feature_threshold"] is None
+        with TestClient(create_app(build(tmp_path, segmenter=None))) as without:
+            assert without.get("/health").json()["on_feature_threshold"] is None
 
     def test_it_counts_runs(self, client: TestClient) -> None:
         assert client.get("/health").json()["runs"] == 0

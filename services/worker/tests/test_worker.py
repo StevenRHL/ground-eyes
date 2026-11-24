@@ -16,18 +16,19 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import logging
 import threading
 from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 from dipnet.io.dlis import AzimuthReference, FmiImage
-from dipnet.model.train import TrainConfig, train
+from dipnet.model.train import TrainConfig, load_checkpoint, train
 from dipnet.model.unet import ModelConfig
 from dipnet.synth import SynthConfig
 from ge_contract import DipPickValue, UncertaintyRecord, Where
 from ge_worker.interpret import (
-    DEFAULT_ON_FEATURE_THRESHOLD,
     InterpretRequest,
     discard_upload,
     interpret_image,
@@ -262,9 +263,6 @@ class TestSegmenterFrom:
         with pytest.raises(FileNotFoundError, match="does not exist"):
             segmenter_from(tmp_path / "absent.pt")
 
-    def test_the_default_threshold_is_a_plain_half(self) -> None:
-        assert pytest.approx(0.5) == DEFAULT_ON_FEATURE_THRESHOLD
-
 
 class TestInterpretImage:
     def test_a_planted_band_becomes_contract_records(self) -> None:
@@ -373,7 +371,8 @@ class TestSegmenterOnARealCheckpoint:
     """
 
     @pytest.fixture(scope="class")
-    def checkpoint(self, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    @classmethod
+    def checkpoint(cls, tmp_path_factory: pytest.TempPathFactory) -> Path:
         """One checkpoint for the whole class.
 
         Training is cheap here but not free, and four tests that each trained
@@ -428,6 +427,49 @@ class TestSegmenterOnARealCheckpoint:
         for threshold in (0.0, 1.0, 1.5):
             with pytest.raises(ValueError, match="threshold must be in"):
                 segmenter_from(checkpoint, threshold=threshold)
+
+    def test_the_default_is_the_threshold_the_checkpoint_recorded(self, checkpoint: Path) -> None:
+        # The whole point of GE-0032: the served model is the one that was
+        # evaluated. On the same weights, 0.5 against the swept value was worth
+        # held-out pixel F1 0.370 against 0.702 (GE-0031).
+        stored = load_checkpoint(checkpoint)
+        served = segmenter_from(checkpoint)
+        assert served.threshold == pytest.approx(stored.threshold)
+        assert served.tuned is True
+
+    def test_an_explicit_threshold_still_wins(self, checkpoint: Path) -> None:
+        served = segmenter_from(checkpoint, threshold=0.77)
+        assert served.threshold == pytest.approx(0.77)
+        # Overriding the value does not rewrite the file's history: the
+        # checkpoint did record a threshold, whatever is being served.
+        assert served.tuned is True
+
+    @pytest.fixture
+    def untuned(self, checkpoint: Path, tmp_path: Path) -> Path:
+        """A checkpoint as GE-0019 wrote them: weights, and no swept threshold."""
+        blob = torch.load(checkpoint, map_location="cpu", weights_only=True)
+        for key in ("threshold", "validation", "seen", "threshold_curve"):
+            blob[key] = None
+        path = tmp_path / "pre-ge0031.pt"
+        torch.save(blob, path)
+        return path
+
+    def test_a_checkpoint_with_no_threshold_loads_untuned_and_says_so(
+        self, untuned: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # It must still load - the GE-0019 members on disk are the comparison
+        # every new number is quoted against - but nobody should be able to
+        # serve one of them without seeing in the log that it is untuned.
+        with caplog.at_level(logging.WARNING, logger="ge_worker.interpret"):
+            served = segmenter_from(untuned)
+        assert served.threshold == pytest.approx(0.5)
+        assert served.tuned is False
+        assert "untuned" in caplog.text
+
+    def test_an_untuned_checkpoint_can_still_be_given_a_threshold(self, untuned: Path) -> None:
+        served = segmenter_from(untuned, threshold=0.94)
+        assert served.threshold == pytest.approx(0.94)
+        assert served.tuned is False
 
     def test_the_whole_run_works_through_the_real_segmenter(self, checkpoint: Path) -> None:
         # End to end: checkpoint on disk -> mask -> fitted sinusoids ->
