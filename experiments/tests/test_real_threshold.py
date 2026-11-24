@@ -13,6 +13,7 @@ about an example.
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -163,3 +164,80 @@ class TestSaturationIsReadable:
         )
         assert row.shallow.headline.f1 > row.deep.headline.f1
         assert row.half_gap == pytest.approx(row.shallow.headline.f1 - row.deep.headline.f1)
+
+
+class TestTheWriteUpRenders:
+    """A 45-minute run must not fail at the last step on a formatting slip.
+
+    The note is one long f-string over a dozen measured values, and it is
+    reached only after every block has been fitted - so the cheapest place to
+    find a bad field name is here.
+    """
+
+    @staticmethod
+    def outcome(*, carried: bool) -> Any:  # noqa: ANN401 - the module is imported dynamically
+        config = EvalConfig.from_yaml()
+        found = evaluate([pick_at(1850.0)], [pick_at(1850.0)], config=config, name="hit")
+        rows = tuple(
+            experiment.Scored(
+                threshold=threshold,
+                report=found,
+                shallow=found,
+                deep=found,
+                density=0.1,
+                features_per_block=features,
+                ceiling=CEILING,
+            )
+            for threshold, features in ((0.93, float(CEILING)), (0.99, 12.0))
+        )
+        return experiment.Outcome(
+            scored=rows,
+            best=rows[1],
+            carried=rows[0] if carried else None,
+            n_blocks=47,
+            n_expert=54,
+            boundary_m=1850.0,
+            ceiling=CEILING,
+            checkpoint=Path("models/stub.pt"),
+            generator_density=0.04,
+        )
+
+    def test_it_renders_with_the_checkpoint_threshold_in_the_grid(self) -> None:
+        body = experiment.note(self.outcome(carried=True))
+        assert "in-sample fit" in body
+        assert "0.93" in body
+        assert "ADR 0003" in body
+
+    def test_it_renders_when_the_grid_missed_the_checkpoint_threshold(self) -> None:
+        # `--thresholds` can be given a grid that excludes it, and the write-up
+        # has to say so rather than divide by a missing row.
+        body = experiment.note(self.outcome(carried=False))
+        assert "not among the swept values" in body
+
+    def test_it_names_where_the_fitter_came_off_its_ceiling(self) -> None:
+        assert self.outcome(carried=True).escapes_at == "0.99"
+
+    def test_a_fully_saturated_sweep_says_so_rather_than_naming_a_threshold(self) -> None:
+        saturated = experiment.Outcome(
+            scored=(
+                experiment.Scored(
+                    threshold=0.5,
+                    report=evaluate([], [], config=EvalConfig.from_yaml(), name="stub"),
+                    shallow=evaluate([], [], config=EvalConfig.from_yaml(), name="stub"),
+                    deep=evaluate([], [], config=EvalConfig.from_yaml(), name="stub"),
+                    density=0.26,
+                    features_per_block=float(CEILING),
+                    ceiling=CEILING,
+                ),
+            ),
+            best=self.outcome(carried=True).best,
+            carried=None,
+            n_blocks=1,
+            n_expert=1,
+            boundary_m=1850.0,
+            ceiling=CEILING,
+            checkpoint=Path("models/stub.pt"),
+            generator_density=0.04,
+        )
+        assert saturated.escapes_at == "nowhere in the swept range"
+        assert "nowhere in the swept range" in experiment.note(saturated)
