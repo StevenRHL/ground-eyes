@@ -191,9 +191,25 @@ class TrainConfig:
         return self.checkpoint_dir / self.checkpoint_name
 
     @classmethod
-    def from_yaml(cls, path: Path | str = DEFAULT_CONFIG_PATH, **overrides: Any) -> TrainConfig:
+    def from_yaml(
+        cls,
+        path: Path | str = DEFAULT_CONFIG_PATH,
+        *,
+        base_channels: int | None = None,
+        **overrides: Any,
+    ) -> TrainConfig:
+        """Read the config, with optional overrides for a one-off comparison run.
+
+        ``base_channels`` is called out separately because it sits inside the
+        nested ``model`` block rather than beside the other knobs, and because
+        it is the one a capacity comparison needs: the committed file should go
+        on describing the run that produced the recorded numbers until a
+        different width has actually beaten it.
+        """
         raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
         model = raw["model"]
+        if base_channels is not None:
+            model = {**model, "base_channels": base_channels}
         train_block = raw["train"]
         checkpoint = raw["checkpoint"]
         fields: dict[str, Any] = {
@@ -709,6 +725,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--val-batches", type=int, default=None)
     parser.add_argument("--warmup-steps", type=int, default=None)
     parser.add_argument("--dice-weight", type=float, default=None)
+    parser.add_argument(
+        "--base-channels",
+        type=int,
+        default=None,
+        help="override the model width, for a capacity comparison",
+    )
     parser.add_argument("--no-save", action="store_true", help="train without writing weights")
     args = parser.parse_args(argv)
 
@@ -722,6 +744,7 @@ def main(argv: list[str] | None = None) -> int:
         val_batches=args.val_batches,
         warmup_steps=args.warmup_steps,
         dice_weight=args.dice_weight,
+        base_channels=args.base_channels,
     )
     result = train(config, save=not args.no_save)
     print(f"\n{result.steps} step(s), final loss {result.final_loss:.4f}")

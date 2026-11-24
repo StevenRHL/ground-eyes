@@ -1,0 +1,52 @@
+---
+id: GE-0033
+title: Fit the on-feature threshold on the fine-tune block of 16A
+module: dipnet
+owner: ml-engineer
+priority: high
+depends_on: [GE-0031]
+branch: ge-0033-real-threshold
+---
+## Goal
+Choose the on-feature threshold for real FMI on the 16A fine-tune block the
+splits already reserve for adaptation, instead of carrying over the value
+swept on synthetic strips.
+
+## Acceptance criteria
+- [ ] Threshold swept on the 1800-1900 m fine-tune block of 16A only, scored
+      against its expert picks at the headline depth tolerance
+- [ ] Probabilities cached per block so the sweep is one forward pass per
+      block, not one per threshold
+- [ ] The chosen value stored so real runs use it and synthetic runs keep
+      theirs - a checkpoint carries one threshold today and would need two,
+      or an explicit per-domain override
+- [ ] A row in `docs/results.md` with the real-data F1 before and after
+- [ ] A test that the sweep cannot see any depth outside the fine-tune block
+
+## Notes / handoff
+GE-0031 swept the threshold on held-out synthetic strips and it was worth
+nearly double the pixel F1 there (0.370 to 0.702 on the same weights). On real
+rock it helps much less: the 24,000-step model read at its synthetic-swept 0.93
+scores precision 0.136 and F1 0.235 on 16A against the GE-0019 ensemble's 0.113
+and 0.202 at a half - better, and 2.5x the Hough baseline's 0.095, but nowhere
+near the 1.000 precision the same weights reach on synthetic.
+
+The reason is visible in the fitter's own logs: at 0.93 the real blocks still
+hand it about 16,800 masked pixels each, roughly 11.6% of the live pixels in a
+block, against the 4% feature density the generator draws. So the mask is about
+three times too dense on real rock and the fitter saturates its 40-feature
+ceiling in **every** block, which is the same failure GE-0019 reported and the
+reason recall reads 0.892 while precision reads 0.136 - a prediction in nearly
+every depth slot.
+
+A threshold fitted on synthetic cannot fix that, because the thing that differs
+is the texture the generator does not model. A threshold fitted on real rock
+might. `configs/splits.yaml` reserves 1800-1900 m of 16A as the fine-tune
+block, never used for testing, precisely so that this kind of adaptation is
+available without touching the test set - so this is legitimate, and sweeping
+on the test well would not be.
+
+This is a cheap partial measure, not the fix. The fix is the sim-to-real gap
+itself: GE-0020's masked-autoencoder pretraining on unlabelled real FMI, and
+GE-0021's realism ablation. Expect this ticket to recover part of the precision
+and to tell GE-0020 how much is left for it.

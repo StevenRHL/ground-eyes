@@ -83,14 +83,72 @@ Matched 1,500-step runs differing in nothing else put held-out pixel F1 at
 term that costs time on every step. Kept in the code, tested, and available for
 the realism ablation; `dice_weight: 0.0` in the committed config.
 
+### What the 24,000-step run produced
+
+Best check at step 23,000. Held-out pixel F1 **0.718** at precision 0.900,
+threshold 0.93, with a gap of **+0.040** - the held-out strips still score
+*better* than seen ones, so there is no overfitting to speak of - and 93% of
+the measured one-pixel ceiling of 0.775. Verdict: **neither**.
+
+At the pick level on held-out synthetic, through the same `dipnet.eval` and
+`configs/eval.yaml` as the baseline:
+
+| | 01-hough-synthetic | 07-model-synthetic |
+|---|---|---|
+| pick F1 | 0.731 | **0.749** |
+| precision | 0.613 | **1.000** |
+| recall | 0.906 | 0.599 |
+| within 10 deg | 0.552 | **0.900** |
+| orientation median | 6.6 deg | **1.1 deg** |
+| type accuracy | 0.414 | **0.760** |
+
+Two open questions the run closed. The azimuth sampling mismatch is harmless:
+at the real deliverable's 360 columns instead of the generator's 180 the mask
+scores 0.723 against 0.718. And the pixel-optimal threshold is also
+pick-optimal - 0.93 wins at both - which is the *opposite* of what the fitter's
+asymmetry predicted, so the cheap pixel sweep is choosing the right point.
+
+### Where the remaining error is, measured
+
+Handed the generator's exact class mask, the same fitter reaches recall 0.868
+at F1 0.921. Handed the model's, it reaches 0.599 at 0.749 with precision
+1.000. So the network is **missing whole features rather than mis-fitting the
+ones it finds**, and the gap belongs to its recall.
+
+A sweep of the fitter's gates confirms there is little to win there: azimuth
+span 120 -> 90 buys F1 0.749 -> 0.775 but gives back orientation within 5
+degrees (0.870 -> 0.864), because a sinusoid fitted to a shorter arc is less
+constrained in amplitude, which is what that gate exists to prevent.
+`max_dip` 88 plus `min_inliers` 50 is worth 0.749 -> 0.755. `configs/fit.yaml`
+is left alone.
+
+### Real 16A, for context
+
+Scored unrecorded (`--no-record`, one member, so its ECE is meaningless):
+precision 0.136, recall 0.892, F1 **0.235** at the headline tolerance, against
+the GE-0019 ensemble's 0.202 and the Hough baseline's 0.095. Orientation stays
+at chance - 0.024 within 10 degrees, median 56.9 against an isotropic null of
+60 - exactly as GE-0026 implies, and not addressable from the model side.
+
+The precision is still poor because the mask is about three times too dense on
+real rock: at 0.93 the real blocks hand the fitter ~16,800 masked pixels each,
+11.6% of a block's live pixels against the generator's 4%, so it saturates its
+40-feature ceiling in every block. A threshold swept on synthetic cannot fix
+what the generator does not model. That is **GE-0033** (sweep it on the
+reserved fine-tune block) and then **GE-0020** (pretraining).
+
 ### Still to do
 
-- [ ] The 24,000-step run is in flight; read its curve for where F1 plateaus
-- [ ] Run `experiments/07_fit_and_accuracy.py` for the verdict and the
-      `07-model-synthetic` pick-level row
-- [ ] Decide the ensemble: 3 members at the plateau length, then re-run
-      `experiments/06_ensemble_calibration.py` on real 16A. The real data is
-      present locally (13 GB under `data/raw`), so this is runnable.
+- [x] The 24,000-step run: verdict **neither**, held-out pixel F1 0.718
+- [x] `experiments/07_fit_and_accuracy.py` records the verdict and the
+      `07-model-synthetic` row
+- [ ] A `base_channels: 48` run (8.1M parameters against 3.6M) is in flight.
+      The gap is entirely in the high-bias direction, so capacity is the lever
+      the measurement points at; if it wins it becomes the committed width and
+      the ensemble is trained from it.
+- [ ] Then 2 more members and `experiments/06_ensemble_calibration.py`
+      recorded properly. The real data is present locally (13 GB under
+      `data/raw`), so this is runnable.
 
 ### Out of scope, deliberately
 
