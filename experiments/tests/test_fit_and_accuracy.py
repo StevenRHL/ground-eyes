@@ -52,6 +52,12 @@ TABLE_NEWLINES = 3
 
 DEGREES_IN_A_TURN = 360
 
+STEP_REACHING_0_5 = 4
+"""Step at which the planted history's val_f1 reaches 0.5."""
+
+STEP_REACHING_0_4 = 2
+"""And 0.4."""
+
 
 def history(rows: int = 4, *, every: int = 2) -> tuple[dict[str, float], ...]:
     """A history shaped like the loop's: a row per step, a check on an interval."""
@@ -387,3 +393,40 @@ class TestFitterCeiling:
         model = self.report(precision=1.0, recall=0.6, f1=0.75)
         body = experiment.picks_note(model, fit(), (), None)  # type: ignore[arg-type]
         assert "the generator's, exact" not in body
+
+
+class TestThresholdsAreNotMixedBetweenModels:
+    """A results doc must not compare one model's swept score with another's untuned one.
+
+    The GE-0019 member scores 0.370 at a threshold of 0.5 and 0.596 at its own
+    swept 0.94. Quoting the first beside this run's swept score would make a
+    threshold look like an improvement in the weights, which is the one
+    confusion this whole ticket is about.
+    """
+
+    def test_the_comparison_names_the_predecessor_s_own_threshold(self) -> None:
+        body = experiment.note(
+            [fit(f1=0.718, threshold=0.93), fit(name="old", f1=0.596, threshold=0.94)],
+            checkpoint(),
+        )
+        assert "own swept threshold of 0.94" in body
+        assert "0.718 against 0.596 is the like-for-like" in body
+
+    def test_the_untuned_figures_are_labelled_as_untuned(self) -> None:
+        body = experiment.note(
+            [fit(f1=0.718, threshold=0.93), fit(name="old", f1=0.596, threshold=0.94)],
+            checkpoint(),
+        )
+        assert "at the untuned half" in body
+        assert "mixing the two" in body
+
+    def test_the_step_that_passed_the_baseline_comes_from_the_history(self) -> None:
+        # The planted history reaches val_f1 0.4 at step 2 and 0.5 at step 4.
+        assert experiment._step_that_passed(checkpoint(), 0.45) == STEP_REACHING_0_5
+        assert experiment._step_that_passed(checkpoint(), 0.35) == STEP_REACHING_0_4
+
+    def test_a_baseline_never_passed_is_not_claimed_to_have_been(self) -> None:
+        assert experiment._step_that_passed(checkpoint(), 0.99) is None
+
+    def test_without_a_baseline_there_is_no_claim_to_make(self) -> None:
+        assert experiment._step_that_passed(checkpoint(), None) is None

@@ -588,6 +588,20 @@ def comparison_table(fits: list[Fit]) -> str:
     return "\n".join([head, *rows])
 
 
+def _step_that_passed(checkpoint: Checkpoint, target: float | None) -> int | None:
+    """First validation check whose held-out F1 cleared ``target``.
+
+    Read off the stored history rather than stated, so the claim cannot drift
+    from the run that is being described.
+    """
+    if target is None:
+        return None
+    for row in checkpoint.history:
+        if "val_f1" in row and row["val_f1"] > target:
+            return int(row["step"])
+    return None
+
+
 def note(
     fits: list[Fit],
     checkpoint: Checkpoint,
@@ -621,15 +635,22 @@ def note(
     if others:
         previous = others[0]
         lines += [
-            f"**The predecessor was underfitting, not overfitting.** On the same "
+            f"**The predecessor was underfitting, not overfitting.** Read at its "
+            f"own swept threshold of {previous.threshold:.2f}, on these same "
             f"held-out strips, the GE-0019 member scores pixel F1 "
-            f"{previous.f1:.3f} at precision {previous.precision:.3f}. Its gap "
-            "is the part that settles the question: measured over 24 strips "
-            "either side, it scored **0.312 on strips it had trained on against "
-            "0.370 on strips it had not**. A model that generalises *better* "
-            "than it fits has memorised nothing, so there was nothing to "
-            "regularise - the fix was more of the training it had stopped "
-            "short of, and a threshold that matched the head it had grown.",
+            f"{previous.f1:.3f} at precision {previous.precision:.3f} - so "
+            f"{this.f1:.3f} against {previous.f1:.3f} is the like-for-like "
+            "comparison, both models at their best cut.",
+            "",
+            "Its *gap* is what settled which way it had missed. Measured over 24 "
+            "strips either side at the untuned half the pipeline then used, it "
+            "scored **0.312 on strips it had trained on against 0.370 on strips "
+            "it had not**. A model that generalises *better* than it fits has "
+            "memorised nothing, so there was nothing to regularise - the fix was "
+            "more of the training it had stopped short of, and a threshold that "
+            "matched the head it had grown. Those two figures are quoted at 0.5 "
+            "and the table above at each model's swept threshold; mixing the two "
+            "is what makes a threshold look like an improvement in the weights.",
             "",
         ]
 
@@ -682,12 +703,18 @@ def note(
     ]
 
     if steps.size:
+        beat = _step_that_passed(checkpoint, others[0].f1 if others else None)
         lines += [
-            f"**The curve.** The first check, at step {int(steps[0])}, already "
-            f"scored held-out F1 {first_f1:.3f} - above the 0.370 the "
-            "2,000-step predecessor reached - and it kept climbing from there, "
-            f"which is what a run with steps left on the table looks like. "
-            f"Training and held-out loss move together for the whole run "
+            f"**The curve.** The first check, at step {int(steps[0])}, scored "
+            f"held-out F1 {first_f1:.3f}, and it kept climbing from there - "
+            "which is what a run with steps left on the table looks like."
+            + (
+                f" It passed the predecessor's {others[0].f1:.3f} at step {beat} "
+                "and went on improving for the rest of the run."
+                if beat is not None
+                else ""
+            )
+            + f" Training and held-out loss move together throughout "
             f"({float(train_loss[-1]):.3f} against {float(val_loss[-1]):.3f} at "
             "the end), so the extra steps bought generalisation and not "
             "memorisation.",
