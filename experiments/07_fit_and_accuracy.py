@@ -172,7 +172,7 @@ class Fit:
 
 
 def history_of(checkpoint: Checkpoint) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Steps, training-loss window and held-out loss at each validation check.
+    """Steps, running training loss and held-out loss at each validation check.
 
     Only the rows that carry a check: the loop records one per step and
     validates on an interval, so most rows have no held-out number and plotting
@@ -186,6 +186,16 @@ def history_of(checkpoint: Checkpoint) -> tuple[np.ndarray, np.ndarray, np.ndarr
         np.array([row["train_loss_window"] for row in checked]),
         np.array([row["val_loss"] for row in checked]),
     )
+
+
+def seen_history(checkpoint: Checkpoint) -> np.ndarray:
+    """Loss on the matched seen set at each check - the gap's other side.
+
+    Separate from :func:`history_of` because it is a different measurement
+    from the running training loss that function returns, and the whole point
+    of the verdict is that the two are not interchangeable.
+    """
+    return np.array([row["seen_loss"] for row in checkpoint.history if "seen_loss" in row])
 
 
 def f1_history(checkpoint: Checkpoint) -> tuple[np.ndarray, np.ndarray]:
@@ -504,11 +514,26 @@ def picks_note(
 def curve_figure(checkpoint: Checkpoint) -> Path:
     """Train and held-out loss against step, with held-out pixel F1 beside it."""
     steps, train_loss, val_loss = history_of(checkpoint)
+    seen_loss = seen_history(checkpoint)
     f1_steps, f1_values = f1_history(checkpoint)
     figure, (left, right) = plt.subplots(1, 2, figsize=(11.0, 4.2))
 
-    left.plot(steps, train_loss, label="training (window mean)", color="#b4511f")
+    # The two solid lines are the gap: both fixed sets, both in eval mode, both
+    # at the same threshold. The running training loss is dotted behind them
+    # because it is the number the gap must *not* be built from - measured in
+    # training mode on weights the pending step has not improved, it sits
+    # above both and would flatter the comparison.
+    if seen_loss.size == steps.size and seen_loss.size:
+        left.plot(steps, seen_loss, label="seen strips (eval mode)", color="#b4511f")
     left.plot(steps, val_loss, label="held out", color="#1f4eb4")
+    left.plot(
+        steps,
+        train_loss,
+        label="running training loss",
+        color="#b4511f",
+        linestyle=":",
+        alpha=0.45,
+    )
     left.set_xlabel("optimiser step")
     left.set_ylabel("masked loss")
     left.set_title("The gap is the whole point")
@@ -612,6 +637,7 @@ def note(
     this = fits[0]
     others = fits[1:]
     steps, train_loss, val_loss = history_of(checkpoint)
+    seen = seen_history(checkpoint)
     _, f1_values = f1_history(checkpoint)
     first_f1 = float(f1_values[0]) if f1_values.size else float("nan")
 
@@ -714,10 +740,10 @@ def note(
                 if beat is not None
                 else ""
             )
-            + f" Training and held-out loss move together throughout "
-            f"({float(train_loss[-1]):.3f} against {float(val_loss[-1]):.3f} at "
-            "the end), so the extra steps bought generalisation and not "
-            "memorisation.",
+            + " The seen and held-out curves move together throughout "
+            f"({float(seen[-1]) if seen.size else float('nan'):.3f} against "
+            f"{float(val_loss[-1]):.3f} at the end) and never diverge, so the "
+            "extra steps bought generalisation and not memorisation.",
             "",
         ]
 
