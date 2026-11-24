@@ -464,6 +464,19 @@ def one_pick_f1(score: PickScore) -> float:
     the count is raised to cover it; otherwise "one more pick" would be free
     there and a half lost outright would read as agreement. With no expert pick
     to find, F1 is undefined and nothing can be concluded, which is infinity.
+
+    **Know what this scales with before reusing it.** F1 is ``2M/(P+E)`` in
+    matched, predicted and expert counts, so this reduces exactly to ``2/(P+E)``
+    whenever there is a prediction spare - it depends on how many predictions
+    were made and not on how much evidence stands behind them. At the chosen
+    threshold the deep half makes about 119 predictions and the unit is 0.014;
+    at 0.5, where the fitter returns its ceiling in every block and the run
+    makes roughly 1,880, the same 53 expert picks give a unit near 0.001.
+    Fourteen times stricter, from verbosity alone. That is defensible - one
+    pick is proportionally less of a larger prediction set - but it means the
+    test is far more forgiving at sparse operating points than at dense ones.
+    GE-0034 and GE-0038 both expect a denser mask, so it will be materially
+    stricter there and could call a trivial difference a genuine split.
     """
     if not score.n_expert:
         return math.inf
