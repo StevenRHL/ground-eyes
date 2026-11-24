@@ -38,7 +38,7 @@ from dipnet.model.ensemble import (
     group_picks,
     raw_confidence,
 )
-from dipnet.model.predict import segment
+from dipnet.model.predict import predict, segment
 from dipnet.model.train import TrainConfig, train
 from dipnet.model.unet import DipNet, ModelConfig
 from dipnet.synth import SynthConfig
@@ -330,6 +330,21 @@ class TestSegment:
         low = int(np.count_nonzero(segment(network, image, threshold=0.1)))
         high = int(np.count_nonzero(segment(network, image, threshold=0.9)))
         assert high <= low
+
+    def test_one_forward_pass_gives_the_same_mask_as_many(self) -> None:
+        # What the real-data threshold sweep rests on (GE-0033): the network is
+        # run once per strip and re-cut, so these two must not be allowed to
+        # drift apart.
+        network = self.network()
+        image = flat_image()
+        once = predict(network, image)
+        for threshold in (0.1, 0.5, 0.9):
+            direct = segment(network, image, threshold=threshold)
+            assert np.array_equal(once.mask_at(threshold), direct)
+
+    def test_a_cached_prediction_refuses_an_impossible_cut(self) -> None:
+        with pytest.raises(ValueError, match="threshold must be in"):
+            predict(self.network(), flat_image()).mask_at(0.0)
 
 
 class TestEnsemble:

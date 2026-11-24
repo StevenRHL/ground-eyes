@@ -24,9 +24,16 @@ swept on synthetic strips.
 - [ ] A test that the sweep cannot see any depth outside the fine-tune block
 
 ## Notes / handoff
-GE-0031 swept the threshold on held-out synthetic strips and it was worth
-nearly double the pixel F1 there (0.370 to 0.702 on the same weights). On real
-rock it helps much less: the 24,000-step model read at its synthetic-swept 0.93
+GE-0031 swept the threshold on held-out synthetic strips and it was worth a
+large share of the pixel F1 there. **The brief originally quoted that as "0.370
+to 0.702 on the same weights", and that pair is not in `docs/results.md`** - it
+came from the 24-strip diagnostic in GE-0031's notes, and the 0.93 it was
+attributed to is the *other* model's threshold. The published figures are
+`07-fit-and-accuracy`: the GE-0019 member at its own swept 0.94 scores held-out
+pixel F1 0.596 at precision 0.735, and 0.370 at the untuned half on the
+diagnostic set. Corrected in code on this branch; MVP.md section 11 allows only
+numbers that a script produced and `docs/results.md` logs. On real rock the
+threshold helps much less: the 24,000-step model read at its synthetic-swept 0.93
 scores precision 0.136 and F1 0.235 on 16A against the GE-0019 ensemble's 0.113
 and 0.202 at a half - better, and 2.5x the Hough baseline's 0.095, but nowhere
 near the 1.000 precision the same weights reach on synthetic.

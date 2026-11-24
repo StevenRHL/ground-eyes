@@ -27,9 +27,12 @@ edges differs - and the whole point is to subtract one from the other.
 The threshold sweep is the other half of this module, and it exists because of
 a specific asymmetry. The on-feature head is trained with the rare class
 weighted up by about thirty (:mod:`dipnet.model.losses`), so its sigmoid is not
-a calibrated probability and a half is not its break-even point: measured on
-the GE-0019 ensemble member, a threshold of 0.5 scored pixel F1 0.370 at
-precision 0.242, and 0.93 scored 0.702 at precision 0.835 on the same weights.
+a calibrated probability and a half is not its break-even point: the GE-0019
+ensemble member read at its own swept 0.94 scores held-out pixel F1 0.596 at
+precision 0.735, against 0.370 at the half the pipeline then used
+(`07-fit-and-accuracy` in `docs/results.md`; the two figures come from
+different held-out sets, so they establish the direction rather than a
+difference).
 `predict.py` declined to sweep it on the grounds that it would be "fitting one
 unknown to another", which was true while there was no labelled held-out set.
 There is one now, the labels in it are exact, and the sweep below is fitted on

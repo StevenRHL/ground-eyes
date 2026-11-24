@@ -28,7 +28,13 @@ import pytest
 import torch
 from dipnet.model.data import StripTensors, batches, collate, normalise, tile, to_tensors
 from dipnet.model.losses import MAX_POSITIVE_WEIGHT, masked_losses, positive_weight
-from dipnet.model.train import TrainConfig, load, resolve_device, strip_stream, train
+from dipnet.model.train import (
+    TrainConfig,
+    load_checkpoint,
+    resolve_device,
+    strip_stream,
+    train,
+)
 from dipnet.model.unet import (
     IN_CHANNELS,
     N_CLASSES,
@@ -519,7 +525,7 @@ class TestTrainingSmoke:
         assert result.checkpoint is not None
         assert result.checkpoint.exists()
 
-        restored = load(result.checkpoint)
+        restored = load_checkpoint(result.checkpoint).network
         assert restored.config == config.model
         on, types = restored(torch.zeros(1, IN_CHANNELS, TINY_DEPTH, TINY_AZIMUTH))
         assert on.shape == (1, 1, TINY_DEPTH, TINY_AZIMUTH)

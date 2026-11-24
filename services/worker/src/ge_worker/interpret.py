@@ -15,12 +15,13 @@ real rock, and a client cannot tell them apart from the records.
 
 **A checkpoint is read at its own threshold.** The on-feature head is trained
 with the rare class weighted up by about thirty, so its sigmoid is not a
-calibrated probability and a half is nowhere near its break-even point:
-GE-0031 swept the same weights and held-out pixel F1 went from 0.370 at 0.5 to
-0.702 at 0.93. The threshold is therefore a property of the weights and is
-stored beside them, and :func:`segmenter_from` defaults to whatever the
-checkpoint recorded. Serving one value across every checkpoint would put most
-of them at the wrong operating point.
+calibrated probability and a half is nowhere near its break-even point, and
+where it does sit differs per run: `07-fit-and-accuracy` in `docs/results.md`
+records 0.93 for one checkpoint and 0.94 for another. Reading weights at a half
+instead costs most of their precision. The threshold is therefore a
+property of the weights and is stored beside them, and :func:`segmenter_from`
+defaults to whatever the checkpoint recorded. Serving one value across every
+checkpoint would put most of them at the wrong operating point.
 
 **The confidences are not calibrated and the records say so.** ``confidence``
 on a fitted pick is azimuth coverage times support
@@ -169,8 +170,9 @@ def segmenter_from(
     if threshold is None and not loaded.tuned:
         log.warning(
             "%s recorded no threshold, so the model is being read untuned at %.2f. "
-            "Expect a mask several times too dense: on the same weights GE-0031 "
-            "measured held-out pixel F1 0.370 at 0.5 against 0.702 at the swept value.",
+            "Expect a mask several times too dense than the weights can support: the "
+            "on-feature head's break-even point is nowhere near a half, and this "
+            "checkpoint never measured where its own is.",
             path,
             loaded.threshold,
         )

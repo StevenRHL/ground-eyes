@@ -665,10 +665,10 @@ class Checkpoint:
 def load_checkpoint(path: Path | str, *, device: torch.device | None = None) -> Checkpoint:
     """Read a checkpoint whole - weights, swept threshold and run history.
 
-    :func:`load` returns only the network and stays for the callers that want
-    one. Anything that *runs* the network should come through here instead, so
-    it reads the threshold the weights were measured at rather than a default
-    that belongs to no particular model.
+    This is the only way in: a network read without the threshold it was
+    measured at is a model nobody evaluated, and the bare-network loader this
+    replaced existed only to make that mistake available (GE-0033). Callers
+    that want just the weights take ``.network``.
 
     A checkpoint written before GE-0031 carries no threshold. It is read at 0.5
     with ``tuned`` false rather than rejected, because the GE-0019 ensemble on
@@ -699,18 +699,6 @@ def _network_from(blob: dict[str, Any]) -> DipNet:
     network.load_state_dict(blob["state_dict"])
     network.eval()
     return network
-
-
-def load(path: Path | str, *, device: torch.device | None = None) -> DipNet:
-    """Rebuild a network from a checkpoint, shape and all.
-
-    The checkpoint carries its own architecture, so a caller does not have to
-    guess which `configs/train.yaml` produced it - and a mismatch raises here
-    rather than loading quietly wrong.
-    """
-    blob = torch.load(Path(path), map_location=device or "cpu", weights_only=True)
-    network = _network_from(blob)
-    return network.to(device) if device is not None else network
 
 
 def main(argv: list[str] | None = None) -> int:
