@@ -158,18 +158,33 @@ the head collapses onto `conductive_fracture` instead.
 
 So the class is not a property of the checkpoint either - it changes with the
 operating point alone, between two cuts that differ by a factor of sixteen in
-mask density. What is stable across checkpoints and cuts is narrower and
-sharper: **`bed_boundary` takes under 1% of the marked pixels in every
-population at every cut**, while the generator draws all four classes and the
-network learned all four on synthetic.
+mask density. What is stable across checkpoints and cuts is narrower: **`bed_boundary` takes
+under 1% of the marked pixels in every population at every cut.**
 
-Note the level this is true at. GE-0033 found *neither* `bed_boundary` nor
+The first write-up filed that under the collapse, which reported the model's
+best real-rock behaviour as a symptom: `LABEL_MAP` maps no published label to
+`bed_boundary` for either well - this is granite - so predicting none of it
+agrees with the expert interpretation.
+
+**Then the synthetic row falsified the explanation.** The head predicts
+`bed_boundary` at 0.000 on *generated* strips too, where `configs/synth.yaml`
+draws it at a class weight of 0.15. So it is not recognising granite; it never
+predicts that class anywhere. Being right on 16A is a coincidence that would
+not survive a sedimentary well, and it is a class the generator is failing to
+teach despite drawing it. The run now splits the three cases apart from the
+data rather than asserting one of them, and the network is run over the
+generated strips for exactly this reason.
+
+That is also a finding **no ticket currently owns**: a class drawn at 0.15
+weight that the network never learns is a generator problem independent of the
+sim-to-real gap. Worth a ticket once GE-0036 has the texture work in hand.
+
+Note the level all this is true at. GE-0033 found *neither* `bed_boundary` nor
 `induced_fracture` ever predicted among matched **picks**; at the **pixel**
-level measured here, induced takes 15-23% of what is marked. So induced
-survives segmentation and does not survive the fitter, which is a different
-statement and a narrower one. Only `bed_boundary` is absent at both levels -
-which is the one class neither real well has a single published pick of, so the
-network is right about it for a reason that has nothing to do with the gap.
+level measured here, induced takes 11.8-22.7% of what is marked. So induced
+survives segmentation and does not survive the fitter - which localises that
+loss to `configs/fit.yaml`'s gates rather than to the head, and makes it
+GE-0038's business as much as GE-0036's.
 
 **But it is not purely a property of the cut either**, and the first version of
 this write-up said it was. Row by row, three of the four (population, cut)

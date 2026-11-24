@@ -26,6 +26,10 @@ re-record the real-16A row they produce.
 - [ ] The type accuracy is quoted **with the threshold it was read at**, because
       GE-0035 measured the dominant class changing with the cut on one
       checkpoint (see below)
+- [ ] The type accuracy is quoted against the generator's **identifiability
+      ceiling** from GE-0041, or this ticket waits for it - part of the gap
+      between the reported number and 1.0 is a labelling defect in the
+      generator, not the network
 - [ ] The calibration still fitted on the fine-tune block alone, and the review
       curve still reported on test blocks the calibrator never saw
 - [ ] Experiment 7 of MVP.md section 6.6 (review savings) restated against the
@@ -86,7 +90,7 @@ number the ambiguity re-enters through the result that exists to remove it.
 What *is* stable across both checkpoints and both cuts: `bed_boundary` takes
 under 1% of the marked pixels everywhere, while the generator draws all four
 classes and the network learned all four on synthetic. `induced_fracture` is
-different and the distinction matters for this ticket - it takes 15-23% of
+different and the distinction matters for this ticket - it takes 11.8-22.7% of
 marked *pixels* and never appears among matched *picks*, so it survives the
 segmentation and not the fitter.
 

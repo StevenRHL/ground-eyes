@@ -28,6 +28,8 @@ TEST_GRADIENT = 999.0
 """Deliberately absurd, so a target computed from it would be unmistakable."""
 
 SYNTHETIC_GRADIENT = 0.20
+REAL_BLOCKS = 3
+"""Real blocks in the mixed fixture, named so the assertion is not a bare literal."""
 PAIR = 2
 
 
@@ -418,3 +420,129 @@ class TestTheFittedPopulationBeingTheOutlier:
     def test_it_does_not_fire_when_the_test_blocks_are_the_odd_ones(self) -> None:
         body = experiment._collapse_sentence(self.samples(fine_tune_flips=False, test_flips=True))
         assert "outlier of the two intervals" not in body
+
+
+class TestSilenceIsNotAlwaysAFailure:
+    """A class the network never predicts is a defect only if the rock has any.
+
+    `LABEL_MAP` maps no published label to `bed_boundary` for either well -
+    this is granite and neither expert log holds a single bedding pick - so
+    declining to predict it is the type head agreeing with the interpretation.
+    An earlier version of this paragraph filed that under the collapse, which
+    reported the model's best real-rock behaviour as a symptom.
+    """
+
+    @staticmethod
+    def samples(silent_class: str) -> list[Any]:
+        rows = []
+        for index in range(3):
+            shares = dict.fromkeys(sorted(experiment.CLASS_INDEX), 0.0)
+            for name in shares:
+                shares[name] = 0.0 if name == silent_class else 1.0 / 3.0
+            rows.append(
+                experiment.Sample(
+                    population="real-fine-tune",
+                    stats=stats(FINE_TUNE_GRADIENT + index * 0.01),
+                    responses={
+                        experiment.STORED: experiment.Response(
+                            threshold=0.93, on_feature_share=0.11, class_shares=shares
+                        )
+                    },
+                )
+            )
+        return rows
+
+    def test_the_published_classes_come_from_the_label_map(self) -> None:
+        published = experiment.published_classes()
+        assert "bed_boundary" not in published
+        assert {"conductive_fracture", "resistive_fracture", "induced_fracture"} <= published
+
+    @staticmethod
+    def synthetic(silent_class: str | None) -> list[Any]:
+        """Generated strips where the head does, or does not, predict the class."""
+        shares = dict.fromkeys(sorted(experiment.CLASS_INDEX), 0.0)
+        for name in shares:
+            shares[name] = 0.0 if name == silent_class else 1.0 / 3.0
+        return [
+            experiment.Sample(
+                population="synthetic",
+                stats=stats(SYNTHETIC_GRADIENT + index * 0.01),
+                responses={
+                    experiment.STORED: experiment.Response(
+                        threshold=0.93, on_feature_share=0.03, class_shares=shares
+                    )
+                },
+            )
+            for index in range(3)
+        ]
+
+    def test_a_class_absent_from_the_rock_but_drawn_and_found_on_synthetic(self) -> None:
+        # The head is responding to the domain: it predicts the class where it
+        # exists and declines it where it does not.
+        body = experiment._silence_sentence(self.samples("bed_boundary") + self.synthetic(None))
+        assert "responding to the domain" in body
+        assert "right on real rock for a reason" in body
+
+    def test_a_class_the_head_never_predicts_anywhere_is_a_right_answer_for_no_reason(
+        self,
+    ) -> None:
+        # What the real data shows: silent on real AND on synthetic, where the
+        # generator draws it. Correct on granite by coincidence.
+        body = experiment._silence_sentence(
+            self.samples("bed_boundary") + self.synthetic("bed_boundary")
+        )
+        assert "not the head recognising granite" in body
+        assert "A right answer for no reason" in body
+        assert "class weight of 0.15" in body
+
+    def test_a_class_the_rock_does_have_is_reported_as_a_failure(self) -> None:
+        body = experiment._silence_sentence(
+            self.samples("resistive_fracture") + self.synthetic(None)
+        )
+        assert "that one is a failure" in body
+
+
+class TestRealClaimsUseRealSamplesOnly:
+    """The network is run over generated strips too, so every "on real rock"
+    claim has to say which samples it means or it averages the comparison into
+    itself."""
+
+    @staticmethod
+    def mixed() -> list[Any]:
+        real = [
+            sample("real-fine-tune", FINE_TUNE_GRADIENT + i * 0.01, firing=0.10 + i * 0.02)
+            for i in range(3)
+        ]
+        # Synthetic strips whose head puts everything into the class the real
+        # blocks never predict, which would flip the finding if pooled.
+        loud = dict.fromkeys(sorted(experiment.CLASS_INDEX), 0.0)
+        loud["bed_boundary"] = 1.0
+        synthetic = [
+            experiment.Sample(
+                population="synthetic",
+                stats=stats(SYNTHETIC_GRADIENT + i * 0.01),
+                responses={
+                    experiment.STORED: experiment.Response(
+                        threshold=0.93, on_feature_share=0.04, class_shares=loud
+                    )
+                },
+            )
+            for i in range(3)
+        ]
+        return real + synthetic
+
+    def test_synthetic_strips_do_not_enter_the_never_predicted_set(self) -> None:
+        silent = experiment._never_predicted(self.mixed())
+        assert "bed_boundary" in silent
+
+    def test_synthetic_strips_do_not_enter_the_pooled_dominant_class(self) -> None:
+        dominant = experiment._dominant(self.mixed(), experiment.STORED)
+        assert dominant is not None
+        assert dominant[0] == "conductive_fracture"
+
+    def test_synthetic_strips_do_not_enter_the_correlations(self) -> None:
+        # Three real blocks is the minimum for a correlation; if the three
+        # synthetic ones were pooled in, the sample size would differ and the
+        # constant synthetic firing rate would flatten it.
+        assert experiment.correlations(self.mixed())
+        assert len(experiment.real_only(self.mixed())) == REAL_BLOCKS

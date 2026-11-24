@@ -23,6 +23,7 @@ Backlog folders have no order in them, so this is where the order lives. As of
 | - | **GE-0038** fitter gates on a real mask | opened by GE-0033; best run *after* a better mask exists, not before |
 | - | **GE-0039** refresh the proposal's numbers | outward-facing and currently contradicts `docs/results.md`; needs Steven's answer first |
 | - | **GE-0040** byte-reproducible fixtures | the fix is already written in `7160b67`; a cherry-pick, not a design job |
+| 4b | **GE-0041** bed_boundary is unidentifiable | opened by GE-0035; bounds every type number, so it comes **before** GE-0034 |
 
 The reason this order exists rather than "highest priority first": the project's
 largest measured problem is the sim-to-real gap - pick F1 0.749 and precision

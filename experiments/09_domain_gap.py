@@ -56,7 +56,7 @@ from dipnet.eval.splits import (  # noqa: E402
 from dipnet.io import forge  # noqa: E402
 from dipnet.io.dlis import ABSENT_VALUES, FmiImage, ReadOptions, read_fmi  # noqa: E402
 from dipnet.io.forge import ForgeDataError  # noqa: E402
-from dipnet.io.picks import load_picks  # noqa: E402
+from dipnet.io.picks import LABEL_MAP, load_picks  # noqa: E402
 from dipnet.io.registry import repo_root  # noqa: E402
 from dipnet.io.survey import Survey, read_survey  # noqa: E402
 from dipnet.model.predict import Thresholds, predict  # noqa: E402
@@ -98,6 +98,14 @@ REAL: Final = "real"
 generated strips; `real` is the one GE-0033 fitted on the reserved block of
 16A. They differ by a factor of sixteen in mask density, so a statement about
 one is not a statement about the other."""
+
+REAL_POPULATIONS: Final = ("real-fine-tune", "real-test", "real-58-32")
+"""Populations made of real rock.
+
+Named because the network is now run over the generated strips too, so every
+claim of the form "on real rock the head does X" has to say which samples it
+means or it silently averages the thing being compared into the comparison.
+"""
 
 CONTROLS: Final = frozenset({"live fraction"})
 """Statistics that are *known* to differ and are not targets.
@@ -202,6 +210,11 @@ observation and not an instruction.
 """
 
 
+def real_only(samples: Sequence[Sample]) -> list[Sample]:
+    """The samples made of real rock, for any claim that is about real rock."""
+    return [sample for sample in samples if sample.population in REAL_POPULATIONS]
+
+
 def flatten(stats: StripStats) -> dict[str, float]:
     """The statistics as one flat mapping, in the order the table reports them."""
     flat = {f"gradient p{percentile:g}": value for percentile, value in stats.gradient.items()}
@@ -265,21 +278,41 @@ def real_blocks(image: FmiImage, split: Split, *, count: int | None) -> tuple[De
     return split.blocks(md_range, BLOCK_HEIGHT_M, count=count)
 
 
-def synthetic_samples(config: DomainConfig, *, strips: int) -> list[Sample]:
-    """Generated strips at the real image's width, measured the same way."""
+def synthetic_samples(
+    config: DomainConfig,
+    *,
+    strips: int,
+    network: DipNet | None = None,
+    thresholds: Mapping[str, float] | None = None,
+) -> list[Sample]:
+    """Generated strips at the real image's width, measured and read the same way.
+
+    The network is run over them too, which is what makes the response table a
+    comparison rather than a description. Any claim about what the type head
+    does on real rock needs the synthetic row beside it: "the network never
+    predicts this class on real rock" means one thing if it predicts it on
+    synthetic and nothing at all if it never predicts it anywhere.
+    """
     synth = SynthConfig.from_yaml()
     synth = dataclasses.replace(
         synth,
         strip=dataclasses.replace(synth.strip, azimuth_samples=REAL_AZIMUTH_COLUMNS),
     )
-    return [
-        Sample(
-            population="synthetic",
-            stats=measure(generate(synth, seed=seed).image, config),
-            responses={},
+    samples = []
+    for seed in range(strips):
+        image = generate(synth, seed=seed).image
+        samples.append(
+            Sample(
+                population="synthetic",
+                stats=measure(image, config),
+                responses=(
+                    respond(network, image, thresholds=thresholds)
+                    if network is not None and thresholds
+                    else {}
+                ),
+            )
         )
-        for seed in range(strips)
-    ]
+    return samples
 
 
 def spearman(first: Sequence[float], second: Sequence[float]) -> float:
@@ -385,7 +418,7 @@ def response_table(samples: Sequence[Sample]) -> str:
         "|" + "---|" * (len(classes) + 4),
     ]
     found = False
-    for population in ("real-fine-tune", "real-test"):
+    for population in ("real-fine-tune", "real-test", "synthetic"):
         for label in (STORED, REAL):
             responses = _with_response(samples, population, label)
             if not responses:
@@ -418,7 +451,7 @@ def correlations(samples: Sequence[Sample]) -> dict[str, float]:
     differ - the table above answers that - but which difference *predicts* how
     hard the network fires, which is the thing that has to change.
     """
-    scored = [sample for sample in samples if sample.response is not None]
+    scored = [sample for sample in real_only(samples) if sample.response is not None]
     if len(scored) < 3:  # noqa: PLR2004
         return {}
     firing = [sample.response.on_feature_share for sample in scored if sample.response]
@@ -462,7 +495,7 @@ def figure(samples: Sequence[Sample], ranked: Sequence[Difference]) -> Path:
     left.set_title("What differs, ranked (grey is the control, not a target)", fontsize=9)
     left.grid(alpha=0.3, axis="x")
 
-    scored = [sample for sample in samples if sample.response is not None]
+    scored = [sample for sample in real_only(samples) if sample.response is not None]
     if scored:
         linked = {
             name: value for name, value in correlations(samples).items() if name not in CONTROLS
@@ -728,7 +761,7 @@ def _dominant(
     """
     chosen = [
         sample
-        for sample in samples
+        for sample in real_only(samples)
         if label in sample.responses and (population is None or sample.population == population)
     ]
     if not chosen:
@@ -775,15 +808,7 @@ def _collapse_sentence(samples: Sequence[Sample]) -> str:
     if at_stored is None:
         return "No checkpoint was given, so there is no response to read."
     silent = _never_predicted(samples)
-    never = (
-        f" Across every population and both cuts, "
-        f"{' and '.join(f'`{name}`' for name in silent)} "
-        f"{'is' if len(silent) == 1 else 'are'} never meaningfully predicted on real rock at "
-        f"all, while the generator draws all four classes and the network learned all four on "
-        f"synthetic. That is the part of the collapse that is stable."
-        if silent
-        else ""
-    )
+    never = f" {_silence_sentence(samples)}" if silent else ""
     flips = [
         line
         for line in (_flip(samples, population) for population in ("real-fine-tune", "real-test"))
@@ -836,18 +861,95 @@ def _outlier_warning(samples: Sequence[Sample]) -> str:
     )
 
 
+def published_classes() -> set[str]:
+    """The classes the published pick logs actually contain, from `LABEL_MAP`.
+
+    Derived rather than stated. Whether the network *should* predict a class on
+    real rock depends on whether the rock has any, and that is a property of
+    the committed label mapping - not something a write-up should assert and
+    then go stale about.
+    """
+    return {str(value) for value in LABEL_MAP.values() if value is not None}
+
+
 def _never_predicted(samples: Sequence[Sample]) -> list[str]:
-    """Classes that take under one per cent of what is marked, at either cut."""
+    """Classes taking under one per cent of what is marked, at every cut."""
     silent: list[str] = []
     for name in sorted(CLASS_INDEX):
         shares = [
             response.class_shares[name]
-            for sample in samples
+            for sample in real_only(samples)
             for response in sample.responses.values()
         ]
         if shares and float(np.mean(shares)) < 0.01:  # noqa: PLR2004
             silent.append(name)
     return silent
+
+
+def _silent_in(samples: Sequence[Sample], population: str) -> set[str]:
+    """Classes taking under one per cent of what is marked in one population."""
+    silent: set[str] = set()
+    for name in sorted(CLASS_INDEX):
+        shares = [
+            response.class_shares[name]
+            for sample in samples
+            if sample.population == population
+            for response in sample.responses.values()
+        ]
+        if shares and float(np.mean(shares)) < 0.01:  # noqa: PLR2004
+            silent.add(name)
+    return silent
+
+
+def _silence_sentence(samples: Sequence[Sample]) -> str:
+    """What the classes the network declines to predict actually mean.
+
+    Three different things, and only the data can say which. A class the real
+    rock does not have is one the head is *right* to refuse - `LABEL_MAP` maps
+    no published label to `bed_boundary` for either well, because this is
+    granite. But refusing it everywhere, synthetic included, is not the same
+    achievement: then the head is not recognising the domain, it simply never
+    predicts that class, and being right on granite is a coincidence that would
+    not survive a sedimentary well.
+
+    The synthetic row is what separates those, which is why the network is run
+    over generated strips too.
+    """
+    silent = _never_predicted(samples)
+    if not silent:
+        return ""
+    published = published_classes()
+    on_synthetic = _silent_in(samples, "synthetic")
+    weights = {
+        str(name): float(weight)
+        for name, weight in SynthConfig.from_yaml().features.class_weights.items()
+    }
+    parts = []
+    for name in silent:
+        drawn = float(weights.get(name, 0.0))
+        if name in published:
+            parts.append(
+                f"`{name}` is never predicted on real rock and the published logs **do** "
+                f"contain such picks, so that one is a failure."
+            )
+        elif name in on_synthetic and drawn > 0.0:
+            parts.append(
+                f"`{name}` is never predicted on real rock - and it is never predicted on "
+                f"**synthetic** either, where the generator draws it at a class weight of "
+                f"{drawn:g}. So this is not the head recognising granite. `LABEL_MAP` maps no "
+                f"published label to `{name}` for either well, so refusing it happens to be "
+                f"correct here, but the head refuses it everywhere: it would be equally silent "
+                f"on a sedimentary well where bedding is most of the log. A right answer for "
+                f"no reason, and a thing the generator is failing to teach."
+            )
+        else:
+            parts.append(
+                f"`{name}` is never predicted on real rock, and the published logs contain no "
+                f"such picks either - this is granite - while the head **does** predict it on "
+                f"synthetic. That is the head responding to the domain, and the one thing it "
+                f"gets right on real rock for a reason."
+            )
+    return " ".join(parts)
 
 
 def _link_sentence(strongest: tuple[str, float] | None) -> str:
@@ -932,7 +1034,14 @@ def main(argv: list[str] | None = None) -> int:
                 log.info("  %d/%d", index, len(blocks))
 
     log.info("generating %d synthetic strip(s)", args.synthetic_strips)
-    samples.extend(synthetic_samples(config, strips=args.synthetic_strips))
+    samples.extend(
+        synthetic_samples(
+            config,
+            strips=args.synthetic_strips,
+            network=checkpoint.network if checkpoint is not None else None,
+            thresholds=cuts,
+        )
+    )
 
     ranked = targets(samples)
     for difference in ranked:
