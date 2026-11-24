@@ -123,6 +123,15 @@ class HealthResponse(BaseModel):
     status: Literal["ok"]
     version: str
     model_available: bool
+    on_feature_threshold: float | None = Field(
+        default=None,
+        description=(
+            "The on-feature threshold the loaded checkpoint is read at, or null when no "
+            "model is loaded. A checkpoint carries the threshold it was measured at, so "
+            "two deployments of the same weights at different values are two different "
+            "models and this is what distinguishes them."
+        ),
+    )
     runs: int = Field(description="Runs this process has been asked for.")
     queued: int = Field(description="Runs not yet finished.")
 

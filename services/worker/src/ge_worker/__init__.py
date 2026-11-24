@@ -5,7 +5,13 @@ run number. See :mod:`ge_worker.jobs` for the queue, :mod:`ge_worker.interpret`
 for the work, and :mod:`ge_worker.reviews` for what humans say about the result.
 """
 
-from ge_worker.interpret import InterpretRequest, Segmenter, interpret_image, segmenter_from
+from ge_worker.interpret import (
+    InterpretRequest,
+    ModelSegmenter,
+    Segmenter,
+    interpret_image,
+    segmenter_from,
+)
 from ge_worker.jobs import Job, JobQueue, JobStatus, JobStore
 from ge_worker.reviews import Decision, Review, ReviewStore
 
@@ -16,6 +22,7 @@ __all__ = [
     "JobQueue",
     "JobStatus",
     "JobStore",
+    "ModelSegmenter",
     "Review",
     "ReviewStore",
     "Segmenter",

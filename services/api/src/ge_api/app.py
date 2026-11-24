@@ -17,7 +17,9 @@ reading the 16A image alone takes half a minute (:mod:`ge_worker.jobs`).
 **The service refuses to interpret without a model.** With no checkpoint
 configured a run fails with a message saying exactly that, rather than falling
 back to something that is not the model. ``GET /health`` reports
-``model_available`` so this is visible before a client tries.
+``model_available`` so this is visible before a client tries, and
+``on_feature_threshold`` so a client can tell a tuned deployment from one
+reading the same weights at an untuned half.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from ge_contract import UncertaintyRecord
 from ge_worker.imagery import render_strip
 from ge_worker.interpret import (
     InterpretRequest,
+    ModelSegmenter,
     Segmenter,
     discard_upload,
     interpret_image,
@@ -92,6 +95,15 @@ class Services:
     @property
     def model_available(self) -> bool:
         return self.segmenter is not None
+
+    @property
+    def on_feature_threshold(self) -> float | None:
+        """The threshold the served checkpoint reads its mask at, if a model is loaded.
+
+        ``None`` covers both "no model" and a substituted segmenter, neither of
+        which has an operating point to report.
+        """
+        return self.segmenter.threshold if isinstance(self.segmenter, ModelSegmenter) else None
 
 
 def _load_experts_from_disk(well: str) -> list[Pick]:
@@ -165,6 +177,7 @@ def create_app(services: Services) -> FastAPI:
             status="ok",
             version=VERSION,
             model_available=services.model_available,
+            on_feature_threshold=services.on_feature_threshold,
             runs=services.store.count(),
             queued=services.store.count(JobStatus.QUEUED) + services.store.count(JobStatus.RUNNING),
         )

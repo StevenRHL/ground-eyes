@@ -13,6 +13,15 @@ rather than falling back to the edge detector and serving the result as if a
 model had produced it. GE-0018 established how differently those two read on
 real rock, and a client cannot tell them apart from the records.
 
+**A checkpoint is read at its own threshold.** The on-feature head is trained
+with the rare class weighted up by about thirty, so its sigmoid is not a
+calibrated probability and a half is nowhere near its break-even point:
+GE-0031 swept the same weights and held-out pixel F1 went from 0.370 at 0.5 to
+0.702 at 0.93. The threshold is therefore a property of the weights and is
+stored beside them, and :func:`segmenter_from` defaults to whatever the
+checkpoint recorded. Serving one value across every checkpoint would put most
+of them at the wrong operating point.
+
 **The confidences are not calibrated and the records say so.** ``confidence``
 on a fitted pick is azimuth coverage times support
 (:attr:`dipnet.fit.ransac.Candidate.confidence`), which is a score and not a
@@ -33,15 +42,15 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 import numpy.typing as npt
-from dipnet.model.predict import DEFAULT_THRESHOLD
 from ge_contract import UncertaintyRecord
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
     from dipnet.io.dlis import FmiImage
+    from dipnet.model.unet import DipNet
 
 __all__ = [
-    "DEFAULT_ON_FEATURE_THRESHOLD",
     "InterpretRequest",
+    "ModelSegmenter",
     "Segmenter",
     "discard_upload",
     "interpret_image",
@@ -52,9 +61,6 @@ log = logging.getLogger(__name__)
 
 SOURCE: Final = "dipnet"
 VERSION: Final = "0.1.0"
-
-DEFAULT_ON_FEATURE_THRESHOLD: Final = DEFAULT_THRESHOLD
-"""Re-exported from :mod:`dipnet.model.predict`, which is where it is decided."""
 
 Segmenter = Callable[["FmiImage"], npt.NDArray[np.int16]]
 """An image in, a per-pixel class mask out: 0 for background, else the class index."""
@@ -106,12 +112,39 @@ def discard_upload(request: InterpretRequest) -> None:
         log.warning("could not remove the uploaded copy at %s", request.dlis_path)
 
 
+@dataclass(frozen=True, slots=True)
+class ModelSegmenter:
+    """A checkpoint's network, plus the threshold it is being read at.
+
+    The threshold travels with the network rather than being passed at every
+    call, because it belongs to those weights and to no others: it is a
+    property of how skewed one particular on-feature head came out. Carrying
+    it here is also what lets ``GET /health`` say which operating point a
+    deployment is serving, so two services reading the same file differently
+    are telling two different stories and a client can see it.
+    """
+
+    network: DipNet
+    threshold: float
+    tuned: bool
+    """Did the checkpoint record a threshold, or is 0.5 a fallback it never measured?"""
+
+    def __call__(self, image: FmiImage) -> npt.NDArray[np.int16]:
+        from dipnet.model.predict import segment  # noqa: PLC0415
+
+        return segment(self.network, image, threshold=self.threshold)
+
+
 def segmenter_from(
     checkpoint: Path | None,
     *,
-    threshold: float = DEFAULT_ON_FEATURE_THRESHOLD,
-) -> Segmenter:
-    """A segmenter backed by a trained checkpoint.
+    threshold: float | None = None,
+) -> ModelSegmenter:
+    """A segmenter backed by a trained checkpoint, read at its own threshold.
+
+    ``threshold`` of ``None`` means "whatever the checkpoint recorded", which
+    is the only value that checkpoint was ever evaluated at. Pass a number to
+    override it; either way it is range-checked.
 
     Raises when there is no checkpoint. The service would rather refuse a run
     than serve picks from something that is not the model: GE-0018 measured how
@@ -124,20 +157,26 @@ def segmenter_from(
             "Train one with `uv run python -m dipnet.model.train` and point "
             "GROUND_EYES_CHECKPOINT at it."
         )
-    if not Path(checkpoint).exists():
-        raise FileNotFoundError(f"{checkpoint} does not exist")
-    if not 0.0 < threshold < 1.0:
+    path = Path(checkpoint)
+    if not path.exists():
+        raise FileNotFoundError(f"{path} does not exist")
+    if threshold is not None and not 0.0 < threshold < 1.0:
         raise ValueError(f"the on-feature threshold must be in (0, 1), got {threshold}")
 
-    from dipnet.model import load  # noqa: PLC0415
-    from dipnet.model.predict import segment  # noqa: PLC0415
+    from dipnet.model.train import load_checkpoint  # noqa: PLC0415
 
-    network = load(Path(checkpoint))
-
-    def run(image: FmiImage) -> npt.NDArray[np.int16]:
-        return segment(network, image, threshold=threshold)
-
-    return run
+    loaded = load_checkpoint(path)
+    if threshold is None and not loaded.tuned:
+        log.warning(
+            "%s recorded no threshold, so the model is being read untuned at %.2f. "
+            "Expect a mask several times too dense: on the same weights GE-0031 "
+            "measured held-out pixel F1 0.370 at 0.5 against 0.702 at the swept value.",
+            path,
+            loaded.threshold,
+        )
+    served = loaded.threshold if threshold is None else threshold
+    log.info("%s serving at an on-feature threshold of %.2f", path.name, served)
+    return ModelSegmenter(network=loaded.network, threshold=served, tuned=loaded.tuned)
 
 
 def interpret_image(
