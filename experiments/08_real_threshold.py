@@ -63,10 +63,11 @@ from dipnet.io.forge import ForgeDataError  # noqa: E402
 from dipnet.io.picks import Pick, load_picks  # noqa: E402
 from dipnet.io.registry import repo_root  # noqa: E402
 from dipnet.io.survey import Survey, read_survey  # noqa: E402
-from dipnet.model.predict import predict  # noqa: E402
+from dipnet.model.predict import Thresholds, predict  # noqa: E402
 from dipnet.model.train import load_checkpoint  # noqa: E402
 from dipnet.model.unet import DipNet  # noqa: E402
 from dipnet.synth import SynthConfig, generate_many  # noqa: E402
+from matplotlib.ticker import NullFormatter  # noqa: E402
 
 log = logging.getLogger("experiment-08")
 
@@ -78,21 +79,26 @@ DEFAULT_CHECKPOINT: Final = repo_root() / "models" / "dipnet-synthetic.pt"
 BLOCK_HEIGHT_M: Final = 2.0
 """Height of each scored block, matched to `05_first_real_eval.py` so the rows compare."""
 
-GRID: Final = (0.50, 0.70, 0.80, 0.85, 0.90, 0.93, 0.95, 0.97, 0.98, 0.99, 0.995, 0.999)
-"""Thresholds to try, and why they bunch at the top.
+GRID: Final = (0.50, 0.80, 0.93, 0.97, 0.99, 0.995, 0.998, 0.999, 0.9995, 0.9999, 0.99995)
+"""Thresholds to try, and why they are nearly all in the last per cent.
 
-Coarse below 0.9 because nothing there is a candidate: a probe over two blocks
-found the mask marking 26% of live pixels at 0.5, many times the density the
-generator draws (measured by :func:`generator_density` rather than quoted).
-Dense above 0.97 because that is where the mask finally thins, and because that
-probe got the fitter's `max_features` ceiling of 40 picks per block back at
-*every* threshold from 0.50 to 0.98 - so if the threshold moves the pick count
-at all it begins past 0.98, and a grid stopping there would have measured a
-flat line and called it a null.
+The grid was chosen in two passes, and the first one was nearly a wrong answer.
+A twelve-value grid spread from 0.50 to 0.999 found F1 flat at 0.054 from 0.50
+to 0.98 and still climbing at its top value - because the fitter returns its
+`max_features` ceiling of 40 features per block while the mask is dense, so
+thinning it changes *which* 40 survive and not how many. A grid that stopped at
+0.99, which is where any reasonable person would stop, would have measured that
+flat line and reported "the threshold does nothing on real rock".
 
-Twelve values, not the 95 in `dipnet.model.validate.THRESHOLD_GRID`: each one
-costs a RANSAC fit per block, about 1.5 seconds, where the pixel sweep that
-grid serves costs one array comparison.
+Extending past it found the opposite: the curve turns over at **0.9995**, where
+the mask is down to 0.7% of live pixels and the fitter is finally reporting
+what it found rather than what it was capped at. So the three low values are
+here to establish the flat region, and the rest resolve the only part of the
+range where the cut does anything.
+
+Eleven values, not the 95 in `dipnet.model.validate.THRESHOLD_GRID`: each one
+costs a RANSAC fit per block, and a fit on a dense mask takes over two seconds,
+where the pixel sweep that grid serves costs one array comparison.
 """
 
 DENSITY_STRIPS: Final = 24
@@ -121,10 +127,10 @@ class Reader:
     well: str
     blocks: tuple[DepthBlock, ...]
 
-    def strips(self) -> Iterator[tuple[int, DepthBlock, FmiImage]]:
+    def strips(self) -> Iterator[tuple[int, FmiImage]]:
         """Each block as a strip, numbered from one for the progress log."""
         for index, block in enumerate(self.blocks, start=1):
-            yield index, block, block_strip(self.image, self.survey, block)
+            yield index, block_strip(self.image, self.survey, block)
 
     @property
     def boundary_m(self) -> float:
@@ -284,7 +290,7 @@ def run_sweep(network: DipNet, context: Context, *, grid: tuple[float, ...]) -> 
     """Fit every threshold over every block, one forward pass per block."""
     sweep = Sweep(grid=grid)
     reader = context.reader
-    for index, _block, strip in reader.strips():
+    for index, strip in reader.strips():
         prediction = predict(network, strip)
         live = int(np.count_nonzero(prediction.live)) or 1
         for threshold in grid:
@@ -299,9 +305,16 @@ def run_sweep(network: DipNet, context: Context, *, grid: tuple[float, ...]) -> 
 
 
 def figure(outcome: Outcome) -> Path:
-    """What the threshold moves, and what it does not."""
+    """What the threshold moves, and what it does not.
+
+    Plotted against ``1 - threshold`` on a log axis, reversed so the threshold
+    still reads left to right. On a linear axis everything this run found
+    happens in the last two per cent of the width: the mask does not thin
+    enough to matter until 0.99, and the whole turnover sits between 0.998 and
+    0.99995. A linear plot of it is a flat line against a wall.
+    """
     scored = outcome.scored
-    thresholds = [row.threshold for row in scored]
+    thresholds = [1.0 - row.threshold for row in scored]
     fig, (top, bottom) = plt.subplots(2, 1, figsize=(7.5, 7.0), sharex=True)
 
     for label, values in (
@@ -335,8 +348,13 @@ def figure(outcome: Outcome) -> Path:
         label=f"the generator's {100 * outcome.generator_density:.1f}%",
     )
     bottom.set_ylabel("% of live pixels marked")
-    bottom.set_xlabel("on-feature threshold")
+    bottom.set_xlabel("on-feature threshold (log axis in 1 - threshold)")
     bottom.grid(alpha=0.3)
+    bottom.set_xscale("log")
+    bottom.invert_xaxis()
+    bottom.set_xticks(thresholds)
+    bottom.set_xticklabels([f"{row.threshold:g}" for row in scored], rotation=45, fontsize=7)
+    bottom.xaxis.set_minor_formatter(NullFormatter())
 
     counted = bottom.twinx()
     counted.plot(
@@ -523,7 +541,7 @@ def main(argv: list[str] | None = None) -> int:
     scored = tuple(sweep.at(threshold, expert, context=context) for threshold in grid)
     for row in scored:
         log.info(
-            "  %.3f: F1 %.3f (P %.3f R %.3f), %.1f%% of live px, %.1f features/block",
+            "  %-8.6g: F1 %.3f (P %.3f R %.3f), %.1f%% of live px, %.1f features/block",
             row.threshold,
             row.report.headline.f1,
             row.report.headline.precision,
@@ -543,9 +561,26 @@ def main(argv: list[str] | None = None) -> int:
         checkpoint=args.checkpoint,
         generator_density=generator_density(),
     )
+    stored = Thresholds.from_yaml().for_domain("real")
+    if stored is None:
+        log.warning(
+            "configs/predict.yaml stores no real-domain threshold; the best measured here "
+            "is %g and real runs are using whatever each checkpoint recorded",
+            outcome.best.threshold,
+        )
+    elif stored != outcome.best.threshold:
+        log.warning(
+            "configs/predict.yaml stores %g for real FMI but this sweep's best is %g - "
+            "one of them is out of date",
+            stored,
+            outcome.best.threshold,
+        )
+    else:
+        log.info("configs/predict.yaml's real threshold of %g still wins this sweep", stored)
+
     log.info("wrote %s", figure(outcome))
     log.info(
-        "best threshold %.3f at F1 %.3f; the fitter comes off its ceiling at %s",
+        "best threshold %.6g at F1 %.3f; the fitter comes off its ceiling at %s",
         outcome.best.threshold,
         outcome.best.report.headline.f1,
         outcome.escapes_at,

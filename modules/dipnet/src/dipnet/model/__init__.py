@@ -17,7 +17,13 @@ candidate cut (GE-0033); :func:`segment` is the one-call form.
 
 from dipnet.model.data import StripTensors, batches, normalise, tile, to_tensors
 from dipnet.model.losses import LossParts, LossWeights, masked_losses, soft_dice_loss
-from dipnet.model.predict import DEFAULT_THRESHOLD, Prediction, predict, segment
+from dipnet.model.predict import (
+    DEFAULT_THRESHOLD,
+    Prediction,
+    Thresholds,
+    predict,
+    segment,
+)
 from dipnet.model.train import (
     Checkpoint,
     TrainConfig,
@@ -49,6 +55,7 @@ __all__ = [
     "SegmentationScore",
     "StripTensors",
     "ThresholdSweep",
+    "Thresholds",
     "TrainConfig",
     "TrainResult",
     "assess",

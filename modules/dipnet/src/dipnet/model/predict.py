@@ -22,16 +22,31 @@ without a translation step.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 import numpy as np
 import numpy.typing as npt
+import yaml
+
+from dipnet.io.registry import repo_root
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
     from dipnet.io.dlis import FmiImage
     from dipnet.model.unet import DipNet
 
-__all__ = ["DEFAULT_THRESHOLD", "Prediction", "predict", "segment"]
+__all__ = [
+    "DEFAULT_THRESHOLD",
+    "DEFAULT_THRESHOLDS_PATH",
+    "DOMAINS",
+    "Prediction",
+    "Thresholds",
+    "predict",
+    "segment",
+]
+
+DEFAULT_THRESHOLDS_PATH: Final = repo_root() / "configs" / "predict.yaml"
+DOMAINS: Final = ("synthetic", "real")
 
 DEFAULT_THRESHOLD: Final = 0.5
 """Probability above which a pixel is called a feature, when nothing better is known.
@@ -59,6 +74,43 @@ written into the checkpoint beside them
 It stays because the checkpoints from before GE-0031 carry no threshold and are
 still the comparison every new number is quoted against.
 """
+
+
+@dataclass(frozen=True, slots=True)
+class Thresholds:
+    """On-feature thresholds by domain, from ``configs/predict.yaml``.
+
+    A checkpoint carries the threshold its weights were swept at, and that
+    threshold was swept on synthetic strips - the only data whose labels are
+    exact enough to sweep against. GE-0033 measured what it is worth on real
+    rock and the answer was: the two domains want values that are nowhere near
+    each other, so one number per checkpoint is one too few.
+
+    ``None`` for a domain means "use whatever the checkpoint recorded", which
+    is the right default for synthetic and a measured mistake for real FMI.
+    """
+
+    synthetic: float | None
+    real: float | None
+
+    @classmethod
+    def from_yaml(cls, path: Path | str = DEFAULT_THRESHOLDS_PATH) -> Thresholds:
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        return cls(
+            synthetic=_optional_threshold(raw.get("synthetic")),
+            real=_optional_threshold(raw.get("real")),
+        )
+
+    def for_domain(self, domain: str) -> float | None:
+        """The threshold for one domain, or ``None`` to defer to the checkpoint."""
+        if domain not in DOMAINS:
+            raise ValueError(f"domain must be one of {DOMAINS}, got {domain!r}")
+        return self.synthetic if domain == "synthetic" else self.real
+
+
+def _optional_threshold(value: float | str | None) -> float | None:
+    """A configured threshold, range-checked, or ``None`` to defer to the checkpoint."""
+    return None if value is None else _checked(float(value))
 
 
 def _checked(threshold: float) -> float:

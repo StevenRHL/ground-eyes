@@ -12,6 +12,7 @@ about an example.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 from pathlib import Path
 from typing import Any
@@ -241,3 +242,31 @@ class TestTheWriteUpRenders:
         )
         assert saturated.escapes_at == "nowhere in the swept range"
         assert "nowhere in the swept range" in experiment.note(saturated)
+
+
+class TestTheFigureDraws:
+    """Drawn after every block has been fitted, so a bug here costs the run.
+
+    The log axis is the part that can actually fail: it plots ``1 - threshold``,
+    which is zero for a threshold of exactly one and cannot be placed on a log
+    scale - and the tick labels are set from the same list, so a mismatch
+    between the two raises rather than drawing something wrong.
+    """
+
+    def test_it_writes_a_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        target = tmp_path / "sweep.png"
+        monkeypatch.setattr(experiment, "FIGURE_PATH", target)
+        outcome = TestTheWriteUpRenders.outcome(carried=True)
+        assert experiment.figure(outcome) == target
+        assert target.stat().st_size > 0
+
+    def test_a_single_threshold_sweep_still_draws(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # `--thresholds 0.99` is a legitimate run and leaves one point per line.
+        target = tmp_path / "one.png"
+        monkeypatch.setattr(experiment, "FIGURE_PATH", target)
+        full = TestTheWriteUpRenders.outcome(carried=True)
+        single = dataclasses.replace(full, scored=full.scored[:1], carried=None)
+        assert experiment.figure(single) == target
+        assert target.stat().st_size > 0

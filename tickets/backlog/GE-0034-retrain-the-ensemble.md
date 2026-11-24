@@ -20,6 +20,9 @@ re-record the real-16A row they produce.
       the stale `06-ensemble-test` row in `docs/results.md`
 - [ ] Each member read at its own threshold, not one value across the ensemble
       (`Ensemble.member_thresholds`, already built in GE-0031)
+- [ ] The **real** runs read `configs/predict.yaml`'s real-domain threshold
+      rather than each member's synthetic one (GE-0033), and the row says which
+      value it used
 - [ ] The calibration still fitted on the fine-tune block alone, and the review
       curve still reported on test blocks the calibrator never saw
 - [ ] Experiment 7 of MVP.md section 6.6 (review savings) restated against the
@@ -57,6 +60,19 @@ texture the real image has. Better members will not fix that; GE-0033 (fit the
 threshold on the reserved fine-tune block) and GE-0020 (pretraining) are what
 address it. Orientation on 16A stays at chance regardless, because GE-0026
 established no azimuth reference for that image.
+
+**GE-0033 changed what a real run should be read at.** Swept on the reserved
+fine-tune block, the same weights score pick F1 0.054 at the 0.93 a checkpoint
+carries and 0.273 at 0.9995, because the synthetic-swept value leaves the mask
+dense enough that the fitter returns its 40-feature cap in every block. The
+value is in `configs/predict.yaml` with its caveats; `dipnet.model.predict`
+has a `Thresholds` loader for it. Nothing reads it on a real run yet, and this
+ticket is the first that should - otherwise it will re-record the stale row at
+a threshold GE-0033 measured as five times worse.
+
+Note the two rows are not comparable as they stand: GE-0033's is one member
+un-grouped on 47 fine-tune blocks, this one is several members grouped into
+candidates on the test blocks.
 
 **Gotcha.** A training run writes to the checkpoint name in
 `configs/train.yaml`, so each member must be moved aside before the next run
