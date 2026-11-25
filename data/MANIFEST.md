@@ -42,9 +42,9 @@ and prints the result rather than assuming it is intact. Record digests with
 
 | File | Size | Required | sha256 | Contents |
 |---|---|---|---|---|
-| `SchlumbergerData.zip` | 267.72 MB | yes | not recorded | FMI run 3 logs (DLIS + XML) |
-| `58-32FMI_DLIS_XML2.zip` | 2.14 GB | optional | not recorded | FMI runs 1 and 2 logs (DLIS + XML) |
-| `University_of_Utah_MU_ESW1_FMI_HD_2226_7550ft_Dip_1stRun_Final.las` | 874.13 kB | yes | not recorded | FMI dip log, first run, LAS format |
+| `SchlumbergerData.zip` | 267.72 MB | yes | `f4b2cfcc0311e3744662aeefd6658efd78cc4c46cab111228306e2f7d19edf48` | FMI run 3 logs (DLIS + XML). The processed image covers 7390-7527 ft only - 41.76 m of hole - which is the whole of the unlabelled image data in the required files. Not 2226-7550 ft: that is the first run's dip log, below. |
+| `58-32FMI_DLIS_XML2.zip` | 2.14 GB | optional | not recorded | FMI runs 1 and 2 logs (DLIS + XML). Where the rest of the hole is: run 3 alone is 41.76 m. Needed by GE-0020 for pretraining volume, not by the domain-gap measurement, which wants a population and has 20 blocks without it. |
+| `University_of_Utah_MU_ESW1_FMI_HD_2226_7550ft_Dip_1stRun_Final.las` | 874.13 kB | yes | `6b68350baf60bd81abd907e4ea20af7ce10dcbc46fbc3241ea2189ea219f63e9` | FMI dip log, first run, LAS format, 2226-7550 ft. Dips, not an image: the depth range here is the widest in this dataset and belongs to no image file. |
 
 
 ## Utah FORGE: Updated FMI Fracture Log from Well 16A(78)-32

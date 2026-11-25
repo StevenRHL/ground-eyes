@@ -39,6 +39,7 @@ __all__ = [
     "PROCESSED_SUBDIR",
     "ForgeDataError",
     "dataset_dir",
+    "find_member",
     "processed_image_path",
     "raw_button_image_path",
     "unpack_processed_image",
@@ -97,7 +98,13 @@ def processed_image_path(*, registry: Registry | None = None) -> Path | None:
     return path if path.is_file() else None
 
 
-def _find_member(archive: zipfile.ZipFile, suffix: str) -> str:
+def find_member(archive: zipfile.ZipFile, suffix: str) -> str:
+    """The one member of ``archive`` whose name ends in ``suffix``.
+
+    Public because :mod:`dipnet.io.unlabelled` unpacks 58-32 the same way, and
+    the useful part is the error: a publisher who reorganises an archive should
+    get a message naming the archive and the suffix, not an IndexError.
+    """
     names = [name for name in archive.namelist() if name.endswith(suffix)]
     if not names:
         raise ForgeDataError(
@@ -135,14 +142,14 @@ def unpack_processed_image(*, registry: Registry | None = None, force: bool = Fa
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     with zipfile.ZipFile(outer[0]) as archive:
-        inner_name = _find_member(archive, _INNER_ARCHIVE_SUFFIX)
+        inner_name = find_member(archive, _INNER_ARCHIVE_SUFFIX)
         log.info("extracting %s", Path(inner_name).name)
         with tempfile.TemporaryDirectory(dir=destination.parent) as scratch:
             inner_path = Path(scratch) / Path(inner_name).name
             with archive.open(inner_name) as source, inner_path.open("wb") as sink:
                 shutil.copyfileobj(source, sink, length=16 * 1024 * 1024)
             with zipfile.ZipFile(inner_path) as inner:
-                image_name = _find_member(inner, _DLIS_SUFFIX)
+                image_name = find_member(inner, _DLIS_SUFFIX)
                 log.info("extracting %s", Path(image_name).name)
                 staged = Path(scratch) / "image.dlis"
                 with inner.open(image_name) as source, staged.open("wb") as sink:

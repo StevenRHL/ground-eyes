@@ -51,12 +51,41 @@ that matters:
    `unlabelled_wells`), so a texture statistic fitted there spends none of that
    budget.
 
-**What is known about the data.** 268.59 MB across the two required files, so
-no 2 GB decision to record. The optional `58-32FMI_DLIS_XML2.zip` (2.14 GB,
-runs 1 and 2) is **not** fetched: run 3 alone is 2226-7550 ft of hole, which is
-far more unlabelled texture than the pretraining needs, and the decision to
-leave it is recorded here rather than made silently. Fetch it only if coverage
-turns out to be short.
+**What is in the data, measured rather than assumed.** 268.59 MB across the two
+required files, so no 2 GB decision to record. But the coverage is far smaller
+than the file names suggest, and this is the finding to carry forward:
+
+`SchlumbergerData.zip` holds **run 3 only**, and its processed image is
+`University_of_Utah_MU-ESW1_FMI-HD_7390-7527ft_Run3.dlis` - 137 ft, which reads
+as **41.76 m** of hole (2252.47-2294.23 m MD), 16441 x 360 samples. The
+`2226_7550ft` in the LAS file name beside it is the *first* run's dip log, not
+this image's extent. Runs 1 and 2 - where the rest of the hole is - are in the
+optional `58-32FMI_DLIS_XML2.zip` (2.14 GB).
+
+So, split by what needs it:
+
+- **This ticket is fine on run 3.** At `BLOCK_HEIGHT_M = 2.0` m, 41.76 m gives
+  **20 blocks**, against 47 fine-tune, 60 test and 24 synthetic. That is a real
+  second-well population, which is all the ranked table needs.
+- **GE-0020 is not.** 42 m of unlabelled texture is *less* than 16A's own 100 m
+  fine-tune block, and MAE pretraining is the thing that wants volume. Fetching
+  the 2.14 GB archive is therefore GE-0020's decision to record under MVP.md
+  section 11, not this ticket's, and its Notes should say so.
+
+**And the pad geometry differs between the two wells**, which matters for the
+table rather than being trivia. 58-32's run 3 comes back at a live fraction of
+**0.662** against 16A's 0.509: FMI-HD on wireline is not 16A's through-bit
+tool. Two consequences:
+
+1. `live fraction` is a control precisely because it is tool geometry, and it
+   now varies across the real population by far more than it ever differed
+   from the generator. GE-0035 flagged that the control ranked first (-5.16)
+   only because every block of *one* well has nearly the same coverage.
+2. Every standardised difference will therefore **shrink**, because the unit is
+   the within-real spread and a second tool widens it. That is the comparison
+   working, not breaking: a difference smaller than the variation between two
+   real wells is not something a generator should be asked to match. Expect the
+   headline magnitudes to fall and say why in the row.
 
 **The risk, and it is the whole ticket.** 58-32 is a wireline FMI, not 16A's
 through-bit tool, so its DLIS channel names will differ.

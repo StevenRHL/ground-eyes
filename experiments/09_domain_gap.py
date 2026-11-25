@@ -53,7 +53,7 @@ from dipnet.eval.splits import (  # noqa: E402
     load_splits,
     overlap,
 )
-from dipnet.io import forge  # noqa: E402
+from dipnet.io import forge, unlabelled  # noqa: E402
 from dipnet.io.dlis import ABSENT_VALUES, FmiImage, ReadOptions, read_fmi  # noqa: E402
 from dipnet.io.forge import ForgeDataError  # noqa: E402
 from dipnet.io.picks import LABEL_MAP, load_picks  # noqa: E402
@@ -276,6 +276,44 @@ def real_blocks(image: FmiImage, split: Split, *, count: int | None) -> tuple[De
     picks = list(load_picks(split.well))
     md_range = overlap(image.md_range_m, split.logged_md_range_m(picks))
     return split.blocks(md_range, BLOCK_HEIGHT_M, count=count)
+
+
+def unlabelled_samples(
+    config: DomainConfig,
+    *,
+    network: DipNet | None = None,
+    thresholds: Mapping[str, float] | None = None,
+    count: int | None = None,
+) -> list[Sample]:
+    """Well 58-32's blocks, measured and read exactly as 16A's are.
+
+    Empty if the well is not downloaded, which is a legitimate run rather than
+    a failure: this is what GE-0035 had, and the write-up says so in that case
+    instead of quietly describing one well as though it were rock in general.
+
+    No survey and no picks are involved. 58-32 publishes a dip log but no
+    image-registered pick table, and nothing measured here needs either: the
+    statistics read what `normalise` returns.
+    """
+    try:
+        image = unlabelled.read_image()
+    except ForgeDataError as error:
+        log.warning("%s; measuring 16A alone", error)
+        return []
+    blocks = unlabelled.strips(image, BLOCK_HEIGHT_M, count=count)
+    log.info("measuring %d real-%s block(s)", len(blocks), unlabelled.WELL)
+    return [
+        Sample(
+            population=f"real-{unlabelled.WELL}",
+            stats=measure(strip, config),
+            responses=(
+                respond(network, strip, thresholds=thresholds)
+                if network is not None and thresholds
+                else {}
+            ),
+        )
+        for strip in blocks
+    ]
 
 
 def synthetic_samples(
@@ -980,6 +1018,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
     parser.add_argument("--test-blocks", type=int, default=DEFAULT_TEST_BLOCKS)
     parser.add_argument("--synthetic-strips", type=int, default=SYNTHETIC_STRIPS)
+    parser.add_argument(
+        "--unlabelled-blocks",
+        type=int,
+        default=None,
+        help="cap 58-32's blocks; the default takes all 20 that run 3 holds",
+    )
     parser.add_argument("--no-record", action="store_true")
     args = parser.parse_args(argv)
 
@@ -1032,6 +1076,15 @@ def main(argv: list[str] | None = None) -> int:
             )
             if index % 20 == 0 or index == len(blocks):
                 log.info("  %d/%d", index, len(blocks))
+
+    samples.extend(
+        unlabelled_samples(
+            config,
+            network=checkpoint.network if checkpoint is not None else None,
+            thresholds=cuts,
+            count=args.unlabelled_blocks,
+        )
+    )
 
     log.info("generating %d synthetic strip(s)", args.synthetic_strips)
     samples.extend(

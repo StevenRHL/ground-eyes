@@ -39,23 +39,27 @@ from typing import Final
 import numpy as np
 from openpyxl import Workbook, load_workbook
 
-from dipnet.io import forge
+from dipnet.io import forge, unlabelled
 from dipnet.io.dlis import ABSENT_VALUES, AzimuthReference, FmiImage, ReadOptions, read_fmi
 from dipnet.io.picks import FEET_TO_M, PickTable, load_16a_picks, load_picks
 from dipnet.io.registry import repo_root
 from dipnet.io.survey import Survey, read_survey
 
 __all__ = [
+    "IMAGE_5832_FIXTURE",
+    "IMAGE_5832_WINDOW_M",
     "IMAGE_FIXTURE",
     "IMAGE_WINDOW_M",
     "LAS_DATA_ROWS",
     "WINDOW_PICKS_FIXTURE",
+    "load_5832_image_fixture",
     "load_image_fixture",
     "load_survey_fixture",
     "load_window_picks",
     "main",
     "write_16a_fixture",
     "write_16b_fixture",
+    "write_5832_image_fixture",
     "write_image_fixture",
     "write_window_picks_fixture",
 ]
@@ -65,6 +69,7 @@ LAS_DATA_ROWS: Final = 9
 """Enough rows to include at least one induced pick alongside the conductive ones."""
 
 IMAGE_FIXTURE: Final = FIXTURE_DIR / "16a_image_window.npz"
+IMAGE_5832_FIXTURE: Final = FIXTURE_DIR / "5832_image_window.npz"
 WINDOW_PICKS_FIXTURE: Final = FIXTURE_DIR / "16a_window_picks.xlsx"
 
 IMAGE_WINDOW_M: Final = (3226.0, 3231.0)
@@ -74,6 +79,16 @@ Chosen because it is the densest five metres of picks in the well and sits in
 the strongly deviated section (about 68 degrees), so a test that ignores the
 borehole frame fails here rather than passing by luck. Pinned rather than
 recomputed, so regenerating the fixture gives the same bytes.
+"""
+
+IMAGE_5832_WINDOW_M: Final = (2270.0, 2274.0)
+"""The cropped interval of well 58-32, in metres MD.
+
+Four metres rather than 16A's five, because this image is 360 columns at 66%
+pad coverage against 16A's 51% - more live pixels per row, so the same number
+of bytes buys less depth. Taken from the middle of run 3's 41.76 m so the crop
+is not the first or last block, which are where a tool is still settling.
+Pinned rather than recomputed, so regenerating the fixture gives the same bytes.
 """
 
 _WELL_16A: Final = "16A(78)-32"
@@ -218,6 +233,48 @@ def write_image_fixture(target: Path = IMAGE_FIXTURE) -> Path:
     return target
 
 
+def write_5832_image_fixture(target: Path = IMAGE_5832_FIXTURE) -> Path:
+    """Crop :data:`IMAGE_5832_WINDOW_M` out of well 58-32's image and save it.
+
+    The same archive as :func:`write_image_fixture` and deliberately thinner:
+    no survey arrays, because 58-32 is unlabelled data and nothing that reads
+    it needs a hole diameter to turn an amplitude into a dip (see
+    :mod:`dipnet.io.unlabelled`). Pixels stay at full `float32`.
+    """
+    image = unlabelled.read_image()
+    start, stop = IMAGE_5832_WINDOW_M
+    window = image.crop(start, stop)
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        target,
+        image=window.image.astype(np.float32),
+        depth_m=window.depth_m,
+        azimuth_deg=window.azimuth_deg,
+        pad_mask=window.pad_mask,
+        well=window.well,
+        azimuth_reference=str(window.azimuth_reference),
+        source=unlabelled.IMAGE_NAME,
+        licence="CC BY 4.0, Utah FORGE; see data/MANIFEST.md",
+    )
+    return target
+
+
+def load_5832_image_fixture(path: Path = IMAGE_5832_FIXTURE) -> FmiImage:
+    """The committed 58-32 window, as :func:`dipnet.io.unlabelled.read_image` returns it."""
+    with np.load(path, allow_pickle=False) as held:
+        return FmiImage(
+            image=held["image"].astype(np.float64),
+            depth_m=held["depth_m"],
+            azimuth_deg=held["azimuth_deg"],
+            pad_mask=held["pad_mask"],
+            azimuth_reference=AzimuthReference(str(held["azimuth_reference"])),
+            well=str(held["well"]),
+            hole_diameter_m=None,
+            source_path=path,
+        )
+
+
 def write_window_picks_fixture(target: Path = WINDOW_PICKS_FIXTURE) -> Path:
     """The published 16A picks inside the image window, in the published format."""
     table = load_picks(_WELL_16A)
@@ -286,6 +343,7 @@ def main() -> int:
         write_16b_fixture(FIXTURE_DIR / "16b_picks_head.las"),
         write_window_picks_fixture(),
         write_image_fixture(),
+        write_5832_image_fixture(),
     ):
         print(f"wrote {target} ({target.stat().st_size} bytes)")
     return 0

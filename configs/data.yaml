@@ -33,22 +33,27 @@ datasets:
       of Utah. https://doi.org/10.15121/1464529'
     files:
     - name: SchlumbergerData.zip
-      description: FMI run 3 logs (DLIS + XML)
+      description: 'FMI run 3 logs (DLIS + XML). The processed image covers 7390-7527 ft
+        only - 41.76 m of hole - which is the whole of the unlabelled image data in the required
+        files. Not 2226-7550 ft: that is the first run''s dip log, below.'
       url: https://gdr.openei.org/files/1076/SchlumbergerData.zip
       size_bytes: 267720000
-      sha256: null
+      sha256: "f4b2cfcc0311e3744662aeefd6658efd78cc4c46cab111228306e2f7d19edf48"
       required: true
     - name: 58-32FMI_DLIS_XML2.zip
-      description: FMI runs 1 and 2 logs (DLIS + XML)
+      description: 'FMI runs 1 and 2 logs (DLIS + XML). Where the rest of the hole is: run 3
+        alone is 41.76 m. Needed by GE-0020 for pretraining volume, not by the domain-gap
+        measurement, which wants a population and has 20 blocks without it.'
       url: https://gdr.openei.org/files/1076/58-32FMI_DLIS_XML2.zip
       size_bytes: 2140000000
       sha256: null
       required: false
     - name: University_of_Utah_MU_ESW1_FMI_HD_2226_7550ft_Dip_1stRun_Final.las
-      description: FMI dip log, first run, LAS format
+      description: 'FMI dip log, first run, LAS format, 2226-7550 ft. Dips, not an image: the
+        depth range here is the widest in this dataset and belongs to no image file.'
       url: https://gdr.openei.org/files/1076/University_of_Utah_MU_ESW1_FMI_HD_2226_7550ft_Dip_1stRun_Final.las
       size_bytes: 874130
-      sha256: null
+      sha256: "6b68350baf60bd81abd907e4ea20af7ce10dcbc46fbc3241ea2189ea219f63e9"
       required: true
   forge-16a-picks:
     title: 'Utah FORGE: Updated FMI Fracture Log from Well 16A(78)-32'

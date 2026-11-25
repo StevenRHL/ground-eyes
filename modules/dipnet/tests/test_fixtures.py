@@ -21,10 +21,13 @@ from dipnet.eval import EvalConfig, evaluate, pick_spacing
 from dipnet.eval.alignment import AlignmentConfig, align_picks, apparent_plane, normalised_ranks
 from dipnet.io.fixtures import (
     _FIXTURE_EPOCH,
+    IMAGE_5832_FIXTURE,
+    IMAGE_5832_WINDOW_M,
     IMAGE_FIXTURE,
     IMAGE_WINDOW_M,
     WINDOW_PICKS_FIXTURE,
     _save_workbook,
+    load_5832_image_fixture,
     load_image_fixture,
     load_survey_fixture,
     load_window_picks,
@@ -63,6 +66,24 @@ MIN_HOLE_D_M, MAX_HOLE_D_M = 0.2, 0.3
 class TestTheFixturesThemselves:
     def test_the_image_fixture_is_small_enough_to_commit(self) -> None:
         assert IMAGE_FIXTURE.stat().st_size < MAX_FIXTURE_BYTES
+
+    def test_the_58_32_fixture_is_small_enough_to_commit(self) -> None:
+        assert IMAGE_5832_FIXTURE.stat().st_size < MAX_FIXTURE_BYTES
+
+    def test_the_58_32_image_covers_the_window_it_claims(self) -> None:
+        image = load_5832_image_fixture()
+        start, stop = IMAGE_5832_WINDOW_M
+        low, high = image.md_range_m
+        assert start <= low < high < stop
+        assert image.image.shape[1] == EXPECTED_COLUMNS
+
+    def test_the_58_32_image_keeps_its_pad_gaps(self) -> None:
+        # FMI-HD on wireline covers more of the wall than 16A's through-bit
+        # tool - 66% against 51% - so this asserts gaps exist, not that the
+        # coverage matches the other well's.
+        image = load_5832_image_fixture()
+        assert 0.0 < image.coverage < 1.0
+        assert np.isnan(image.image[~image.pad_mask]).all()
 
     def test_the_image_covers_the_window_it_claims(self) -> None:
         image = load_image_fixture()
