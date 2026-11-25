@@ -244,9 +244,7 @@ class Outcome:
         return f"{min(free):g}" if free else "nowhere in the swept range"
 
 
-def generator_density(
-    config: SynthConfig | None = None, *, strips: int = DENSITY_STRIPS
-) -> float:
+def generator_density(config: SynthConfig | None = None, *, strips: int = DENSITY_STRIPS) -> float:
     """Share of live pixels the generator's own class mask marks.
 
     This is the density the network was trained to reproduce, so it is the line
