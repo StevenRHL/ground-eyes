@@ -7,14 +7,16 @@ not to the network.
 **What changed in GE-0036.** When GE-0041 wrote these tests, the committed
 generator drew `bed_boundary` and `conductive_fracture` with identical pixel
 distributions, and the ceiling was 0.771 with that class at 0.000 achievable
-recall. `features.class_thickness_m` now draws beds at 0.05-0.4 m against
-every fracture's 0.002-0.02 m, so the class is identifiable from its own
-pixels and the ceiling is 0.901.
+recall. GE-0041 left two fixes open; GE-0036 measured both and **dropped the
+class from what the generator draws**, because drawing beds properly tripled
+the generator's own mask density and that density is the diagnostic the whole
+sim-to-real program turns on. The committed ceiling is now 0.884 with no
+unlearnable class.
 
-The invariant worth protecting is **not** that the committed generator is
-broken - it is that a class drawn like another is unlearnable *and the ceiling
-detects it*. So GE-0041's measurement is kept below as a regression test on a
-config built without the override, which is what the generator used to be.
+The invariant worth protecting is **not** any particular committed value - it
+is that a class drawn like another is unlearnable *and the ceiling detects
+it*. So GE-0041's generator is rebuilt explicitly below, rather than derived
+from the committed config, and its 0.771 stays under test.
 """
 
 from __future__ import annotations
@@ -36,16 +38,46 @@ def config() -> SynthConfig:
     return SynthConfig.from_yaml()
 
 
-def without_class_ranges() -> SynthConfig:
-    """The generator as it was before GE-0036: every class drawn alike.
+def ge0041_generator() -> SynthConfig:
+    """The generator GE-0041 measured: four classes, every one drawn alike.
 
-    What GE-0041 measured. Kept so the mechanism stays under test without
-    relying on the committed file carrying the defect.
+    Built explicitly rather than derived from the committed config, which no
+    longer draws `bed_boundary` at all. This is the configuration the
+    published 0.771 describes, so a reader checking that number can get it
+    back.
     """
     base = config()
     return dataclasses.replace(
         base,
-        features=dataclasses.replace(base.features, class_thickness_m={}, class_contrast={}),
+        features=dataclasses.replace(
+            base.features,
+            class_weights={
+                "bed_boundary": 0.15,
+                "conductive_fracture": 0.5,
+                "resistive_fracture": 0.25,
+                "induced_fracture": 0.1,
+            },
+            class_thickness_m={},
+            class_contrast={},
+        ),
+    )
+
+
+def beds_drawn_as_beds() -> SynthConfig:
+    """The fix GE-0036 measured and rejected: beds drawn with bed-like ranges.
+
+    Kept under test because the rejection was on mask density, not on the
+    ceiling - the ceiling it reaches is genuinely higher, and the per-class
+    machinery that makes it work is still live code.
+    """
+    base = ge0041_generator()
+    return dataclasses.replace(
+        base,
+        features=dataclasses.replace(
+            base.features,
+            class_thickness_m={"bed_boundary": (0.05, 0.4)},
+            class_contrast={"bed_boundary": (0.05, 0.35)},
+        ),
     )
 
 
@@ -64,26 +96,35 @@ class TestTheCommittedGeneratorHasACeiling:
         # rest of this module is about history.
         assert ceiling(config()).accuracy < PERFECT
 
-    def test_bed_boundary_is_now_recoverable(self) -> None:
-        # GE-0036 gave it bed-like thickness, which overlaps no fracture's, so
-        # it is identifiable from its own pixels. This is the assertion that
-        # replaced GE-0041's measurement of the same class at 0.000.
-        measured = ceiling(config())
-        assert measured.recall["bed_boundary"] == pytest.approx(PERFECT)
-        assert "bed_boundary" not in measured.unlearnable()
+    def test_no_class_it_draws_is_unlearnable(self) -> None:
+        # The point of the GE-0036 decision: every class the generator draws
+        # is one a classifier could in principle recover.
+        assert ceiling(config()).unlearnable() == []
 
-    def test_a_class_drawn_like_another_is_still_unlearnable(self) -> None:
-        # GE-0041's finding, kept as a regression test on the mechanism rather
-        # than on the committed file: strip the per-class ranges and the class
-        # becomes unrecoverable again, exactly as measured then.
-        measured = ceiling(without_class_ranges())
+    def test_bed_boundary_is_not_drawn_at_all(self) -> None:
+        # Dropped rather than drawn: FORGE is granite and neither real well
+        # holds a bedding pick, and drawing beds tripled the generator's own
+        # mask density, which is the sim-to-real diagnostic.
+        assert "bed_boundary" not in config().features.class_weights
+
+    def test_a_class_drawn_like_another_is_unlearnable(self) -> None:
+        # GE-0041's finding, kept as a regression test on the mechanism.
+        measured = ceiling(ge0041_generator())
         assert measured.recall["bed_boundary"] == pytest.approx(0.0)
         assert "bed_boundary" in measured.unlearnable()
 
-    def test_the_ceiling_it_used_to_have_is_still_reproducible(self) -> None:
+    def test_the_ceiling_ge0041_published_is_still_reproducible(self) -> None:
         # 0.771, the number GE-0041 published and GE-0034 was told to quote
         # against. A reader checking that row must be able to get it back.
-        assert ceiling(without_class_ranges()).accuracy == pytest.approx(0.771, abs=0.001)
+        assert ceiling(ge0041_generator()).accuracy == pytest.approx(0.771, abs=0.001)
+
+    def test_dropping_the_class_raises_the_ceiling(self) -> None:
+        assert ceiling(config()).accuracy > ceiling(ge0041_generator()).accuracy
+
+    def test_drawing_beds_as_beds_would_raise_it_further(self) -> None:
+        # Recorded because it is why the decision needed a second criterion:
+        # on the ceiling alone, the rejected option wins.
+        assert ceiling(beds_drawn_as_beds()).accuracy > ceiling(config()).accuracy
 
     def test_resistive_is_fully_recoverable(self) -> None:
         # It is the one class with its own polarity, so it is the control: if
@@ -112,7 +153,7 @@ class TestWhatTheCeilingRespondsTo:
         # One of the two fixes GE-0041 offered: stop drawing a class that
         # cannot be told apart from another. Measured against the generator
         # that still has the confusion, since the committed one no longer does.
-        confused = without_class_ranges()
+        confused = ge0041_generator()
         before = ceiling(confused).accuracy
         after = ceiling(
             dataclasses.replace(
@@ -130,7 +171,7 @@ class TestWhatTheCeilingRespondsTo:
         assert after > before
 
     def test_a_larger_share_of_an_unlearnable_class_lowers_it(self) -> None:
-        confused = without_class_ranges()
+        confused = ge0041_generator()
         worse = ceiling(
             dataclasses.replace(
                 confused,
@@ -147,26 +188,11 @@ class TestWhatTheCeilingRespondsTo:
         ).accuracy
         assert worse < ceiling(confused).accuracy
 
-    def test_a_larger_share_of_a_separable_class_raises_it(self) -> None:
-        # The other direction, and the one GE-0036 created: now that beds are
-        # drawn as beds, more of them is more of a class that is perfectly
-        # recoverable.
-        assert (
-            ceiling(
-                weighted(
-                    bed_boundary=0.45,
-                    conductive_fracture=0.5,
-                    resistive_fracture=0.25,
-                    induced_fracture=0.1,
-                )
-            ).accuracy
-            > ceiling(config()).accuracy
-        )
-
-    def test_giving_a_class_its_own_thickness_is_what_raised_the_ceiling(self) -> None:
-        # The GE-0036 fix, isolated: the only difference between these two
-        # configs is `class_thickness_m`.
-        assert ceiling(config()).accuracy > ceiling(without_class_ranges()).accuracy
+    def test_giving_a_class_its_own_thickness_makes_it_recoverable(self) -> None:
+        # The per-class machinery, isolated: the only difference between these
+        # two configs is `class_thickness_m`.
+        assert ceiling(beds_drawn_as_beds()).recall["bed_boundary"] == pytest.approx(PERFECT)
+        assert ceiling(ge0041_generator()).recall["bed_boundary"] == pytest.approx(0.0)
 
     def test_a_generator_drawing_only_separable_classes_has_no_ceiling(self) -> None:
         # Resistive is separable by polarity and induced by its artefact path,

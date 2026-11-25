@@ -74,36 +74,47 @@ features:
   # fade out; a trace that always spans the full 360 degrees would teach the
   # model that a partial sinusoid is not a fracture.
   visible_fraction: [0.45, 1.0]
+  # --- `bed_boundary` is no longer drawn (GE-0041, decided in GE-0036) --------
+  #
+  # GE-0041 measured the generator capping every type accuracy this project
+  # can report at 0.771, with `bed_boundary` at 0.000 achievable recall.
+  # `_draw_feature` reads the label for exactly one thing - the polarity - so a
+  # bed and a conductive fracture came out pixel-identical: same sign, same
+  # thickness, same contrast, same dip, same visibility. No classifier
+  # separates two classes with identical likelihoods.
+  #
+  # GE-0041 left two fixes open. **This is the second one, and the first was
+  # tried and measured first**, which is why the reasoning is recorded at
+  # length rather than asserted.
+  #
+  # Drawing beds properly - giving the class the bed-like thickness and
+  # contrast ranges under `background` - does raise the ceiling further, to
+  # 0.901 against 0.884 for dropping it. It was rejected anyway, on a number
+  # neither option's advocates had looked at: a bed is 10-20x thicker than a
+  # fracture, so drawing 15% of features as beds raises the generator's **own
+  # class-mask density from 3.79% to 12.98% of live pixels**.
+  #
+  # That is not a detail, it is the diagnostic the whole sim-to-real program
+  # turns on. GE-0031 and GE-0048 measured real 16A at 11.6% against this
+  # generator's 4%, and ADR 0003 exists because of that gap. A generator
+  # marking 12.98% would make the two coincide - and a network trained to mark
+  # 13% of pixels would mark about that on real rock, so the gap would read as
+  # closed while the training distribution had become *less* like the rock.
+  #
+  # And it is less like the rock. FORGE is crystalline granite;
+  # `docs/pick-conventions.md` records that neither real well holds a single
+  # bedding pick. Drawing 15% thick beds into granite is the opposite of what
+  # ADR 0003 is for.
+  #
+  # So the class is dropped from what the generator *draws*. `libs/contract`
+  # keeps all four classes - this changes no interface and needs no ADR - and
+  # the per-class range machinery stays in `FeatureConfig` because
+  # `identifiability.ceiling` needs it to be correct in general, and because a
+  # sedimentary generator would want it the moment one is built.
   class_weights:
-    bed_boundary: 0.15
     conductive_fracture: 0.5
     resistive_fracture: 0.25
     induced_fracture: 0.1
-
-  # --- Per-class drawing (GE-0041, carried into GE-0036) ----------------------
-  #
-  # Without these, `bed_boundary` was undrawable. `_draw_feature` reads the
-  # label for exactly one thing - the polarity - so a bed and a conductive
-  # fracture came out pixel-identical: same sign, same thickness, same
-  # contrast, same dip, same visibility. Two classes with identical
-  # likelihoods cannot be separated by any classifier, so the generator capped
-  # **every** type accuracy this project reports at 0.771, with `bed_boundary`
-  # at 0.000 achievable recall - measured in experiment 10, not inferred.
-  #
-  # The ranges below are the bed-like ones already in this file under
-  # `background`, and the decision recorded in GE-0036 is to draw the class
-  # properly rather than drop it: `libs/contract` promises four classes, and a
-  # class the generator cannot teach is one the API would never return. Beds
-  # are also genuinely thicker and lower-contrast than fractures, so this is
-  # what the geology says rather than a way to move a metric.
-  #
-  # Thickness is what carries the separation: [0.05, 0.4] does not overlap the
-  # [0.002, 0.02] every other class is drawn from, so a bed is identifiable
-  # from its own pixels.
-  class_thickness_m:
-    bed_boundary: [0.05, 0.4]
-  class_contrast:
-    bed_boundary: [0.05, 0.35]
 
 artefacts:
   pad_gaps:
