@@ -12,6 +12,22 @@ for that run, which is not the same as zero.
 granite at a geothermal site, not a sedimentary oil reservoir, and neither well
 contains a single bed-boundary pick (see `docs/pick-conventions.md`).
 
+**Three model rows below are void, and the table cannot show it.** ADR 0003
+decision 6 voids a synthetic row when the generator changes, and GE-0036
+changed it twice. `07-model-synthetic`, `07-fit-and-accuracy` and
+`06-ensemble-test` all describe a model trained on the by-eye generator -
+fingerprint `a9f9c01d`, which `experiments/12_generator_probe.py` rebuilds and
+a test pins - and nothing in the summary table marks them. Read them as history
+until a retrain on the committed generator regenerates them. The real-data rows
+beside them (`05-hough-real`, `05-edge-ransac-real`, `08-real-threshold`) are
+not affected: the classical baselines never saw a generated strip, and
+`08-real-threshold` reports a threshold fitted on real rock.
+
+This notice has a lifetime. Whatever regenerates those three rows removes it,
+which is why it is written here by hand rather than into
+`dipnet.eval.results.results_header()` - that only ever writes a fresh
+document.
+
 ## Summary
 
 <!-- results-table -->
