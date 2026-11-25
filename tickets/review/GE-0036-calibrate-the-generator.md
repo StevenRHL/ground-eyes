@@ -310,3 +310,53 @@ would have discovered only after spending all of it. Whatever replaces the
 noise model should be probed the same way before it is trusted, and
 `experiments/12_generator_probe.py` is reusable for exactly that: two
 generators in, a density curve and a verdict out.
+
+## Handoff
+
+**What this ticket achieved, and it is not what it set out to.** The goal was
+to fit the generator, retrain on it, and report what that buys on real 16A.
+The fit is done and committed; the retrain did not run; and what the fit buys
+on real 16A is **measured and negative**. That is a complete answer to the
+ticket's question rather than an abandoned attempt, which is why it closes.
+
+**Done.**
+- `11-generator-fit`: 7 of 8 statistics inside tolerance, cost 21.81 to 2.70.
+  `background.fractal_amplitude` 1.6 and `fractal_gain` 0.6 for the third time
+  across three feature mixes; `button_noise.sigma` accepted at 0.02 on the
+  first split-half agreement it has ever produced.
+- `bed_boundary` dropped from what the generator draws, on mask density rather
+  than on the ceiling, with GE-0041's remaining ceiling criteria met.
+- `10-type-identifiability` re-recorded at 0.884, with a write-up that no
+  longer has a paragraph about a class that no longer exists.
+- `01-hough-synthetic` and `05-*-real` re-run; the hard-coded F1 0.731 is gone
+  from experiment 5's published prose.
+- `12-generator-probe`, new, and the thing worth keeping: two matched
+  1,500-step runs, a density curve, and a decision rule written before the run.
+- The three void model rows are marked void in `docs/results.md`.
+
+**Not done, carried to GE-0049 rather than dropped.** The retrain, the
+ablation, the per-class type accuracy on a trained model, the real-16A rescore
+and the `geo-advisor` read. Every one needs a generator worth spending 2.5
+hours on, and the probe measured that this is not one. They are copied verbatim
+into GE-0049 the way GE-0041's were copied into this ticket.
+
+**Gotchas for whoever picks this up.**
+- `experiments/05_first_real_eval.py` still has no `model_predictor`. No
+  checkpoint has ever been scored through experiment 5. GE-0049 carries it.
+- `03-depth-tolerance`'s synthetic columns are void under decision 6 and were
+  not re-run. The 0.2 m headline tolerance it chose was bound by the *real*
+  fixture at 0.91 against synthetic's 1.00, so the choice survives a generator
+  change for a reason that can be checked - but re-running it re-opens the
+  tolerance every row in `docs/results.md` is quoted at, so it needs its own
+  ticket if anyone wants it regenerated.
+- The two probe checkpoints are `models/ge0036-probe-{before,after}.pt` and
+  both record their generator. `--score-only` re-scores them without training;
+  `--from-json` re-decides and redraws from `docs/data/generator-probe.json`
+  in under two seconds. A killed run cost nothing because of this.
+- `models/ge0031-synthetic-seed0.pt` was not touched. It is still the
+  before-picture for the whole sim-to-real program.
+
+**Sequencing.** GE-0020's pretraining is now the only live lever on the
+sim-to-real gap and should run next; GE-0049 is the generator's own next move
+and is an ADR before it is a run. GE-0034 still waits for a model worth
+retraining an ensemble of.
