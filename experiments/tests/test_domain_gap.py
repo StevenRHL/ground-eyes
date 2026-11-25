@@ -14,12 +14,14 @@ write-up, which is reached only after every block has been measured.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import math
 from typing import Any
 
 import pytest
 from dipnet.eval.domain import StripStats
+from dipnet.synth import SynthConfig
 
 experiment = importlib.import_module("09_domain_gap")
 
@@ -476,10 +478,34 @@ class TestSilenceIsNotAlwaysAFailure:
             for index in range(3)
         ]
 
+    @staticmethod
+    def drawing_beds() -> Any:  # noqa: ANN401
+        """A generator that still draws `bed_boundary`, as this one did before GE-0036.
+
+        Needed because the committed generator draws only published classes
+        now, so the two "drawn but absent from the rock" branches cannot be
+        reached from it at all.
+        """
+        base = SynthConfig.from_yaml()
+        return dataclasses.replace(
+            base,
+            features=dataclasses.replace(
+                base.features,
+                class_weights={
+                    "bed_boundary": 0.15,
+                    "conductive_fracture": 0.5,
+                    "resistive_fracture": 0.25,
+                    "induced_fracture": 0.1,
+                },
+            ),
+        )
+
     def test_a_class_absent_from_the_rock_but_drawn_and_found_on_synthetic(self) -> None:
         # The head is responding to the domain: it predicts the class where it
         # exists and declines it where it does not.
-        body = experiment._silence_sentence(self.samples("bed_boundary") + self.synthetic(None))
+        body = experiment._silence_sentence(
+            self.samples("bed_boundary") + self.synthetic(None), synth=self.drawing_beds()
+        )
         assert "responding to the domain" in body
         assert "right on real rock for a reason" in body
 
@@ -488,12 +514,27 @@ class TestSilenceIsNotAlwaysAFailure:
     ) -> None:
         # What the real data shows: silent on real AND on synthetic, where the
         # generator draws it. Correct on granite by coincidence.
+        # Measured against a generator that draws the class, since the
+        # committed one no longer does - a class it never draws is a different
+        # case, in the test below.
         body = experiment._silence_sentence(
-            self.samples("bed_boundary") + self.synthetic("bed_boundary")
+            self.samples("bed_boundary") + self.synthetic("bed_boundary"),
+            synth=self.drawing_beds(),
         )
         assert "not the head recognising granite" in body
         assert "A right answer for no reason" in body
         assert "class weight of 0.15" in body
+
+    def test_a_class_the_generator_does_not_draw_is_not_a_finding(self) -> None:
+        # GE-0036 dropped `bed_boundary` from `features.class_weights`. Silence
+        # on a class absent from training says nothing about the head, and must
+        # not be reported as the generator failing to teach it.
+        body = experiment._silence_sentence(
+            self.samples("bed_boundary") + self.synthetic("bed_boundary")
+        )
+        assert "does not draw" in body
+        assert "nothing here about the head" in body
+        assert "failing to teach" not in body
 
     def test_a_class_the_rock_does_have_is_reported_as_a_failure(self) -> None:
         body = experiment._silence_sentence(

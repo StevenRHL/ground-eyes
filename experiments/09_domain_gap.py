@@ -945,10 +945,10 @@ def _silent_in(samples: Sequence[Sample], population: str) -> set[str]:
     return silent
 
 
-def _silence_sentence(samples: Sequence[Sample]) -> str:
+def _silence_sentence(samples: Sequence[Sample], *, synth: SynthConfig | None = None) -> str:
     """What the classes the network declines to predict actually mean.
 
-    Three different things, and only the data can say which. A class the real
+    Four different things, and only the data can say which. A class the real
     rock does not have is one the head is *right* to refuse - `LABEL_MAP` maps
     no published label to `bed_boundary` for either well, because this is
     granite. But refusing it everywhere, synthetic included, is not the same
@@ -956,18 +956,30 @@ def _silence_sentence(samples: Sequence[Sample]) -> str:
     predicts that class, and being right on granite is a coincidence that would
     not survive a sedimentary well.
 
-    The synthetic row is what separates those, which is why the network is run
-    over generated strips too.
+    And since GE-0036 there is a fourth case that reads like the others and is
+    not a finding at all: a class the generator **does not draw**. No network
+    predicts a class absent from its training data, so silence there says
+    nothing about the head. That case is checked before the synthetic one,
+    because a class with no class weight is also trivially silent on synthetic
+    and would otherwise be reported as the generator failing to teach what it
+    was never asked to.
+
+    The synthetic row is what separates the rest, which is why the network is
+    run over generated strips too.
     """
     silent = _never_predicted(samples)
     if not silent:
         return ""
     published = published_classes()
     on_synthetic = _silent_in(samples, "synthetic")
-    weights = {
-        str(name): float(weight)
-        for name, weight in SynthConfig.from_yaml().features.class_weights.items()
-    }
+    # Taken as an argument so the branches below can be exercised against a
+    # generator other than the committed one. Since GE-0036 dropped
+    # `bed_boundary`, every class this generator draws is also a published
+    # label, so two of the four cases are unreachable from the committed file
+    # alone - and an unreachable branch that nothing can test is one that
+    # quietly rots.
+    drawing = synth if synth is not None else SynthConfig.from_yaml()
+    weights = {str(name): float(weight) for name, weight in drawing.features.class_weights.items()}
     parts = []
     for name in silent:
         drawn = float(weights.get(name, 0.0))
@@ -976,7 +988,15 @@ def _silence_sentence(samples: Sequence[Sample]) -> str:
                 f"`{name}` is never predicted on real rock and the published logs **do** "
                 f"contain such picks, so that one is a failure."
             )
-        elif name in on_synthetic and drawn > 0.0:
+        elif drawn <= 0.0:
+            parts.append(
+                f"`{name}` is never predicted on real rock, and the generator does not draw "
+                f"it at all - `features.class_weights` gives it no weight since GE-0036. So "
+                f"there is nothing here about the head: a class absent from training is one no "
+                f"network could predict, and `libs/contract` keeps it only so the schema still "
+                f"describes a sedimentary well."
+            )
+        elif name in on_synthetic:
             parts.append(
                 f"`{name}` is never predicted on real rock - and it is never predicted on "
                 f"**synthetic** either, where the generator draws it at a class weight of "
