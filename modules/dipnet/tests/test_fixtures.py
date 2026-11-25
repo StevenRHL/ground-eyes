@@ -10,6 +10,9 @@ repository generated itself.
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
+import zipfile
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -17,13 +20,19 @@ from dipnet.baseline import BaselineConfig, run_baseline
 from dipnet.eval import EvalConfig, evaluate, pick_spacing
 from dipnet.eval.alignment import AlignmentConfig, align_picks, apparent_plane, normalised_ranks
 from dipnet.io.fixtures import (
+    _FIXTURE_EPOCH,
     IMAGE_FIXTURE,
     IMAGE_WINDOW_M,
     WINDOW_PICKS_FIXTURE,
+    _save_workbook,
     load_image_fixture,
     load_survey_fixture,
     load_window_picks,
 )
+from openpyxl import Workbook, load_workbook
+
+CORE_TIMESTAMPS = 2
+"""`created` and `modified` in docProps/core.xml: pinning one is not enough."""
 
 MAX_FIXTURE_BYTES = 4_000_000
 """MVP.md section 9: a few MB at most, so a clone stays small."""
@@ -146,6 +155,70 @@ class TestWhyTheMatchingToleranceIsWhatItIs:
         config = EvalConfig.from_yaml()
         assert config.headline_tolerance_m == HEADLINE_TOLERANCE_M
         assert INHERITED_TOLERANCE_M in config.depth_tolerances_m
+
+
+class TestTheSpreadsheetWriterIsReproducible:
+    """GE-0011 promises a regeneration script, which is only worth having if
+    re-running it on unchanged data leaves the tree clean (GE-0040).
+    """
+
+    @staticmethod
+    def _build(target: Path) -> bytes:
+        workbook = Workbook()
+        sheet = workbook.create_sheet("Sheet1", 0)
+        sheet.append(["MD", "Dip", "Azimuth"])
+        sheet.append([10580.5, 62.0, 118.0])
+        _save_workbook(workbook, target)
+        return target.read_bytes()
+
+    def test_saving_the_same_rows_twice_gives_the_same_bytes(self, tmp_path: Path) -> None:
+        # A plain Workbook.save stamps the clock into the zip entries and into
+        # docProps/core.xml, so this failed before _save_workbook existed.
+        first = self._build(tmp_path / "first.xlsx")
+        second = self._build(tmp_path / "second.xlsx")
+        assert first == second
+
+    def test_the_saved_workbook_is_still_readable(self, tmp_path: Path) -> None:
+        target = tmp_path / "readable.xlsx"
+        self._build(target)
+        workbook = load_workbook(target, read_only=True, data_only=True)
+        try:
+            rows = [
+                list(row) for row in workbook[workbook.sheetnames[0]].iter_rows(values_only=True)
+            ]
+        finally:
+            workbook.close()
+        assert rows == [["MD", "Dip", "Azimuth"], [10580.5, 62.0, 118.0]]
+
+    def test_no_timestamp_from_this_run_reaches_the_file(self, tmp_path: Path) -> None:
+        """The defect was the clock, so the test names the clock.
+
+        A fixed epoch is not merely "stable across two calls in one second":
+        it must be the same next year, which is what a committed fixture
+        needs. Both places `Workbook.save` stamps are checked - the zip entry
+        mtimes and `docProps/core.xml` - because pinning only one leaves the
+        regeneration dirtying the tree.
+        """
+        target = tmp_path / "pinned.xlsx"
+        self._build(target)
+        stamp = _FIXTURE_EPOCH.strftime("%Y-%m-%dT%H:%M:%SZ")
+        with zipfile.ZipFile(target) as archive:
+            years = {entry.date_time[0] for entry in archive.infolist()}
+            core = archive.read("docProps/core.xml").decode()
+        assert years == {_FIXTURE_EPOCH.year}, "zip entry mtimes still carry the clock"
+        assert core.count(stamp) == CORE_TIMESTAMPS, "created and modified must both be pinned"
+        assert str(dt.date.today().year) not in core
+
+    def test_the_committed_fixture_was_written_by_this_writer(self) -> None:
+        """Guards the half of the fix that is data rather than code.
+
+        The code could be correct and the committed bytes still be a clock
+        stamp from whoever last regenerated them, in which case the next
+        regeneration dirties the tree and nothing above would notice.
+        """
+        with zipfile.ZipFile(WINDOW_PICKS_FIXTURE) as archive:
+            years = {entry.date_time[0] for entry in archive.infolist()}
+        assert years == {_FIXTURE_EPOCH.year}
 
 
 class TestWhatCiCanNowRun:

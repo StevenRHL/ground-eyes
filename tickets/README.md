@@ -7,7 +7,7 @@ source of truth for scope.
 ## The current line of work
 
 Backlog folders have no order in them, so this is where the order lives. As of
-**2026-11-24**, after GE-0031:
+**2026-11-25**, after GE-0046:
 
 | # | Ticket | Why here |
 |---|---|---|
@@ -15,16 +15,17 @@ Backlog folders have no order in them, so this is where the order lives. As of
 | ~~1~~ | ~~**GE-0032** serve the swept threshold~~ | done (#37) |
 | ~~2~~ | ~~**GE-0033** fit the threshold on the fine-tune block~~ | done (#38): 0.054 to 0.273, and the fitter's cap is the real constraint |
 | ~~3~~ | ~~**GE-0035** measure the domain gap~~ | done (#39): the gap is background texture, and the type head is unidentifiable |
-| 4a | **GE-0041** bed_boundary is unidentifiable | **first**: it bounds every type number the project reports, and it is a config fix rather than a training run |
-| 4b | **GE-0020** pretrain on real FMI / **GE-0036** fit the generator | the two levers. GE-0035 reordered these - see below |
-| 5 | **GE-0034** retrain the ensemble | run once, on whichever recipe wins, rather than twice |
-| 6 | **GE-0024** + **GE-0025** ship v0.1.0 | the last three unchecked boxes in MVP.md's definition of done |
+| ~~4a~~ | ~~**GE-0041** bed_boundary is unidentifiable~~ | done (#40): the ceiling is 0.771, so 22.9% of every synthetic type accuracy is the generator. Its generator work moved to GE-0036 (#41) |
+| ~~-~~ | ~~**GE-0045** unblock the loop~~ | done (#41): splits approved, GE-0041 split, `CLAUDE.md` and the agent files tracked |
+| ~~-~~ | ~~**GE-0046** remove the approval gates~~ | done (#42): no rule needs Steven's confirmation; every gate is a recorded decision |
+| ~~-~~ | ~~**GE-0039** refresh the proposal's numbers~~ | done (#43): figures read from `docs/results.md` at build time, and the one flattering figure was a 5 m window read as the whole well |
+| 1 | **GE-0020** pretrain on real FMI / **GE-0036** fit the generator | the two levers, and GE-0036 now carries GE-0041's generator work. GE-0035 reordered these - see below |
+| 2 | **GE-0034** retrain the ensemble | run once, on whichever recipe wins, rather than twice |
+| 3 | **GE-0024** + **GE-0025** ship v0.1.0 | the last three unchecked boxes in MVP.md's definition of done. GE-0024's deploy host needs an account, not an approval |
+| - | **GE-0040** byte-reproducible fixtures | **in flight**: the inherited fix in `7160b67` turned out to be half-broken, so it is a cherry-pick plus a defect |
 | - | **GE-0021** cross-well on 16B | blocked on locating a 16B image product, which may not exist publicly |
 | - | **GE-0037** assert the label inventory | independent of the above; protects a document rather than a number |
 | - | **GE-0038** fitter gates on a real mask | opened by GE-0033; best run *after* a better mask exists, not before |
-| - | **GE-0039** refresh the proposal's numbers | outward-facing and currently contradicts `docs/results.md`; **ready** - GE-0046 removed the question it was parked on |
-| - | **GE-0040** byte-reproducible fixtures | the fix is already written in `7160b67`; a cherry-pick, not a design job |
-| 4b | **GE-0041** bed_boundary is unidentifiable | opened by GE-0035; bounds every type number, so it comes **before** GE-0034 |
 
 **GE-0035 changed the order it was filed under, which is what it was for.**
 The ranked gap names `background.fractal_amplitude` by two independent routes,
@@ -35,10 +36,20 @@ gap is not in statistics a generator can be tuned towards, GE-0020's
 pretraining on real FMI may beat GE-0036's knob-tuning, and it is no longer
 obvious which should run first.
 
-What is unambiguous is that **GE-0041 comes before both**, and before GE-0034:
-`bed_boundary` and `conductive_fracture` are drawn pixel-identically by the
-generator, so part of every type accuracy the project reports is a labelling
-defect rather than model quality, and nobody has measured how much.
+**GE-0041 answered the part of that which was measurable**, and it ran first
+for exactly that reason. `bed_boundary` and `conductive_fracture` are drawn
+pixel-identically by the generator, so a share of every type accuracy the
+project reports is a labelling defect rather than model quality - and the share
+is now measured rather than guessed at: the ceiling is 0.771, so **22.9% of
+every synthetic type accuracy is the generator**. `07-model-synthetic` reads
+0.760, which is 99% of everything the generator allows.
+
+Changing the generator was deferred to GE-0036 rather than done there, under
+ADR 0003 decision 6: a change to `configs/synth.yaml` voids every synthetic row
+until the baseline is re-run, and GE-0036 has to regenerate those rows anyway.
+Doing it twice was the only thing on offer. GE-0034 waits on whichever of the
+two levers wins, and neither number should be quoted again without the ceiling
+beside it.
 
 See [ADR 0003](../docs/adr/0003-calibrate-the-generator.md).
 
