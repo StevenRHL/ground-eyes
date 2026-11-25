@@ -13,13 +13,15 @@ segment it, then measure what that buys and how much labelled real depth is
 worth on top of it.
 
 ## Acceptance criteria
-- [ ] The 58-32 required files downloaded and their checksums recorded
+- [x] The 58-32 required files downloaded and their checksums recorded
       (`SchlumbergerData.zip`, 268 MB, and the dip LAS - both inside the 2 GB
-      guardrail; the optional 2.14 GB archive needs no go-ahead since GE-0046 -
-      fetch it with `--yes` and record its size in the notes)
-- [ ] An unlabelled real-strip loader: 58-32 DLIS to normalised strips plus pad
+      guardrail) - **done in GE-0048**
+- [x] An unlabelled real-strip loader: 58-32 DLIS to normalised strips plus pad
       mask, through the existing `dipnet.io.dlis` and `dipnet.model.data`
-      path, so a pretraining strip and a training strip are the same object
+      path, so a pretraining strip and a training strip are the same object -
+      **done in GE-0048**, `dipnet.io.unlabelled`
+- [ ] The optional 2.14 GB `58-32FMI_DLIS_XML2.zip` fetched, or the decision not
+      to recorded here with what the pretraining ran on instead (see below)
 - [ ] MAE pretraining of the encoder on unlabelled real strips (58-32, and
       16A's fine-tune block if it helps - never a 16A test depth, asserted by a
       test), with its own config and a reconstruction curve
@@ -67,3 +69,33 @@ and is not addressable from the model side at any level of fit or realism.
 skip IODP entirely (it is optional in MVP.md section 4 and a different tool on
 different rock), and run experiment 5 at three stops rather than five. The
 shape of the label-efficiency curve is the result; its resolution is not.
+
+
+**GE-0048 did the first two criteria and left this one a decision.** Its
+loader, `dipnet.io.unlabelled`, reads 58-32 and is exercised by a committed
+fixture, so nothing here needs writing. But it measured what the required
+archive actually holds, and it is much less than the file names suggest:
+`SchlumbergerData.zip` is run 3 only, 7390-7527 ft, which reads as **41.76 m**
+of hole. The `2226_7550ft` beside it is the first run's dip log, and runs 1 and
+2 are in the optional 2.14 GB archive.
+
+41.76 m was ample for GE-0048 - 20 blocks at 2 m, a real second-well
+population for the ranked table. It is **not** ample here: it is less
+unlabelled depth than 16A's own 100 m fine-tune block, and MAE pretraining is
+the one thing in this program that wants volume. So fetching
+`58-32FMI_DLIS_XML2.zip` is this ticket's call, under MVP.md section 11, and
+the honest alternatives are:
+
+1. Fetch it, and pretrain on the whole of 58-32.
+2. Pretrain on run 3 plus 16A's unlabelled depth - 16A is in
+   `splits.yaml`'s `unlabelled_wells` and the test depths are still forbidden,
+   which a test must assert - and say in the row how much real depth the
+   encoder actually saw.
+
+Either is defensible; what is not is a reconstruction curve that does not say
+which. Note that option 2 is not a free second well: it is mostly 16A again.
+
+**And re-run experiment 9 once the archive is in**, if option 1 is taken. The
+ranked table is currently two wells where one of them is 42 m, and GE-0048
+found the firing-rate correlation confounded by pad coverage across tools -
+more 58-32 depth is the cheapest thing that would sharpen both.

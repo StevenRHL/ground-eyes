@@ -181,6 +181,21 @@ class Splits:
     fine_tune: Split
     is_draft: bool
 
+    unlabelled_wells: tuple[str, ...] = ()
+    """Wells whose pixels may be used without labels, from ``train``.
+
+    Read so that "this well is legitimate unlabelled data" can be asserted
+    against the frozen split file rather than written as a constant somewhere
+    else and trusted (GE-0048). It says nothing about *labels*: 16A appears
+    here and is also the primary test well, so a caller that wants depth as
+    well as pixels still has to go through :attr:`test_primary` and
+    :attr:`fine_tune`.
+    """
+
+    def is_unlabelled(self, well: str) -> bool:
+        """Whether this well's pixels may be read without labels."""
+        return well in self.unlabelled_wells
+
     def named(self, name: str) -> Split:
         by_name = {
             "test": self.test_primary,
@@ -230,6 +245,9 @@ def load_splits(path: Path | str = DEFAULT_SPLITS_PATH) -> Splits:
             ),
         ),
         is_draft=_DRAFT_MARKER in text,
+        unlabelled_wells=tuple(
+            str(well) for well in (raw.get("train") or {}).get("unlabelled_wells") or ()
+        ),
     )
 
 

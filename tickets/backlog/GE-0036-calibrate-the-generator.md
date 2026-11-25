@@ -102,3 +102,32 @@ has; it waits here for the generator its type numbers will be read against.
 reference for the 16A image, so orientation on that well is unmeasurable at
 any level of realism; orientation is reported on synthetic, where the planes
 are drawn and the answer is known.
+
+
+**GE-0048 re-measured the gap on two wells, and the table got stronger.**
+Every target grew: `contrast 8px` +2.61 to **+2.77**, `gradient p50` +1.08 to
+**+1.28**, `run length` -1.07 to **-1.43**. The control collapsed from -5.16
+and first place to **+0.14** and ninth, because 58-32's 66% pad coverage pulls
+the real mean live fraction to 0.555 against the generator's 0.545.
+
+Two consequences for this ticket:
+
+1. **The caveat is gone.** GE-0035 had to publish a table led by the one row
+   that must never be an instruction. `contrast 8px` now leads with nothing
+   spurious above it, and `background.fractal_amplitude` is still named by both
+   routes independently. Start there, as before, with more confidence and no
+   paragraph of explanation attached.
+2. **The gap is real rock, not 16A's tool.** Which also means the fit may now
+   read 58-32's 20 blocks alongside the fine-tune block - ADR 0003 decision 3
+   admits the well, and `dipnet.io.unlabelled` already returns its strips.
+   Prefer it where a statistic allows: it spends none of decision 4's 54-pick
+   budget.
+
+**One thing to carry into the ablation.** GE-0048 found the firing-rate
+correlation confounded: across two wells `live fraction` is the top correlate
+at +0.35, which over different tools doubles as a label for which well a block
+came from. So the per-block ranking below the control should not be read as
+evidence, and correlating **within** each well is the cheap fix nobody has run
+yet. It does not change what to tune - that comes from the standardised
+differences, not the correlations - but it is the reason not to lean on a
+correlation to justify an ablation row.

@@ -19,7 +19,9 @@ Backlog folders have no order in them, so this is where the order lives. As of
 | ~~-~~ | ~~**GE-0045** unblock the loop~~ | done (#41): splits approved, GE-0041 split, `CLAUDE.md` and the agent files tracked |
 | ~~-~~ | ~~**GE-0046** remove the approval gates~~ | done (#42): no rule needs Steven's confirmation; every gate is a recorded decision |
 | ~~-~~ | ~~**GE-0039** refresh the proposal's numbers~~ | done (#43): figures read from `docs/results.md` at build time, and the one flattering figure was a 5 m window read as the whole well |
-| 1 | **GE-0020** pretrain on real FMI / **GE-0036** fit the generator | the two levers, and GE-0036 now carries GE-0041's generator work. GE-0035 reordered these - see below |
+| ~~-~~ | ~~**GE-0047** name the checkpoint a run writes~~ | done (#46): `--checkpoint-name`, so a dozen comparison runs stop overwriting one file |
+| ~~-~~ | ~~**GE-0048** unlabelled 58-32, domain gap on two wells~~ | the targets survived a second well and grew; the control collapsed from first place to ninth |
+| 1 | **GE-0036** fit the generator / **GE-0020** pretrain on real FMI | the two levers, and GE-0036 now carries GE-0041's generator work. GE-0048 reordered these - see below |
 | 2 | **GE-0034** retrain the ensemble | run once, on whichever recipe wins, rather than twice |
 | 3 | **GE-0024** + **GE-0025** ship v0.1.0 | the last three unchecked boxes in MVP.md's definition of done. GE-0024's deploy host needs an account, not an approval |
 | - | **GE-0040** byte-reproducible fixtures | **in flight**: the inherited fix in `7160b67` turned out to be half-broken, so it is a cherry-pick plus a defect |
@@ -35,6 +37,34 @@ the network's firing rate is weak - the strongest is -0.21 - so the run says
 gap is not in statistics a generator can be tuned towards, GE-0020's
 pretraining on real FMI may beat GE-0036's knob-tuning, and it is no longer
 obvious which should run first.
+
+**GE-0048 settled that, by doing the free half of both tickets first.** The two
+levers were never really a choice between tickets: each had a stage that cost
+no GPU and made the other's expensive stage better. GE-0020's first two
+criteria - download 58-32, read it as unlabelled strips - were the cheaper of
+those, so they were lifted out and run.
+
+The result favours GE-0036. On two wells every ranked target *grew*
+(`contrast 8px` +2.61 to +2.77, `gradient p50` +1.08 to +1.28) and the control
+collapsed from -5.16 and first place to +0.14 and ninth, because 58-32's 66%
+pad coverage pulls the real mean to within a point of the generator's. So the
+table GE-0036 tunes against is no longer led by the one row that must never be
+an instruction, and the gap is a property of real rock rather than of 16A's
+tool.
+
+GE-0035's honest negative survives - no texture statistic predicts the firing
+rate - but GE-0048 found that negative is confounded: across two tools the
+control is the *top* correlate at +0.35, which is partly a label for which well
+a block came from. That is an argument for correlating within each well, not an
+argument for pretraining.
+
+**So the order is GE-0036 first, then GE-0020**, and the 24,000-step retrain is
+still gated on a 1,500-step probe reading per-block mask density rather than
+F1 - GE-0031 established matched short runs as enough to compare two recipes,
+and density is the number that cannot move for unrelated reasons. GE-0020 also
+inherits a decision GE-0048 deliberately left it: run 3 is only 41.76 m, less
+unlabelled depth than 16A's own fine-tune block, so pretraining volume needs
+the optional 2.14 GB archive.
 
 **GE-0041 answered the part of that which was measurable**, and it ran first
 for exactly that reason. `bed_boundary` and `conductive_fracture` are drawn

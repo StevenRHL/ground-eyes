@@ -53,7 +53,7 @@ from dipnet.eval.splits import (  # noqa: E402
     load_splits,
     overlap,
 )
-from dipnet.io import forge  # noqa: E402
+from dipnet.io import forge, unlabelled  # noqa: E402
 from dipnet.io.dlis import ABSENT_VALUES, FmiImage, ReadOptions, read_fmi  # noqa: E402
 from dipnet.io.forge import ForgeDataError  # noqa: E402
 from dipnet.io.picks import LABEL_MAP, load_picks  # noqa: E402
@@ -276,6 +276,44 @@ def real_blocks(image: FmiImage, split: Split, *, count: int | None) -> tuple[De
     picks = list(load_picks(split.well))
     md_range = overlap(image.md_range_m, split.logged_md_range_m(picks))
     return split.blocks(md_range, BLOCK_HEIGHT_M, count=count)
+
+
+def unlabelled_samples(
+    config: DomainConfig,
+    *,
+    network: DipNet | None = None,
+    thresholds: Mapping[str, float] | None = None,
+    count: int | None = None,
+) -> list[Sample]:
+    """Well 58-32's blocks, measured and read exactly as 16A's are.
+
+    Empty if the well is not downloaded, which is a legitimate run rather than
+    a failure: this is what GE-0035 had, and the write-up says so in that case
+    instead of quietly describing one well as though it were rock in general.
+
+    No survey and no picks are involved. 58-32 publishes a dip log but no
+    image-registered pick table, and nothing measured here needs either: the
+    statistics read what `normalise` returns.
+    """
+    try:
+        image = unlabelled.read_image()
+    except ForgeDataError as error:
+        log.warning("%s; measuring 16A alone", error)
+        return []
+    blocks = unlabelled.strips(image, BLOCK_HEIGHT_M, count=count)
+    log.info("measuring %d real-%s block(s)", len(blocks), unlabelled.WELL)
+    return [
+        Sample(
+            population=f"real-{unlabelled.WELL}",
+            stats=measure(strip, config),
+            responses=(
+                respond(network, strip, thresholds=thresholds)
+                if network is not None and thresholds
+                else {}
+            ),
+        )
+        for strip in blocks
+    ]
 
 
 def synthetic_samples(
@@ -537,9 +575,18 @@ def note(
     """The write-up: what differs, what predicts the firing rate, and what is next."""
     tally = counts(samples)
     linked = correlations(samples)
+    # Controls are excluded here for the same reason they are excluded from the
+    # figure's scatter: `live fraction` is pad geometry, so naming it as the
+    # statistic that predicts the firing rate would be an instruction to tune
+    # the one row that must never be one. Before GE-0048 this filter did not
+    # exist and did not bite, because with a single well the control sat
+    # mid-table; with two wells of different pad coverage it is the **top**
+    # correlate, and the prose would have named it while the figure plotted
+    # something else.
+    targeted = {name: value for name, value in linked.items() if name not in CONTROLS}
     strongest = (
-        max(linked.items(), key=lambda pair: abs(pair[1]) if math.isfinite(pair[1]) else -1.0)
-        if linked
+        max(targeted.items(), key=lambda pair: abs(pair[1]) if math.isfinite(pair[1]) else -1.0)
+        if targeted
         else None
     )
     missing_58 = "real-58-32" not in tally
@@ -550,7 +597,7 @@ What a real FMI strip has that a generated one does not, measured on what the ne
 `dipnet.model.data.normalise` returns: `log10`, then standardised by each
 strip's own live pixels. So the mean and the variance of any two strips are
 matched **by construction** and cannot be the gap. Pad coverage cannot be
-either - 51% on the real deliverable against the generator's 55% - and GE-0031
+either - {_coverage_clause(samples)} - and GE-0031
 measured the 180-against-360 column mismatch at +0.005 pixel F1. What is left
 is higher-order texture, which is exactly the part of `configs/synth.yaml` that
 GE-0015 chose by eye. Everything below reads only windows that are entirely
@@ -594,9 +641,12 @@ correlation over real blocks, so one extreme block cannot carry it.
 
 {_link_sentence(strongest)}
 
+{_control_link_sentence(linked, strongest)}
+
 **What this does not do.** It changes no knob and trains nothing. A correlation
 across blocks names a candidate; only moving the setting and re-measuring
-tests it, which is GE-0036. The sample is {tally.get("real-fine-tune", 0)} fine-tune blocks against
+tests it, which is GE-0036. The ranked table is computed from
+{sum(tally.get(name, 0) for name in FITTABLE)} fittable real block(s) against
 {tally.get("synthetic", 0)} generated strips, so a correlation here is an
 indication and not an estimate.{_source_sentence(checkpoint)}
 
@@ -952,6 +1002,78 @@ def _silence_sentence(samples: Sequence[Sample]) -> str:
     return " ".join(parts)
 
 
+def _coverage_clause(samples: Sequence[Sample]) -> str:
+    """Pad coverage, per real well, against the generator's.
+
+    Written from the data rather than quoted, because the two real wells do not
+    agree: 16A's processed deliverable is a through-bit tool at about 51% and
+    58-32's run 3 is wireline FMI-HD at about 66%. A sentence naming one of
+    them as "the real deliverable" reads as a fact about real FMI and is a fact
+    about one tool.
+    """
+    synthetic = [sample for sample in samples if sample.population == "synthetic"]
+    by_well = {
+        population: [
+            sample.stats.live_fraction for sample in samples if sample.population == population
+        ]
+        for population in REAL_POPULATIONS
+    }
+    parts = [
+        f"{np.nanmean(values):.0%} on {population.removeprefix('real-')}"
+        for population, values in by_well.items()
+        if values
+    ]
+    if not parts or not synthetic:
+        return "it is matched by construction"
+    generated = np.nanmean([sample.stats.live_fraction for sample in synthetic])
+    return f"{', '.join(parts)}, against the generator's {generated:.0%}"
+
+
+def _control_link_sentence(linked: Mapping[str, float], strongest: tuple[str, float] | None) -> str:
+    """What the control's own correlation says about the correlation itself.
+
+    The control is in this table to certify the method, not to be fitted. Two
+    readings, and which one holds is a property of the run:
+
+    * The control correlates **weakly**. Then the per-block relationships are
+      not just block identity in disguise, and a null result is a null about
+      texture. That is what GE-0035 found over one well, at -0.07.
+    * The control correlates **more strongly than any target**. Then the thing
+      the firing rate tracks best is pad geometry, which over two wells of
+      different pad coverage is mostly a label saying which well a block came
+      from. The null survives - no texture statistic predicts the firing rate -
+      but it stops being clean evidence about texture, because the method is
+      demonstrably picking up something that is not texture at all.
+    """
+    control = max(
+        ((name, value) for name, value in linked.items() if name in CONTROLS),
+        key=lambda pair: abs(pair[1]) if math.isfinite(pair[1]) else -1.0,
+        default=None,
+    )
+    if control is None or not math.isfinite(control[1]):
+        return ""
+    name, value = control
+    if strongest is None or abs(value) <= abs(strongest[1]):
+        return (
+            f"**The control certifies the comparison**: `{name}` correlates with the firing "
+            f"rate at {value:+.2f}, below every target. A statistic that is pad geometry "
+            "rather than rock does not predict what the network does, so the weak links "
+            "above are a statement about texture and not about which block is which."
+        )
+    return (
+        f"**But the control outranks every target here, at {value:+.2f}, and that weakens the "
+        f"null rather than the targets.** `{name}` is pad coverage: it is in this table to "
+        "prove the method works, never to be tuned. Across two wells logged with different "
+        "tools - 16A's through-bit imager and 58-32's wireline FMI-HD - it also doubles as a "
+        "label for which well a block came from, so the firing rate tracking it says the "
+        "per-block correlation is picking up something that is not texture. The conclusion "
+        "above survives, because no texture statistic predicts the firing rate either way; "
+        "what does not survive is reading the ranking below the control as meaningful. "
+        "Measuring the correlation within each well separately is what would separate the "
+        "two, and it is not done here."
+    )
+
+
 def _link_sentence(strongest: tuple[str, float] | None) -> str:
     if strongest is None or not math.isfinite(strongest[1]):
         return (
@@ -980,6 +1102,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
     parser.add_argument("--test-blocks", type=int, default=DEFAULT_TEST_BLOCKS)
     parser.add_argument("--synthetic-strips", type=int, default=SYNTHETIC_STRIPS)
+    parser.add_argument(
+        "--unlabelled-blocks",
+        type=int,
+        default=None,
+        help="cap 58-32's blocks; the default takes all 20 that run 3 holds",
+    )
     parser.add_argument("--no-record", action="store_true")
     args = parser.parse_args(argv)
 
@@ -1032,6 +1160,15 @@ def main(argv: list[str] | None = None) -> int:
             )
             if index % 20 == 0 or index == len(blocks):
                 log.info("  %d/%d", index, len(blocks))
+
+    samples.extend(
+        unlabelled_samples(
+            config,
+            network=checkpoint.network if checkpoint is not None else None,
+            thresholds=cuts,
+            count=args.unlabelled_blocks,
+        )
+    )
 
     log.info("generating %d synthetic strip(s)", args.synthetic_strips)
     samples.extend(
