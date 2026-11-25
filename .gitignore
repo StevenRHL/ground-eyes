@@ -42,3 +42,17 @@ wandb/
 .idea/
 .vscode/
 .ipynb_checkpoints/
+
+# Project instructions and agent definitions (GE-0045)
+#
+# Steven's global ignore (~/.config/git/ignore) excludes CLAUDE.md and .claude/,
+# so none of this was tracked and no fresh clone or cloud session could see the
+# project's instructions or any of its agent roles - found by GE-0030. A repo
+# .gitignore outranks the global one, so these negations put the project
+# configuration back under version control. Local harness state stays out:
+# settings.json is machine-specific and scheduled_tasks.lock is a runtime file.
+!CLAUDE.md
+!.claude/
+.claude/*
+!.claude/agents/
+!.claude/commands/

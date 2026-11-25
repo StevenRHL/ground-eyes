@@ -213,12 +213,11 @@ class TestTheDraftMarker:
         path.write_text("# STATUS: DRAFT - not approved\n" + committed, encoding="utf-8")
         assert load_splits(path).is_draft
 
-    def test_prose_mentioning_a_draft_does_not_withdraw_the_approval(
-        self, tmp_path: Path
-    ) -> None:
+    def test_prose_mentioning_a_draft_does_not_withdraw_the_approval(self, tmp_path: Path) -> None:
         committed = DEFAULT_SPLITS_PATH.read_text(encoding="utf-8")
         path = tmp_path / "splits.yaml"
-        path.write_text("# drafted in GE-0009, and the DRAFT history is in git\n" + committed, encoding="utf-8")
+        prose = "# drafted in GE-0009, and the DRAFT history is in git\n"
+        path.write_text(prose + committed, encoding="utf-8")
         assert not load_splits(path).is_draft
 
 
