@@ -743,74 +743,6 @@ real-well orientation error carries an unmeasured rotation inside it.
 
 ![Threshold on real rock](figures/real-threshold-sweep.png)
 
-### 10-type-identifiability
-
-The best type accuracy `configs/synth.yaml` permits, whatever the network.
-
-**The ceiling is 0.771.** So 22.9% of every type
-accuracy this project reports on synthetic is a property of the generator and
-not of the model, and no amount of training closes it.
-
-| class | share of drawn features | best achievable recall |
-|---|---|---|
-| `bed_boundary` | 0.130 | **0.000** |
-| `conductive_fracture` | 0.433 | 0.965 |
-| `induced_fracture` | 0.220 | 0.620 |
-| `resistive_fracture` | 0.217 | 1.000 |
-
-**Why `bed_boundary` cannot be learned.** `synth.generator.place` draws every feature
-with `features.thickness_m`, `features.contrast`, `features.visible_fraction`
-and `features.dip_deg` whatever its label, and the only route from the label to
-the pixels is one line of `_draw_feature`:
-
-```python
-sign = 1.0 if draw.label == "resistive_fracture" else -1.0
-```
-
-So `bed_boundary` and `conductive_fracture` are drawn **pixel-identically** -
-same polarity, same thickness and contrast distributions, same dip range, same
-visibility - and differ in nothing but the integer written to `class_mask`.
-That is an identifiability failure rather than a training one: no classifier
-separates two classes with identical likelihoods, and the Bayes-optimal
-response is to always predict the larger prior. GE-0035 measured exactly that,
-finding the type head predicting `bed_boundary` on nothing at all - not on real rock,
-and not on generated strips either, where the generator draws `bed_boundary` at a class weight of 0.15.
-
-**Why `induced_fracture` escapes at a lower weight.** It has a second
-placement path the others do not:
-
-```python
-place("induced_fracture", induced.dip_deg, 1.0)  # 82-89.5 degrees, full visibility
-```
-
-Above `features.dip_deg`'s ceiling that band belongs to nothing else, so those
-copies are identifiable. The copies drawn through `class_weights` are not,
-which is why its recall is partial rather than complete - and why a class at
-weight 0.1 is separable while one at 0.15 is not, an asymmetry the priors alone
-get backwards.
-
-**What this does to the published numbers.** Both read very differently
-against a ceiling than against 1.0:
-
-| row | reported type accuracy | share of the ceiling it reaches |
-|---|---|---|
-| `07-fit-and-accuracy` | 0.694 | 90% |
-| `07-model-synthetic` | 0.760 | 99% |
-
-So the pick-level 0.760 is close to everything the generator allows, and the
-remaining shortfall is mostly not the network's to fix. Neither row should be
-quoted again without this number beside it.
-
-**What it does not say.** Nothing about real data. This is the ceiling on
-*synthetic* strips, where the labels are exact; a real-data type accuracy has
-this defect underneath it plus the sim-to-real gap on top, and GE-0035 found
-the real-data class also moves with the threshold and the depth interval. And
-it is a statement about the committed config: change `features.class_weights`
-or give `bed_boundary` its own thickness and contrast, and re-running this is
-how you learn what the new ceiling is.
-
-_Run 2026-11-24._
-
 ### 09-domain-gap
 
 What a real FMI strip has that a generated one does not, measured on what the network is given.
@@ -1009,3 +941,90 @@ calibrated it is.
 
 ![Hough baseline](figures/hough-baseline.png)
 
+### 10-type-identifiability
+
+The best type accuracy `configs/synth.yaml` permits, whatever the network.
+
+**The ceiling is 0.884.** So 11.6% of every type
+accuracy this project reports on synthetic is a property of the generator and
+not of the model, and no amount of training closes it.
+
+| class | share of drawn features | best achievable recall |
+|---|---|---|
+| `conductive_fracture` | 0.510 | 0.965 |
+| `induced_fracture` | 0.235 | 0.582 |
+| `resistive_fracture` | 0.255 | 1.000 |
+
+**Why nothing it draws is unlearnable.** `synth.generator.place` draws every feature
+with `features.thickness_m`, `features.contrast`, `features.visible_fraction`
+and `features.dip_deg` whatever its label, and the only route from the label to
+the pixels is one line of `_draw_feature`:
+
+```python
+sign = 1.0 if draw.label == "resistive_fracture" else -1.0
+```
+
+Everything else comes from one distribution per strip rather than per class,
+so a label the pixels do not distinguish cannot be recovered from them by any
+amount of training. GE-0041 measured that happening: `bed_boundary` and
+`conductive_fracture` came out **pixel-identically** - same polarity, same
+thickness and contrast distributions, same dip range, same visibility,
+differing in nothing but the integer written to `class_mask` - and that class
+sat at 0.000 achievable recall, holding the ceiling at 0.771.
+
+GE-0036 removed the class from `features.class_weights` instead of drawing it
+as a bed, so the defect is gone by subtraction rather than by fix: every class
+this generator still draws is one a classifier could in principle predict. The
+machinery that would have drawn it - `features.class_thickness_m`, and
+`separable_by_thickness` above - is still live and still measured, because a
+sedimentary generator would need it the moment one is built.
+
+**Where the remaining 11.6% sits.** In the two classes
+that share a polarity and a dip range. Both `conductive_fracture` and
+`induced_fracture` are drawn dark, and both are drawn over the 0-85 degrees
+of `features.dip_deg`, so across that range their likelihoods differ only in
+their priors and the Bayes-optimal answer is always the larger one. What saves
+`induced_fracture` from `bed_boundary`'s fate is a second placement path the
+others do not have:
+
+```python
+place("induced_fracture", induced.dip_deg, 1.0)  # 82-89.5 degrees, full visibility
+```
+
+Above `features.dip_deg`'s ceiling that band belongs to nothing else, so a
+feature dipping past 85 degrees is labelled by its dip alone. Its
+0.582 recall is exactly what it draws at 82 degrees or steeper:
+the artefact path, which is 56.7% of its features, plus the
+1.5% of its ordinary copies that happen to land in the
+82-85 overlap. Nothing it draws shallower than that is recoverable at
+all, which is why a class at weight 0.1 is separable while one at 0.15 was
+not - an asymmetry the priors alone get backwards.
+
+The same crossing is what costs `conductive_fracture` its last 3.5%:
+between 82 and 85 degrees both induced paths are live, so the induced
+density is the larger one there and those pixels are better explained as
+induced.
+
+**What this does to the published numbers.** Both read very differently
+against a ceiling than against 1.0:
+
+| row | reported type accuracy | share of the ceiling it reaches |
+|---|---|---|
+| `07-fit-and-accuracy` | 0.694 | 79% |
+| `07-model-synthetic` | 0.760 | 86% |
+
+Both of those rows were measured on the generator GE-0036 replaced, so ADR
+0003 decision 6 voids them until a retrain regenerates them: the shares above
+say what they *would* be worth against this ceiling, not what this generator's
+model scores. The point that survives the void is the one GE-0041 made - that
+neither number should ever be quoted against 1.0.
+
+**What it does not say.** Nothing about real data. This is the ceiling on
+*synthetic* strips, where the labels are exact; a real-data type accuracy has
+this defect underneath it plus the sim-to-real gap on top, and GE-0035 found
+the real-data class also moves with the threshold and the depth interval. And
+it is a statement about the committed config: change `features.class_weights`,
+or give a class its own thickness and contrast, and re-running this is how you
+learn what the new ceiling is.
+
+_Run 2026-11-25._
