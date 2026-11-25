@@ -22,17 +22,38 @@ No classifier can separate two classes with identical likelihoods, and the
 Bayes-optimal answer is to always predict the one with the larger prior - which
 is exactly what the head does.
 
-**What is observable, and what therefore bounds the accuracy.** Thickness,
-contrast and visibility are drawn from one distribution for every label, so
-conditioning on them changes no posterior and they carry no information. Two
-things remain: the polarity, which identifies ``resistive_fracture`` outright,
-and the dip, because induced fractures have a *second* placement path at
-82-89.5 degrees and full visibility that the others do not::
+**What is observable, and what therefore bounds the accuracy.** Three things.
+The polarity, which identifies ``resistive_fracture`` outright. The dip,
+because induced fractures have a *second* placement path at 82-89.5 degrees
+and full visibility that the others do not::
 
     place("induced_fracture", induced.dip_deg, 1.0)
 
-That is why a class at weight 0.1 is separable while one at 0.15 is not, which
-the priors alone get backwards.
+That is why a class at weight 0.1 is separable while one at 0.15 was not,
+which the priors alone get backwards.
+
+And, since GE-0036, the **thickness**: ``features.class_thickness_m`` lets a
+class be drawn from its own range, and a range overlapping no other class's
+identifies that class from its own pixels. Without that override, contrast,
+thickness and visibility all come from one distribution for every label, so
+conditioning on them changes no posterior and they carry no information -
+which is the state this module was written to measure.
+
+**What GE-0036 did with it, which was not the obvious thing.** The override
+makes ``bed_boundary`` fully recoverable and lifts the ceiling to 0.901, but
+GE-0036 rejected that and **dropped the class from
+``features.class_weights``** instead, reaching 0.884. A bed is 10-20x thicker
+than a fracture, so drawing 15% of features as beds raises the generator's own
+class-mask density from 3.79% to 12.98% of live pixels - and that density is
+the diagnostic ADR 0003's whole sim-to-real program turns on, with real 16A at
+11.6% against this generator's 4%. A generator marking 12.98% would make the
+two coincide while the training distribution became *less* like the rock;
+FORGE is granite, and ``docs/pick-conventions.md`` records neither real well
+holding a single bedding pick.
+
+So the committed generator has no unlearnable class, and the override above is
+kept because this module must stay correct for a generator that uses it -
+a sedimentary one would, the moment one is built.
 
 **Computed rather than sampled.** The ceiling is an integral over the generator's
 own densities, so it is evaluated directly instead of estimated by binning
@@ -126,11 +147,18 @@ def ceiling(config: SynthConfig | None = None, *, samples: int = DIP_SAMPLES) ->
     if total <= 0.0:
         raise ValueError("the generator draws no features, so there is no ceiling to compute")
 
-    # Polarity splits the classes into two groups that can never be confused.
-    bright = [name for name in density if name == _RESISTIVE]
-    dark = [name for name in density if name != _RESISTIVE]
+    # Two things split the classes into groups that can never be confused:
+    # polarity, and a thickness range that overlaps no other class's. A class
+    # with both to itself is identifiable from its own pixels, so it competes
+    # with nothing and recovers everything drawn of it.
+    groups: dict[tuple[str, str], list[str]] = {}
+    for name in density:
+        polarity = "bright" if name == _RESISTIVE else "dark"
+        separable = features.separable_by_thickness(name)  # type: ignore[arg-type]
+        groups.setdefault((polarity, name if separable else "shared"), []).append(name)
+
     correct = {name: 0.0 for name in density}
-    for group in (bright, dark):
+    for group in groups.values():
         if not group:
             continue
         stacked = np.vstack([density[name] for name in group])

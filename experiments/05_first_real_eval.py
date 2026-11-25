@@ -55,6 +55,7 @@ from dipnet.eval import (  # noqa: E402
     record_result,
     to_borehole_frame,
 )
+from dipnet.eval.results import read_result  # noqa: E402
 from dipnet.eval.splits import (  # noqa: E402
     DepthBlock,
     Split,
@@ -491,6 +492,15 @@ CHANCE_MARGIN_DEG: Final = 5.0
 """How far from the null a median must sit before it is worth calling a signal."""
 
 
+def _quote(value: float | None, spec: str = "{:.3f}") -> str:
+    """One figure read off the generated table, or an honest gap.
+
+    ``n/a`` rather than a plausible-looking zero: a row that did not measure
+    something must not be quoted as having measured it (MVP.md section 11).
+    """
+    return spec.format(value) if value is not None else "n/a"
+
+
 def _findings_text(reports: dict[str, EvalReport]) -> str:
     """What the run actually learned, as distinct from what it was built for."""
     hough = reports["hough"]
@@ -501,13 +511,22 @@ def _findings_text(reports: dict[str, EvalReport]) -> str:
         if abs(report.orientation.median_deg - ISOTROPIC_MEDIAN_DEG) < CHANCE_MARGIN_DEG
     )
     within = [report.headline_within for report in reports.values()]
+    # Read from the generated table rather than copied into this sentence. The
+    # synthetic baseline moves whenever `configs/synth.yaml` does (ADR 0003
+    # decision 6) and GE-0036 moved it - F1 0.731 to 0.646. A number typed in
+    # here was true once and then silently was not, which is the defect
+    # GE-0039 found five times over in the program proposal.
+    synthetic = read_result("01-hough-synthetic")
     return f"""\
 **The baseline does not survive the trip to real rock.** Against its own
-synthetic row (`01-hough-synthetic`: F1 0.731, precision 0.613, 0.552 of
-orientations within 10 degrees, median error 6.6 degrees) it scores F1
+synthetic row (`01-hough-synthetic`: F1 {_quote(synthetic.f1)}, precision
+{_quote(synthetic.precision)}, {_quote(synthetic.orientation_within_10_deg)} of
+orientations within 10 degrees, median error
+{_quote(synthetic.orientation_median_deg, "{:.1f}")} degrees) it scores F1
 {score.f1:.3f} here, at precision {score.precision:.3f}. Recall is the part
-that holds up - {score.recall:.3f} against 0.906 - so it still finds roughly
-where the features are; what collapses is everything about *which* feature.
+that holds up - {score.recall:.3f} against {_quote(synthetic.recall)} - so it
+still finds roughly where the features are; what collapses is everything about
+*which* feature.
 {score.n_predicted:,} predictions for {score.n_expert} published picks is a
 screening tool with the screen removed.
 
@@ -516,7 +535,9 @@ predictors.** The orientation error is the angle between plane normals, whose
 median is {ISOTROPIC_MEDIAN_DEG:.0f} degrees for randomly oriented planes. Both
 rows sit within a few degrees of that null ({at_chance}), with
 {min(within):.3f} to {max(within):.3f} of matched picks within 10 degrees,
-while the same baseline on synthetic strips reaches 0.552 and a median of 6.6.
+while the same baseline on synthetic strips reaches
+{_quote(synthetic.orientation_within_10_deg)} and a median of
+{_quote(synthetic.orientation_median_deg, "{:.1f}")}.
 So neither of these recovers orientation on this well at all.
 
 That has a consequence for the gate worth stating plainly: **there is no

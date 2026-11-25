@@ -1,0 +1,94 @@
+# Fitting the generator's texture to real FMI (GE-0036, ADR 0003).
+#
+# This file is the *procedure*. The values it produces land in
+# `configs/synth.yaml` beside the statistic each one answers to, which is
+# where a training run reads them from - so a run stays reproducible from
+# `train.yaml` plus a seed, and nothing here is consulted at training time.
+#
+# ADR 0003 decision 1: texture, noise and artefact strengths are fitted.
+# Decision 2: physics is not. Nothing below touches the sinusoid equation, the
+# dip conventions, the FMI sample spacing or the hole diameter.
+
+# The knobs the search may move, with the grid searched for each.
+#
+# Every one is a texture or noise strength. The grids are deliberately wide
+# and coarse: GE-0048's table says the generator is several spreads away on
+# some statistics, so a fine grid around the current value would search the
+# wrong neighbourhood. `background.fractal_amplitude` runs to 2.0 because its
+# committed 0.25 was chosen by eye in GE-0015 and the measurement says it is
+# much too low.
+knobs:
+  background.fractal_amplitude: [0.25, 0.45, 0.7, 0.9, 1.2, 1.6, 2.0]
+  background.fractal_gain: [0.4, 0.5, 0.6, 0.65, 0.75, 0.85, 0.95]
+  background.fractal_lacunarity: [1.6, 1.8, 2.0, 2.3, 2.6, 3.0]
+  artefacts.button_noise.sigma: [0.02, 0.04, 0.06, 0.09, 0.13, 0.18]
+
+# Knobs deliberately NOT fitted, and why. Named rather than omitted, so the
+# next reader can tell a decision from an oversight.
+held_fixed:
+  features.contrast: >-
+    GE-0048 measured the generator's strongest edges as already matching real
+    rock - gradient p99 at -0.13 of the within-real spread, the smallest
+    difference in the table. The gap is the background between the features,
+    not the features. Moving this would chase a difference that is not there
+    and change what the labels mean.
+  features.thickness_m: >-
+    Same reason, and it sets the scale the contrast statistic's 4 px window was
+    chosen to match. Fitting the knob and the window together would be fitting
+    the measurement to itself.
+  artefacts.pad_gaps.pad_coverage: >-
+    The control. GE-0035's first write-up was generated pointing here and that
+    was the error the control exists to catch; GE-0048 then measured 51% on 16A
+    against 66% on 58-32, so there is no single real value to match anyway.
+
+# Statistics the objective is computed over.
+#
+# Each is a statistic `dipnet.eval.domain` measures and at least one fitted
+# knob plausibly moves. `live fraction` is absent because it is the control.
+statistics:
+  - gradient p50
+  - gradient p90
+  - gradient p99
+  - contrast 4px
+  - contrast 8px
+  - contrast 16px
+  - run length
+  - spectrum slope
+
+# The values GE-0015 chose by eye, reported as the fit's starting point.
+#
+# Named here rather than read from `configs/synth.yaml`, because the fitted
+# values are written *into* that file - so once the fit has run once, a re-run
+# would report "before" as its own previous answer and the correction would
+# vanish from the row. This keeps `11-generator-fit` a stable, reproducible
+# statement about what choosing by eye cost, however many times it is re-run
+# on a changed generator.
+baseline:
+  background.fractal_amplitude: 0.25
+  background.fractal_gain: 0.5
+  background.fractal_lacunarity: 2.0
+  artefacts.button_noise.sigma: 0.04
+
+# Generated strips per objective evaluation, and the seed they start at.
+#
+# The same seeds every evaluation, so two candidate settings are compared on
+# the same strips and the sampling noise cancels instead of being mistaken for
+# a difference. 24 matches the synthetic population `09_domain_gap` measures.
+strips: 24
+seed: 0
+
+# Passes of coordinate descent over the knobs above.
+#
+# Three, because the fourth changed nothing in the scratch run that preceded
+# this file: the knobs interact (amplitude and gain both move fine-scale
+# power) but not so strongly that the order of a sweep decides the answer.
+passes: 3
+
+# How close a statistic has to land to count as matched, in units of the
+# within-real spread.
+#
+# One spread. A statistic matched to better than the variation between one
+# real block and the next is matched as well as the measurement can say, and
+# asking for tighter would be fitting noise - which over two wells logged with
+# different tools is exactly what the spread is made of.
+tolerance_spreads: 1.0

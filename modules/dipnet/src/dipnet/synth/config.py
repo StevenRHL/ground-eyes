@@ -106,9 +106,57 @@ class FeatureConfig:
         }
     )
 
+    class_thickness_m: Mapping[FeatureType, Range] = field(default_factory=dict)
+    """Per-class thickness ranges, overriding :attr:`thickness_m`.
+
+    Exists because without it a class can be undrawable (GE-0041).
+    ``_draw_feature`` reads the label for one thing only - the polarity - so
+    ``bed_boundary`` and ``conductive_fracture`` came out pixel-identical:
+    same sign, same thickness, same contrast, same dip, same visibility. No
+    classifier can separate two classes with identical likelihoods, and the
+    generator capped every type accuracy the project could report at 0.771.
+
+    A bed is not a fracture-width feature, so giving it bed-like thickness is
+    what the geology says anyway rather than a trick to make a metric move.
+    """
+
+    class_contrast: Mapping[FeatureType, Range] = field(default_factory=dict)
+    """Per-class contrast ranges, overriding :attr:`contrast`. See above."""
+
+    def thickness_for(self, label: FeatureType) -> Range:
+        """The thickness range this class is drawn from."""
+        return self.class_thickness_m.get(label, self.thickness_m)
+
+    def contrast_for(self, label: FeatureType) -> Range:
+        """The contrast range this class is drawn from."""
+        return self.class_contrast.get(label, self.contrast)
+
+    def separable_by_thickness(self, label: FeatureType) -> bool:
+        """Whether this class's thickness range overlaps no other class's.
+
+        What makes a class identifiable at all, and the reason
+        :mod:`dipnet.synth.identifiability` can treat it as fully recoverable:
+        a feature whose thickness could only have come from one class is
+        labelled by its own pixels.
+        """
+        low, high = self.thickness_for(label)
+        for other in self.class_weights:
+            if other == label or not self.class_weights.get(other, 0.0):
+                continue
+            other_low, other_high = self.thickness_for(other)
+            if low < other_high and other_low < high:
+                return False
+        return True
+
     def __post_init__(self) -> None:
         for name in ("dip_deg", "thickness_m", "contrast", "visible_fraction"):
             _check_range(name, getattr(self, name))
+        for label, bounds in self.class_thickness_m.items():
+            _check_range(f"class_thickness_m[{label}]", bounds)
+            if bounds[0] <= 0.0:
+                raise ValueError(f"class_thickness_m[{label}] must be positive")
+        for label, bounds in self.class_contrast.items():
+            _check_range(f"class_contrast[{label}]", bounds)
         if self.count[0] < 0 or self.count[0] > self.count[1]:
             raise ValueError(f"feature count range is nonsense: {self.count}")
         if not self.dip_deg[0] >= 0.0 or self.dip_deg[1] >= MAX_DIP_DEG:
@@ -253,6 +301,15 @@ def _build(cls: type[Any], raw: Mapping[str, Any]) -> Any:
             kwargs[name] = _build(annotation, value)
         elif isinstance(value, list):
             kwargs[name] = tuple(value)
+        elif isinstance(value, Mapping):
+            # A mapping of ranges, such as `class_thickness_m`. Its *values*
+            # arrive as YAML lists and have to become tuples too, or
+            # `_check_range` is handed a list and the config silently holds a
+            # different type than every other range in the file.
+            kwargs[name] = {
+                key: tuple(inner) if isinstance(inner, list) else inner
+                for key, inner in value.items()
+            }
         else:
             kwargs[name] = value
     return cls(**kwargs)

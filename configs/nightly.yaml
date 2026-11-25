@@ -93,13 +93,78 @@
 # The headline was measured to 0.2 m instead, where it is 0.976, so the floor
 # stands. Recorded here because a criterion that predicted a change deserves a
 # written answer when the change turns out not to be needed.
+
+# ---------------------------------------------------------------------------
+# Re-measured by GE-0036, which changed the generator. **Read this before
+# assuming the "never lower a bound" rule above was broken, because four
+# synthetic floors came down.**
+#
+# The rule is about hiding a regression in the *pipeline*. Nothing in the
+# pipeline moved: `dipnet.fit.hough`, `dipnet.eval` and this script are
+# byte-identical across the change. What moved is the population. GE-0036
+# dropped `bed_boundary` from what the generator draws and fitted four texture
+# knobs to real FMI, so the synthetic strips this gate scores are different
+# images - and harder ones.
+#
+# This file already admits that category: the note above says a different
+# `--strips` is a different population and will read differently. A different
+# *generator* is the same kind of thing and more so, and ADR 0003 decision 6
+# says as much - a generator change voids every synthetic number until it is
+# re-run. These bounds were synthetic numbers.
+#
+# Corroborated rather than asserted, by two runs that share no code with this
+# gate's thresholds. `01-hough-synthetic` (12 strips) fell from F1 0.731 to
+# 0.646 and its orientation median from 6.6 to 29.7 degrees on the same
+# change. And `12-generator-probe` measured both 1,500-step networks' held-out
+# synthetic pixel F1 at 0.617 and 0.433 on their own generators. The strips got
+# harder for everything that reads them, classical and learned alike.
+#
+# **Harder is not better, and this file must not imply it is.** GE-0036's probe
+# measured that the fitted generator produces a network that is *worse* on real
+# 16A - denser masks at all eleven swept thresholds - so "more like real rock
+# by eight statistics" did not turn into "better on real rock". These floors
+# describe whatever generator is committed. They are not a claim that it is a
+# good one.
+#
+# Measured 2026-11-25, Hough baseline, 6 synthetic strips at seed 0, borehole
+# frame, at the 0.2 m headline, on generator `f3da5caa`:
+#   synthetic  f1 0.632  precision 0.462  recall 1.000  matched 42/42
+#              within 5/10/20 deg 0.238/0.333/0.405
+#              orientation median 31.3  P90 80.7
+#   fixture    unchanged - it is real FMI and no generator touches it
+#
+# The same run on the by-eye generator, kept so the change is auditable:
+#   synthetic  f1 0.713  recall 0.976  within 5/10/20 deg 0.366/0.537/0.610
+#              orientation median 6.8  P90 77.9
+#
+# New floors, with margins in keeping with the rest of this file:
+#   min_f1                      0.632 measured -> 0.60 floor (margin 0.032)
+#   min_orientation_within_5deg  0.238 -> 0.18  (0.058)
+#   min_orientation_within_10deg 0.333 -> 0.25  (0.083)
+#   min_orientation_within_20deg 0.405 -> 0.32  (0.085)
+#
+# **`min_recall` does not move, and that is the check on everything above.**
+# Synthetic recall went *up*, 0.976 to 1.000 - the baseline now finds every
+# drawn feature and loses its precision instead. A floor that is not breached
+# is not touched, which is what separates re-measuring a population from
+# lowering a gate to make it pass. If the rule here were being bent, this line
+# would have moved too.
+#
+# **A gap this exposed, and nobody has closed.** Nothing couples these
+# synthetic bounds to the generator they were measured on. They went stale the
+# moment `configs/synth.yaml` changed and only CI noticed, two commits later.
+# `dipnet.model.train.synth_fingerprint` exists and would make the staleness
+# mechanical rather than remembered; wiring it into this gate is unticketed
+# work and is noted in GE-0049.
 runs:
   nightly-hough-synthetic:
-    min_f1: 0.70
+    # Re-measured by GE-0036 on generator `f3da5caa`; see the block above for
+    # why four of these came down and why `min_recall` did not.
+    min_f1: 0.60
     min_recall: 0.85
-    min_orientation_within_5deg: 0.28
-    min_orientation_within_10deg: 0.45
-    min_orientation_within_20deg: 0.52
+    min_orientation_within_5deg: 0.18
+    min_orientation_within_10deg: 0.25
+    min_orientation_within_20deg: 0.32
   nightly-hough-fixture:
     min_f1: 0.52
     min_recall: 0.58

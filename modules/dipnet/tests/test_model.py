@@ -34,6 +34,7 @@ from dipnet.model.train import (
     load_checkpoint,
     resolve_device,
     strip_stream,
+    synth_fingerprint,
     train,
 )
 from dipnet.model.unet import (
@@ -582,6 +583,56 @@ class TestTrainConfig:
     def test_an_absolute_checkpoint_dir_is_taken_as_given(self, tmp_path: Path) -> None:
         config = TrainConfig.from_yaml(checkpoint_dir=tmp_path)
         assert config.checkpoint_dir == tmp_path
+
+    def test_a_checkpoint_records_the_generator_it_was_trained_on(self, tmp_path: Path) -> None:
+        # The generator IS the training set, so two checkpoints trained on
+        # different synth configs are models of different data and ADR 0003
+        # decision 6 says their synthetic rows do not compare. Until this was
+        # stored, that fact lived only in whoever remembered the run order.
+        config = tiny_config(checkpoint_dir=tmp_path, checkpoint_name="fingerprint.pt")
+        result = train(config, synth=tiny_synth(), save=True)
+        assert result.checkpoint is not None
+        held = torch.load(result.checkpoint, weights_only=False)
+        assert held["synth_fingerprint"]
+        assert held["synth"]["background"]["fractal_amplitude"] == pytest.approx(
+            tiny_synth().background.fractal_amplitude
+        )
+
+    def test_the_stored_generator_round_trips(self, tmp_path: Path) -> None:
+        # Not just stored but rebuilt: the probe scores each model against the
+        # density *it* was trained to reproduce, so a config that came back
+        # subtly different would compare a real mask against the wrong line.
+        synth = tiny_synth()
+        config = tiny_config(checkpoint_dir=tmp_path, checkpoint_name="roundtrip.pt")
+        result = train(config, synth=synth, save=True)
+        assert result.checkpoint is not None
+        read = load_checkpoint(result.checkpoint)
+        assert read.synth is not None
+        assert synth_fingerprint(read.synth) == read.synth_fingerprint
+        assert synth_fingerprint(read.synth) == synth_fingerprint(synth)
+
+    def test_a_checkpoint_without_a_generator_reads_as_none(self, tmp_path: Path) -> None:
+        # The GE-0019 ensemble on disk predates this and is still the
+        # comparison every new number is quoted against, so it has to load.
+        config = tiny_config(checkpoint_dir=tmp_path, checkpoint_name="old.pt")
+        result = train(config, synth=tiny_synth(), save=True)
+        assert result.checkpoint is not None
+        blob = torch.load(result.checkpoint, weights_only=False)
+        del blob["synth"], blob["synth_fingerprint"]
+        torch.save(blob, result.checkpoint)
+        read = load_checkpoint(result.checkpoint)
+        assert read.synth is None
+        assert read.synth_fingerprint is None
+
+    def test_two_generators_fingerprint_differently(self) -> None:
+        base = tiny_synth()
+        moved = dataclasses.replace(
+            base, background=dataclasses.replace(base.background, fractal_amplitude=0.9)
+        )
+        assert synth_fingerprint(base) != synth_fingerprint(moved)
+
+    def test_the_same_generator_fingerprints_the_same(self) -> None:
+        assert synth_fingerprint(tiny_synth()) == synth_fingerprint(tiny_synth())
 
     def test_a_tile_shorter_than_the_encoder_granularity_is_refused(self) -> None:
         with pytest.raises(ValueError, match="tile_height"):

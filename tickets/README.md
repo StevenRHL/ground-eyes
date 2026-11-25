@@ -7,7 +7,7 @@ source of truth for scope.
 ## The current line of work
 
 Backlog folders have no order in them, so this is where the order lives. As of
-**2026-11-25**, after GE-0046:
+**2026-11-25**, after GE-0036:
 
 | # | Ticket | Why here |
 |---|---|---|
@@ -21,9 +21,11 @@ Backlog folders have no order in them, so this is where the order lives. As of
 | ~~-~~ | ~~**GE-0039** refresh the proposal's numbers~~ | done (#43): figures read from `docs/results.md` at build time, and the one flattering figure was a 5 m window read as the whole well |
 | ~~-~~ | ~~**GE-0047** name the checkpoint a run writes~~ | done (#46): `--checkpoint-name`, so a dozen comparison runs stop overwriting one file |
 | ~~-~~ | ~~**GE-0048** unlabelled 58-32, domain gap on two wells~~ | the targets survived a second well and grew; the control collapsed from first place to ninth |
-| 1 | **GE-0036** fit the generator / **GE-0020** pretrain on real FMI | the two levers, and GE-0036 now carries GE-0041's generator work. GE-0048 reordered these - see below |
-| 2 | **GE-0034** retrain the ensemble | run once, on whichever recipe wins, rather than twice |
-| 3 | **GE-0024** + **GE-0025** ship v0.1.0 | the last three unchecked boxes in MVP.md's definition of done. GE-0024's deploy host needs an account, not an approval |
+| ~~-~~ | ~~**GE-0036** fit the generator~~ | done: the fit landed and **the probe says it made the network worse on real rock**. No retrain, no ablation - see below |
+| 1 | **GE-0020** pretrain on real FMI | now the only live lever on the sim-to-real gap, and it was always the other half of the pair |
+| 2 | **GE-0049** correlated noise model | the generator's own next move, opened by GE-0036's negative. An ADR before it is a run, and it carries GE-0036's five unmet criteria |
+| 3 | **GE-0034** retrain the ensemble | run once, on whichever recipe wins, rather than twice. Still waiting for a recipe worth it |
+| 4 | **GE-0024** + **GE-0025** ship v0.1.0 | the last three unchecked boxes in MVP.md's definition of done. GE-0024's deploy host needs an account, not an approval |
 | - | **GE-0040** byte-reproducible fixtures | **in flight**: the inherited fix in `7160b67` turned out to be half-broken, so it is a cherry-pick plus a defect |
 | - | **GE-0021** cross-well on 16B | blocked on locating a 16B image product, which may not exist publicly |
 | - | **GE-0037** assert the label inventory | independent of the above; protects a document rather than a number |
@@ -57,6 +59,34 @@ rate - but GE-0048 found that negative is confounded: across two tools the
 control is the *top* correlate at +0.35, which is partly a label for which well
 a block came from. That is an argument for correlating within each well, not an
 argument for pretraining.
+
+**GE-0036 then ran, and the order changed again - this time on a result that
+was not in anyone's plan.** The fit worked as an image-matching exercise: 7 of
+8 statistics inside tolerance, `contrast 8px` from +2.77 to -0.18, and the two
+background knobs reproducing across three different feature mixes. Then the
+probe trained two 1,500-step networks differing in nothing but the generator
+and scored them on real 16A, and the **fitted** generator's model marked *more*
+of the real image at all eleven swept thresholds - 45.81% of live pixels
+against 15.01% at threshold 0.5, where both generators' own class masks sit at
+3.79%.
+
+So matching the generator's marginal texture statistics to real granite made
+the network **less** selective on real granite. That is the first direct test
+of ADR 0003 decision 1's premise against a network rather than against an
+image, and the premise failed. The retrain and the ablation were declined on
+it, which is what the probe was built to be able to do.
+
+Two consequences for the order above. **GE-0020 is now the only live lever**,
+and it no longer has a competitor whose stage 2 might have beaten it. And
+**GE-0049** exists: `gradient p50` stuck at +1.34 is the residual that explains
+the failure - a sum of bilinearly upsampled octaves has no correlated detail at
+the pixel scale, so the only route the search had to fine-scale contrast was
+raising coarse amplitude, which is exactly what the network then learned to
+fire on. Replacing the noise model is a change to how the generator makes
+texture, so it is an ADR and not another knob.
+
+Whichever of GE-0020 and GE-0049 runs second must still re-state its baseline
+on the winning generator, as GE-0035 warned - that has not changed.
 
 **So the order is GE-0036 first, then GE-0020**, and the 24,000-step retrain is
 still gated on a 1,500-step probe reading per-block mask density rather than

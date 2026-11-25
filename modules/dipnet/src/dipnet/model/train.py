@@ -22,6 +22,8 @@ not a result (MVP.md section 11).
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import hashlib
 import logging
 import math
 import sys
@@ -48,6 +50,18 @@ from dipnet.model.validate import (
     validation_tiles,
 )
 from dipnet.synth import SynthConfig, generate
+from dipnet.synth.config import (
+    ArtefactConfig,
+    BackgroundConfig,
+    BreakoutConfig,
+    ButtonNoiseConfig,
+    FeatureConfig,
+    InducedFractureConfig,
+    OvalHoleConfig,
+    PadGapConfig,
+    StickSlipConfig,
+    StripConfig,
+)
 from dipnet.synth.generator import SyntheticStrip
 
 __all__ = [
@@ -560,7 +574,7 @@ def train(
     )
     # Built before it is written, so the file carries exactly what the caller
     # is handed back rather than a second assembly of the same facts.
-    return replace(result, checkpoint=_save(result, config)) if save else result
+    return replace(result, checkpoint=_save(result, config, synth)) if save else result
 
 
 def _lr_factor(config: TrainConfig) -> Callable[[int], float]:
@@ -614,7 +628,20 @@ def _step(
     return parts.as_floats()
 
 
-def _save(result: TrainResult, config: TrainConfig) -> Path:
+def synth_fingerprint(synth: SynthConfig) -> str:
+    """A short digest of the generator a run was trained on.
+
+    The generator **is** the training set, so two checkpoints trained on
+    different `configs/synth.yaml` values are models of different data - and
+    ADR 0003 decision 6 says a synthetic row scored on one does not compare
+    with a row scored on the other. Until this existed that fact lived only in
+    whoever remembered which run came first; a fingerprint in the file makes
+    "same data?" a question the checkpoints can answer.
+    """
+    return hashlib.sha256(repr(synth).encode("utf-8")).hexdigest()[:16]
+
+
+def _save(result: TrainResult, config: TrainConfig, synth: SynthConfig) -> Path:
     """Write the weights with enough beside them to say what they are.
 
     The threshold is saved with them deliberately. It is not a property of the
@@ -636,6 +663,9 @@ def _save(result: TrainResult, config: TrainConfig) -> Path:
             "seed": config.seed,
             "steps": config.steps,
             "dipnet_version": "0.1.0",
+            # Which data this is a model *of*, not just how it was fitted.
+            "synth_fingerprint": synth_fingerprint(synth),
+            "synth": dataclasses.asdict(synth),
             "threshold": best.sweep.threshold if best is not None else None,
             "best_step": result.best_step,
             "validation": best.score.as_floats() if best is not None else None,
@@ -663,6 +693,21 @@ class Checkpoint:
     """The best check's score on strips the training stream does see, for the gap."""
 
     history: tuple[dict[str, float], ...]
+
+    synth_fingerprint: str | None = None
+    """Digest of the generator this was trained on, or ``None`` before GE-0036.
+
+    What makes "were these two models trained on the same data?" answerable
+    from the files rather than from memory. ADR 0003 decision 6 turns on it.
+    """
+
+    synth: SynthConfig | None = None
+    """The generator itself, rebuilt, or ``None`` for a checkpoint predating it.
+
+    Carried so a run can be scored against the density *it* was trained to
+    reproduce rather than against whatever `configs/synth.yaml` says today -
+    which, once the generator is fitted, is a different generator.
+    """
 
     @property
     def tuned(self) -> bool:
@@ -694,6 +739,37 @@ def load_checkpoint(path: Path | str, *, device: torch.device | None = None) -> 
         validation=blob.get("validation"),
         seen=blob.get("seen"),
         history=tuple(blob.get("history") or ()),
+        synth_fingerprint=blob.get("synth_fingerprint"),
+        synth=_synth_from(blob),
+    )
+
+
+def _synth_from(blob: dict[str, Any]) -> SynthConfig | None:
+    """The generator a checkpoint was trained on, if it recorded one.
+
+    Rebuilt through ``SynthConfig``'s own constructors, so a stored generator
+    that would no longer validate - a knob that has since gained a constraint,
+    say - fails here rather than producing strips nobody would recognise.
+    """
+    stored = blob.get("synth")
+    if not stored:
+        return None
+    return SynthConfig(
+        strip=StripConfig(**stored["strip"]),
+        background=BackgroundConfig(**stored["background"]),
+        features=FeatureConfig(**stored["features"]),
+        artefacts=_artefacts_from(stored["artefacts"]),
+    )
+
+
+def _artefacts_from(stored: dict[str, Any]) -> ArtefactConfig:
+    return ArtefactConfig(
+        pad_gaps=PadGapConfig(**stored["pad_gaps"]),
+        button_noise=ButtonNoiseConfig(**stored["button_noise"]),
+        stick_slip=StickSlipConfig(**stored["stick_slip"]),
+        oval_hole=OvalHoleConfig(**stored["oval_hole"]),
+        breakouts=BreakoutConfig(**stored["breakouts"]),
+        induced_fractures=InducedFractureConfig(**stored["induced_fractures"]),
     )
 
 
@@ -728,6 +804,16 @@ def main(argv: list[str] | None = None) -> int:
         help="override the model width, for a capacity comparison",
     )
     parser.add_argument(
+        "--synth-config",
+        type=Path,
+        default=None,
+        help=(
+            "generator config to train on, instead of the committed "
+            "configs/synth.yaml. What makes a before-and-after generator "
+            "comparison and the realism ablation runnable at all"
+        ),
+    )
+    parser.add_argument(
         "--checkpoint-name",
         default=None,
         help=(
@@ -758,7 +844,10 @@ def main(argv: list[str] | None = None) -> int:
         checkpoint_name=args.checkpoint_name,
         checkpoint_dir=args.checkpoint_dir,
     )
-    result = train(config, save=not args.no_save)
+    synth = SynthConfig.from_yaml(args.synth_config) if args.synth_config is not None else None
+    if synth is not None:
+        log.info("generator: %s", args.synth_config)
+    result = train(config, synth=synth, save=not args.no_save)
     print(f"\n{result.steps} step(s), final loss {result.final_loss:.4f}")
     if result.best is not None:
         score = result.best.score

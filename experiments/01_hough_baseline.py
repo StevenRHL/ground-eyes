@@ -196,6 +196,15 @@ strongest vote in the strip, which is a score and not a calibrated
 probability, so the ECE column says what it is worth rather than how well
 calibrated it is.
 
+**The type accuracy column moved on this row without the baseline changing.**
+It was 0.424 before GE-0036 stopped drawing `bed_boundary` and 0.541 after.
+Nothing about the Hough transform is different: it still labels everything
+`conductive_fracture`, and dropping a class redistributed that class's prior
+from 0.433 to 0.510 of the drawn features. A baseline whose score is a
+prevalence moves whenever the prevalence does, so the only safe comparison for
+a model's type accuracy is against the ceiling in `10-type-identifiability` -
+0.884 on this generator - and not against this column.
+
 ![Hough baseline](figures/hough-baseline.png)
 """
 

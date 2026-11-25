@@ -1,0 +1,330 @@
+"""Experiment 12's guard rails: the pair it compares, and the rule it applies (GE-0036).
+
+Two things here are worth more than the usual. The probe's whole claim is that
+its two members differ in **nothing but the generator**, so the pair itself is
+under test rather than assumed - including that the `before` member really is
+the configuration every recorded model row in `docs/results.md` describes.
+
+And the decision it reaches commits 2.5 hours of GPU, so the rule is tested
+against densities handed to it directly. A rule that is only ever exercised by
+the run it decides is a rule nobody has checked.
+"""
+
+from __future__ import annotations
+
+import importlib
+
+import pytest
+from dipnet.model.train import synth_fingerprint
+from dipnet.synth import SynthConfig
+from dipnet.synth.fit import FitConfig
+
+experiment = importlib.import_module("12_generator_probe")
+
+BEFORE_FINGERPRINT = "a9f9c01d83fa38a7"
+"""The by-eye generator every recorded model row was trained on.
+
+Pinned because it is an identity and not a current value: 07-model-synthetic,
+07-fit-and-accuracy and 06-ensemble-test all describe a model trained on this
+exact configuration, so if this digest moves, those rows stop having a
+generator and the probe stops having a baseline.
+"""
+
+
+def point(threshold: float, before: float, after: float, spread: float) -> experiment.Point:  # type: ignore[name-defined]
+    return experiment.Point(threshold=threshold, before=before, after=after, spread=spread)
+
+
+def flat(difference: float, spread: float, *, n: int = 10) -> tuple[object, ...]:
+    """A whole grid moving by the same amount, which is the clean case."""
+    return tuple(point(0.9 + 0.01 * index, 0.116, 0.116 - difference, spread) for index in range(n))
+
+
+class TestThePairDiffersOnlyInTheGenerator:
+    def test_the_two_members_are_different_generators(self) -> None:
+        before, after = experiment.members()
+        assert before.fingerprint != after.fingerprint
+
+    def test_the_before_member_is_the_recorded_baseline(self) -> None:
+        before, _ = experiment.members()
+        assert before.fingerprint == BEFORE_FINGERPRINT
+
+    def test_the_before_member_carries_ge0041s_class_weights(self) -> None:
+        # The generator GE-0041 measured the 0.771 ceiling on: four classes,
+        # none of them given its own thickness or contrast.
+        before, _ = experiment.members()
+        features = before.generator.features
+        assert dict(features.class_weights) == experiment.GE0041_WEIGHTS
+        assert not features.class_thickness_m
+        assert not features.class_contrast
+
+    def test_the_before_member_carries_the_by_eye_texture_knobs(self) -> None:
+        # Read from `configs/synthfit.yaml`'s stated baseline, which is what
+        # experiment 11 reports its fit against, so "before" means the same
+        # thing in both write-ups.
+        before, _ = experiment.members()
+        baseline = FitConfig.from_yaml().baseline
+        assert before.generator.background.fractal_amplitude == pytest.approx(
+            baseline["background.fractal_amplitude"]
+        )
+        assert before.generator.background.fractal_gain == pytest.approx(
+            baseline["background.fractal_gain"]
+        )
+        assert before.generator.artefacts.button_noise.sigma == pytest.approx(
+            baseline["artefacts.button_noise.sigma"]
+        )
+
+    def test_the_after_member_is_the_committed_generator(self) -> None:
+        _, after = experiment.members()
+        assert after.fingerprint == synth_fingerprint(SynthConfig.from_yaml())
+
+    def test_the_members_differ_in_nothing_but_the_generator(self) -> None:
+        # Everything else about a run comes from one TrainConfig, so the only
+        # per-member settings are the generator and where its weights go.
+        before, after = experiment.members()
+        assert before.checkpoint_name != after.checkpoint_name
+        assert "probe" in before.checkpoint_name
+        assert "probe" in after.checkpoint_name
+
+    def test_neither_member_overwrites_the_headline_checkpoint(self) -> None:
+        # GE-0031 lost the weights behind its recorded rows to exactly this,
+        # and GE-0047 exists because of it.
+        names = {member.checkpoint_name for member in experiment.members()}
+        assert "dipnet-synthetic.pt" not in names
+        assert "ge0031-synthetic-seed0.pt" not in names
+
+
+class TestTheClassMasksAreEqual:
+    def test_both_generators_draw_the_same_class_mask_density(self) -> None:
+        # The attribution the probe rests on. Dropping `bed_boundary` changed
+        # which label a feature carries, not where features are, so a density
+        # difference on real rock is the texture and not the labels. If this
+        # ever fails, the probe's primary metric stops meaning what it says.
+        before, after = experiment.members()
+        assert before.own_density == pytest.approx(after.own_density, abs=experiment.SAME_DENSITY)
+
+
+class TestTheDecisionRule:
+    def test_a_clear_move_toward_the_generator_is_a_go(self) -> None:
+        # Apart at every threshold, downward, and closing most of the distance
+        # from 11.6% to the generator's 3.79%.
+        verdict = experiment.decide(flat(0.05, 0.01), target=0.0379)
+        assert verdict.outcome == experiment.GO
+        assert verdict.retrain
+
+    def test_a_curve_that_does_not_move_is_a_no_go(self) -> None:
+        verdict = experiment.decide(flat(0.0005, 0.01), target=0.0379)
+        assert verdict.outcome == experiment.NO_GO
+        assert not verdict.retrain
+
+    def test_a_move_the_wrong_way_is_a_no_go(self) -> None:
+        # The fitted generator marking *more* of the image is not a small go.
+        verdict = experiment.decide(flat(-0.05, 0.01), target=0.0379)
+        assert verdict.outcome == experiment.NO_GO
+        assert verdict.upward
+        assert not verdict.downward
+
+    def test_a_reliable_but_immaterial_move_is_not_a_go(self) -> None:
+        # Apart at every threshold and in the right direction, but closing
+        # 6% of the gap. Reliability without magnitude is a footnote.
+        verdict = experiment.decide(flat(0.005, 0.001), target=0.0379)
+        assert verdict.outcome == experiment.INCONCLUSIVE
+        assert not verdict.retrain
+
+    def test_a_large_move_at_one_threshold_only_is_not_a_go(self) -> None:
+        # Magnitude without reliability is noise with a good story.
+        points = (
+            point(0.99, 0.116, 0.050, 0.01),
+            *(point(0.995 + 0.001 * index, 0.116, 0.1155, 0.01) for index in range(9)),
+        )
+        verdict = experiment.decide(points, target=0.0379)
+        assert verdict.outcome == experiment.INCONCLUSIVE
+
+    def test_moving_both_ways_is_never_a_go(self) -> None:
+        # Separated in both directions at once: whatever that is, it is not
+        # the generator being a lever.
+        points = (
+            *(point(0.99 + 0.001 * index, 0.116, 0.050, 0.01) for index in range(6)),
+            *(point(0.996 + 0.001 * index, 0.116, 0.180, 0.01) for index in range(4)),
+        )
+        verdict = experiment.decide(points, target=0.0379)
+        assert verdict.outcome == experiment.INCONCLUSIVE
+
+    def test_a_difference_inside_the_block_spread_does_not_count(self) -> None:
+        # The spread is the block-to-block standard deviation of the paired
+        # difference, so a mean difference smaller than it is not a difference.
+        assert not point(0.99, 0.116, 0.100, 0.05).separated
+        assert point(0.99, 0.116, 0.100, 0.005).separated
+
+    def test_closed_share_is_measured_against_the_generators_own_density(self) -> None:
+        # 11.6% to 3.79% is the whole gap; closing half of it lands at 7.7%.
+        half = point(0.99, 0.116, 0.116 - 0.5 * (0.116 - 0.0379), 0.001)
+        assert half.closed_share(0.0379) == pytest.approx(0.5)
+
+    def test_a_threshold_with_no_gap_to_close_is_not_applicable(self) -> None:
+        # `None`, not 0.0. The before-model sitting at or below the density it
+        # was trained to produce means there is no gap for the fit to close,
+        # which is a different statement from "the fit closed none of it" -
+        # and returning 0.0 for it made a curve that moved violently the wrong
+        # way publish a median of +0%, reading as a curve that did not move.
+        assert point(0.99, 0.0379, 0.0379, 0.001).closed_share(0.0379) is None
+        assert point(0.99, 0.02, 0.01, 0.001).closed_share(0.0379) is None
+        assert point(0.99, 0.116, 0.080, 0.001).closed_share(0.0379) is not None
+
+    def test_the_median_is_taken_over_applicable_thresholds_only(self) -> None:
+        # Eight of the eleven real swept thresholds have no gap to close, so a
+        # median over all of them would be a median of n/a.
+        points = (
+            point(0.5, 0.150, 0.458, 0.117),
+            point(0.8, 0.066, 0.179, 0.072),
+            *(point(0.9 + 0.01 * index, 0.030, 0.056, 0.024) for index in range(9)),
+        )
+        verdict = experiment.decide(points, target=0.0379)
+        with_a_gap = 2
+        assert verdict.n_applicable == with_a_gap
+        assert verdict.median_closed is not None
+        assert verdict.median_closed < 0
+
+    def test_a_grid_with_no_gap_anywhere_reports_no_median(self) -> None:
+        verdict = experiment.decide(flat(0.0, 0.001), target=0.5)
+        assert verdict.median_closed is None
+        assert verdict.n_applicable == 0
+        assert verdict.outcome == experiment.NO_GO
+
+
+class TestTheWriteUpMatchesTheVerdict:
+    def test_each_outcome_writes_its_own_paragraph(self) -> None:
+        cases = {
+            experiment.GO: flat(0.05, 0.01),
+            experiment.NO_GO: flat(0.0005, 0.01),
+            experiment.INCONCLUSIVE: flat(0.005, 0.001),
+        }
+        written = {}
+        for outcome, points in cases.items():
+            verdict = experiment.decide(points, target=0.0379)
+            assert verdict.outcome == outcome
+            written[outcome] = experiment.verdict_paragraph(verdict)
+            assert f"Verdict: {outcome}" in written[outcome]
+        # A go is the only one that spends the GPU, and the only one that may
+        # say so. The other two must say what happens instead.
+        assert "24,000-step retrain" in written[experiment.GO]
+        assert "GE-0020" in written[experiment.NO_GO]
+        assert "GE-0020" in written[experiment.INCONCLUSIVE]
+        assert "retrain at the committed recipe" not in written[experiment.NO_GO]
+
+    def test_the_paragraph_quotes_the_numbers_it_was_handed(self) -> None:
+        verdict = experiment.decide(flat(0.05, 0.01), target=0.0379)
+        body = experiment.verdict_paragraph(verdict)
+        assert f"{len(verdict.points)} swept threshold" in body
+        assert f"{verdict.median_closed:+.0%}" in body
+
+    def test_a_wrong_way_no_go_is_not_written_as_the_null_result(self) -> None:
+        # The defect this test exists for. The probe's first run moved the
+        # density massively the *wrong* way, and the no-go paragraph published
+        # "the texture fit did not change what the network does on real
+        # granite" - which was false, and the opposite of the finding.
+        verdict = experiment.decide(flat(-0.3, 0.1), target=0.0379)
+        assert verdict.outcome == experiment.NO_GO
+        body = experiment.verdict_paragraph(verdict)
+        assert "did not change what the network does" not in body
+        assert "the wrong way" in body
+        assert "less selective" in body
+        # It must still decline the GPU, like any no-go.
+        assert not verdict.retrain
+        assert "do not run" in body
+
+    def test_a_genuine_null_result_still_reads_as_one(self) -> None:
+        # The other no-go: nothing separated at all. This one *is* the null
+        # result and should say so.
+        verdict = experiment.decide(flat(0.0005, 0.01), target=0.0379)
+        assert verdict.outcome == experiment.NO_GO
+        assert not verdict.upward
+        body = experiment.verdict_paragraph(verdict)
+        assert "did not change what the network does" in body
+        assert "the wrong way" not in body
+
+    def test_a_wrong_way_no_go_quotes_its_worst_threshold(self) -> None:
+        points = (
+            point(0.5, 0.150, 0.458, 0.05),
+            *(point(0.9 + 0.01 * index, 0.030, 0.040, 0.002) for index in range(9)),
+        )
+        verdict = experiment.decide(points, target=0.0379)
+        body = experiment.verdict_paragraph(verdict)
+        assert "45.80%" in body or "45.81%" in body
+        assert "15.00%" in body
+
+    def test_a_no_go_names_the_residual_that_would_explain_it(self) -> None:
+        # The run's own finding about what to do next, which is the part a
+        # negative result exists to carry.
+        body = experiment.verdict_paragraph(experiment.decide(flat(0.0005, 0.01), target=0.0379))
+        assert "gradient p50" in body
+        assert "+1.34" in body
+        assert "ADR" in body
+
+
+class TestAMeasurementSurvivesTheProcess:
+    """A re-record must not cost the GPU again, which is what `--from-json` is for."""
+
+    @staticmethod
+    def member(name: str, densities: dict[float, float]) -> object:
+        return experiment.MemberResult(
+            name=name,
+            label=f"{name} generator",
+            fingerprint="0" * 16,
+            stored_fingerprint="0" * 16,
+            threshold=0.9,
+            steps=1500,
+            own_density=0.0379,
+            density=densities,
+            per_block={k: (v, v * 1.1, v * 0.9) for k, v in densities.items()},
+            f1=dict.fromkeys(densities, 0.2),
+            features_per_block=dict.fromkeys(densities, 40.0),
+            saturated=dict.fromkeys(densities, True),
+        )
+
+    def measurement(self) -> object:
+        grid = (0.5, 0.99)
+        return experiment.Measurement(
+            before=self.member("before", {0.5: 0.150, 0.99: 0.005}),
+            after=self.member("after", {0.5: 0.458, 0.99: 0.006}),
+            grid=grid,
+            target=0.0379,
+            seed=0,
+            n_blocks=47,
+            n_expert=53,
+        )
+
+    def test_it_round_trips_through_json(self, tmp_path: object) -> None:
+        original = self.measurement()
+        path = original.write(tmp_path / "probe.json")  # type: ignore[attr-defined,operator]
+        read = experiment.Measurement.read(path)
+        assert read.grid == original.grid  # type: ignore[attr-defined]
+        assert read.target == pytest.approx(original.target)  # type: ignore[attr-defined]
+        assert read.n_blocks == original.n_blocks  # type: ignore[attr-defined]
+        assert read.before.density == original.before.density  # type: ignore[attr-defined]
+        assert read.after.per_block == original.after.per_block  # type: ignore[attr-defined]
+        assert read.before.saturated == original.before.saturated  # type: ignore[attr-defined]
+
+    def test_the_verdict_is_the_same_either_way(self, tmp_path: object) -> None:
+        # The point of persisting it: the decision must not depend on whether
+        # the numbers came from a GPU or from a file.
+        original = self.measurement()
+        live = experiment.decide(
+            experiment.curve(original.before, original.after, original.grid),  # type: ignore[attr-defined]
+            target=original.target,  # type: ignore[attr-defined]
+        )
+        path = original.write(tmp_path / "probe.json")  # type: ignore[attr-defined,operator]
+        read = experiment.Measurement.read(path)
+        replayed = experiment.decide(
+            experiment.curve(read.before, read.after, read.grid), target=read.target
+        )
+        assert replayed.outcome == live.outcome
+        assert replayed.n_applicable == live.n_applicable
+
+    def test_it_refuses_another_run_s_json(self, tmp_path: object) -> None:
+        # A file keyed to a different run would otherwise be re-recorded under
+        # this run's name, which is how a row comes to describe something else.
+        path = tmp_path / "other.json"  # type: ignore[operator]
+        path.write_text('{"run": "08-real-threshold"}', encoding="utf-8")
+        with pytest.raises(ValueError, match="12-generator-probe"):
+            experiment.Measurement.read(path)
