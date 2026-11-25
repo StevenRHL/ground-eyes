@@ -85,6 +85,23 @@ real-domain threshold rather than the checkpoint's synthetic one (GE-0033), and
 the row must say which value it used. GE-0020 and GE-0034 need it too,
 whichever gets there first.
 
+**Nothing couples the nightly gate's synthetic bounds to a generator, and
+GE-0036 found out the hard way.** `configs/nightly.yaml` floors the Hough
+baseline's synthetic F1 and orientation shares, and those are synthetic
+numbers - so ADR 0003 decision 6 voids them on a generator change like any
+other row. They went stale the moment `configs/synth.yaml` moved, and nothing
+noticed until CI failed two commits later. They were re-measured on generator
+`f3da5caa` (F1 0.70 to 0.60, the three orientation shares likewise, `min_recall`
+untouched because recall went *up*), with the reasoning written into the file.
+
+Whatever generator this ticket lands will void them again.
+`dipnet.model.train.synth_fingerprint` already exists and already appears in
+every checkpoint; recording it beside these bounds, and failing the gate when
+it does not match the committed generator, would turn "are these bounds stale?"
+into a question the files answer instead of one a person has to remember. Worth
+doing as part of this ticket, because this ticket is the next thing that will
+trip over it.
+
 **Do not re-fit the existing model and call it progress.**
 `configs/synth.yaml`'s committed values are the fitted ones and they stay -
 reverting them would be as unmeasured as choosing them by eye was. What
