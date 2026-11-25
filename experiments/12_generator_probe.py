@@ -36,11 +36,12 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import importlib
+import json
 import logging
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import matplotlib
 
@@ -252,49 +253,95 @@ def train_member(member: Member, *, steps: int, seed: int) -> Trained:
 
 
 @dataclass(frozen=True, slots=True)
-class Scored:
-    """One member, scored over the whole grid.
+class MemberResult:
+    """One member's measurement: everything the write-up needs, and no network.
+
+    Deliberately holds no :class:`DipNet` and no :class:`SynthConfig`, so it
+    serialises. A 30-minute run whose write-up cannot be regenerated without
+    retraining is a trap - the prose gets one attempt, and the second attempt
+    costs the GPU again. `--json` writes this and `--from-json` reads it back.
 
     ``per_block`` keeps the individual block densities rather than only their
     mean, because the decision rule needs the block-to-block spread and a mean
     cannot supply it.
     """
 
-    trained: Trained
+    name: str
+    label: str
+    fingerprint: str
+    stored_fingerprint: str | None
+    threshold: float
+    steps: int
+    own_density: float
     density: dict[float, float]
     per_block: dict[float, tuple[float, ...]]
     f1: dict[float, float]
     features_per_block: dict[float, float]
     saturated: dict[float, bool]
 
-    @property
-    def member(self) -> Member:
-        return self.trained.member
+    def as_json(self) -> dict[str, object]:
+        return {
+            "name": self.name,
+            "label": self.label,
+            "fingerprint": self.fingerprint,
+            "stored_fingerprint": self.stored_fingerprint,
+            "threshold": self.threshold,
+            "steps": self.steps,
+            "own_density": self.own_density,
+            "density": {repr(k): v for k, v in self.density.items()},
+            "per_block": {repr(k): list(v) for k, v in self.per_block.items()},
+            "f1": {repr(k): v for k, v in self.f1.items()},
+            "features_per_block": {repr(k): v for k, v in self.features_per_block.items()},
+            "saturated": {repr(k): v for k, v in self.saturated.items()},
+        }
+
+    @classmethod
+    def from_json(cls, blob: dict[str, Any]) -> MemberResult:
+        return cls(
+            name=str(blob["name"]),
+            label=str(blob["label"]),
+            fingerprint=str(blob["fingerprint"]),
+            stored_fingerprint=blob["stored_fingerprint"],
+            threshold=float(blob["threshold"]),
+            steps=int(blob["steps"]),
+            own_density=float(blob["own_density"]),
+            density={float(k): float(v) for k, v in blob["density"].items()},
+            per_block={float(k): tuple(float(x) for x in v) for k, v in blob["per_block"].items()},
+            f1={float(k): float(v) for k, v in blob["f1"].items()},
+            features_per_block={float(k): float(v) for k, v in blob["features_per_block"].items()},
+            saturated={float(k): bool(v) for k, v in blob["saturated"].items()},
+        )
 
     def at_own_threshold(self, grid: tuple[float, ...]) -> float | None:
         """Density at the nearest swept threshold to this model's own."""
         if not grid:
             return None
-        nearest = min(grid, key=lambda value: abs(value - self.trained.threshold))
+        nearest = min(grid, key=lambda value: abs(value - self.threshold))
         return self.density[nearest]
 
 
 def score_member(
     trained: Trained, context: object, expert: list[Pick], grid: tuple[float, ...]
-) -> Scored:
+) -> MemberResult:
     """Run one member over every block at every threshold, through experiment 8.
 
     Experiment 8's sweep is reused whole rather than reimplemented: it already
     runs the network once per block and re-cuts the probabilities per
-    threshold, and its :class:`Scored` already carries density,
+    threshold, and its own ``Scored`` already carries density,
     features-per-block and saturation. A second implementation here would be a
     second thing to keep correct.
     """
     log.info("scoring %s over %d threshold(s)", trained.member.name, len(grid))
     sweep = experiment8.run_sweep(trained.network, context, grid=grid)
     rows = {threshold: sweep.at(threshold, expert, context=context) for threshold in grid}
-    return Scored(
-        trained=trained,
+    return MemberResult(
+        name=trained.member.name,
+        label=trained.member.label,
+        fingerprint=trained.member.fingerprint,
+        stored_fingerprint=trained.stored_fingerprint,
+        threshold=trained.threshold,
+        steps=trained.steps,
+        own_density=trained.member.own_density,
         density={threshold: row.density for threshold, row in rows.items()},
         per_block={
             threshold: tuple(float(value) for value in sweep.density[threshold])
@@ -332,18 +379,25 @@ class Point:
         """Did the pair differ by more than the blocks disagree about the difference?"""
         return abs(self.difference) > self.spread
 
-    def closed_share(self, target: float) -> float:
+    def closed_share(self, target: float) -> float | None:
         """Share of the before-model's distance to the generator's own density closed.
 
         The denominator is the whole gap a perfect texture fit could close, so
         1.0 means the fitted model marks exactly what it was trained to mark
         and 0.0 means the fit bought nothing.
+
+        ``None`` where there is no gap to close - the before-model is already
+        at or below the density it was trained to produce, which happens at
+        every tight threshold on this grid. That is **not** the same as closing
+        nothing, and returning 0.0 for it was wrong in a way that mattered: it
+        dragged the median to 0% and made a curve that moved violently in the
+        wrong direction read as a curve that did not move.
         """
         gap = self.before - target
-        return self.difference / gap if gap > 0 else 0.0
+        return self.difference / gap if gap > 0 else None
 
 
-def curve(before: Scored, after: Scored, grid: tuple[float, ...]) -> tuple[Point, ...]:
+def curve(before: MemberResult, after: MemberResult, grid: tuple[float, ...]) -> tuple[Point, ...]:
     points = []
     for threshold in grid:
         paired = np.asarray(before.per_block[threshold]) - np.asarray(after.per_block[threshold])
@@ -378,7 +432,16 @@ class Verdict:
     points: tuple[Point, ...]
     target: float
     separated: tuple[Point, ...]
-    median_closed: float
+    median_closed: float | None
+    """Median share of the gap closed, over the thresholds where there *is* a gap.
+
+    ``None`` when no threshold has one, which would mean the before-model was
+    already at or below its training density everywhere and this comparison
+    has nothing to measure.
+    """
+
+    n_applicable: int
+    """How many thresholds the median was taken over, so a median of one is visible."""
 
     @property
     def retrain(self) -> bool:
@@ -389,6 +452,16 @@ class Verdict:
     def downward(self) -> tuple[Point, ...]:
         """Separated thresholds where the fitted generator's mask is the thinner one."""
         return tuple(point for point in self.separated if point.difference > 0)
+
+    @property
+    def upward(self) -> tuple[Point, ...]:
+        """Separated thresholds where the fitted generator's mask is the *denser* one.
+
+        The outcome nobody wrote a paragraph for: the fit moving the network
+        away from the density it was trained to produce. It is a no-go like any
+        other, but it is not the null result and must not be written as one.
+        """
+        return tuple(point for point in self.separated if point.difference < 0)
 
     @property
     def share_separated(self) -> float:
@@ -406,14 +479,17 @@ def decide(points: tuple[Point, ...], *, target: float) -> Verdict:
     """
     separated = tuple(point for point in points if point.separated)
     downward = tuple(point for point in separated if point.difference > 0)
-    closed = sorted(point.closed_share(target) for point in points)
-    median_closed = float(np.median(closed)) if closed else 0.0
+    closed = [
+        share for share in (point.closed_share(target) for point in points) if share is not None
+    ]
+    median_closed = float(np.median(closed)) if closed else None
 
     if not separated:
         outcome = NO_GO
     elif (
         len(downward) >= SEPARATED_SHARE * len(points)
         and len(downward) == len(separated)
+        and median_closed is not None
         and median_closed >= MATERIAL_SHARE
     ):
         outcome = GO
@@ -427,10 +503,11 @@ def decide(points: tuple[Point, ...], *, target: float) -> Verdict:
         target=target,
         separated=separated,
         median_closed=median_closed,
+        n_applicable=len(closed),
     )
 
 
-def figure(verdict: Verdict, before: Scored, after: Scored) -> Path:
+def figure(verdict: Verdict, before: MemberResult, after: MemberResult) -> Path:
     """The two density curves, with both reference lines and both own thresholds.
 
     Plotted against ``1 - threshold`` on a log axis as experiment 8 does, so
@@ -445,16 +522,16 @@ def figure(verdict: Verdict, before: Scored, after: Scored) -> Path:
             [100 * scored.density[point.threshold] for point in verdict.points],
             marker=marker,
             color=colour,
-            label=f"{scored.member.name}: {scored.member.label}",
+            label=f"{scored.name}: {scored.label}",
         )
         own = scored.at_own_threshold(tuple(point.threshold for point in verdict.points))
         if own is not None:
             top.axvline(
-                1.0 - scored.trained.threshold,
+                1.0 - scored.threshold,
                 color=colour,
                 linestyle=":",
                 alpha=0.6,
-                label=f"{scored.member.name}'s own threshold ({scored.trained.threshold:g})",
+                label=f"{scored.name}'s own threshold ({scored.threshold:g})",
             )
 
     top.axhline(
@@ -466,8 +543,7 @@ def figure(verdict: Verdict, before: Scored, after: Scored) -> Path:
     top.set_ylabel("masked pixels, % of live")
     top.set_yscale("log")
     top.set_title(
-        f"Experiment 12: mask density on real 16A, {before.trained.steps} steps "
-        f"- {verdict.outcome}",
+        f"Experiment 12: mask density on real 16A, {before.steps} steps - {verdict.outcome}",
         fontsize=10,
     )
     top.legend(fontsize=7)
@@ -493,23 +569,27 @@ def figure(verdict: Verdict, before: Scored, after: Scored) -> Path:
     return FIGURE_PATH
 
 
-def density_table(verdict: Verdict, before: Scored, after: Scored) -> str:
+def density_table(verdict: Verdict, before: MemberResult, after: MemberResult) -> str:
     rows = [
         "| threshold | before, % of live | after, % of live | difference | block spread "
         "| apart? | share of gap closed |",
         "|---|---|---|---|---|---|---|",
     ]
     for point in verdict.points:
+        share = point.closed_share(verdict.target)
+        # `n/a` rather than 0%: at a tight threshold the before-model is
+        # already below the density it was trained to produce, so there is no
+        # gap for the fit to close and a percentage of it would be fiction.
+        closed = f"{share:+.0%}" if share is not None else "n/a"
         rows.append(
             f"| {point.threshold:g} | {100 * point.before:.2f} | {100 * point.after:.2f} "
             f"| {100 * point.difference:+.2f} | {100 * point.spread:.2f} "
-            f"| {'**yes**' if point.separated else 'no'} "
-            f"| {point.closed_share(verdict.target):+.0%} |"
+            f"| {'**yes**' if point.separated else 'no'} | {closed} |"
         )
     return "\n".join(rows)
 
 
-def saturation_table(verdict: Verdict, before: Scored, after: Scored) -> str:
+def saturation_table(verdict: Verdict, before: MemberResult, after: MemberResult) -> str:
     """What the fitter did, so a density read below its ceiling is readable as such."""
     rows = [
         "| threshold | before: features/block | after: features/block | either saturated? |",
@@ -525,36 +605,147 @@ def saturation_table(verdict: Verdict, before: Scored, after: Scored) -> str:
     return "\n".join(rows)
 
 
+@dataclass(frozen=True, slots=True)
+class Measurement:
+    """A finished probe, with no network in it, so a re-record costs nothing.
+
+    The 1,500-step pair plus 1,034 RANSAC fits take half an hour. Writing the
+    prose correctly took two attempts, and without this the second attempt
+    would have cost the GPU a second time - which is also the state the
+    seven-member ablation would have been in.
+    """
+
+    before: MemberResult
+    after: MemberResult
+    grid: tuple[float, ...]
+    target: float
+    seed: int
+    n_blocks: int
+    n_expert: int
+
+    def write(self, path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(
+                {
+                    "run": RUN_NAME,
+                    "before": self.before.as_json(),
+                    "after": self.after.as_json(),
+                    "grid": list(self.grid),
+                    "target": self.target,
+                    "seed": self.seed,
+                    "n_blocks": self.n_blocks,
+                    "n_expert": self.n_expert,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    @classmethod
+    def read(cls, path: Path) -> Measurement:
+        blob = json.loads(Path(path).read_text(encoding="utf-8"))
+        if blob.get("run") != RUN_NAME:
+            raise ValueError(f"{path} records {blob.get('run')!r}, not {RUN_NAME!r}")
+        return cls(
+            before=MemberResult.from_json(blob["before"]),
+            after=MemberResult.from_json(blob["after"]),
+            grid=tuple(float(value) for value in blob["grid"]),
+            target=float(blob["target"]),
+            seed=int(blob["seed"]),
+            n_blocks=int(blob["n_blocks"]),
+            n_expert=int(blob["n_expert"]),
+        )
+
+
 def verdict_paragraph(verdict: Verdict) -> str:
     """What the rule decided, and what it commits the ticket to.
 
     One branch per outcome, each naming the criterion it met or missed, so the
     decision is readable as a rule applied rather than as a conclusion
-    reached.
+    reached. The no-go branch splits again on *direction*, because "the fit
+    changed nothing" and "the fit made it worse" are different findings and
+    only one of them is the null result.
     """
     apart = (
         f"{len(verdict.separated)} of {len(verdict.points)} swept threshold(s) separate by more "
         f"than the blocks disagree about the difference, "
         f"{len(verdict.downward)} of them in the direction the fit predicts"
     )
-    closed = f"the median threshold closes {verdict.median_closed:+.0%} of the distance"
+    if verdict.median_closed is None:
+        closed = (
+            "no swept threshold leaves the before-model above the density it was trained to "
+            "produce, so there is no gap for the fit to close"
+        )
+    else:
+        closed = (
+            f"over the {verdict.n_applicable} threshold(s) where there is a gap to close, the "
+            f"median one closes {verdict.median_closed:+.0%} of it"
+        )
     bar = (
         f"The bar, set before the run: {SEPARATED_SHARE:.0%} of the grid apart and downward, "
         f"and a median {MATERIAL_SHARE:.0%} of the gap closed."
     )
     if verdict.outcome == GO:
-        return f"""**Verdict: go.** {apart}, and {closed} to the density the
-network was trained to reproduce. {bar} Both criteria are met, so the texture
-fit changed what the network does on real rock and not only what the strips
-look like.
+        return f"""**Verdict: go.** {apart}, and {closed}. {bar} Both criteria are
+met, so the texture fit changed what the network does on real rock and not only
+what the strips look like.
 
 What that buys is the 24,000-step retrain at the committed recipe, seed 0, and
 the three criteria it unlocks: held-out synthetic through experiment 7, the
 per-class type accuracy against the 0.884 ceiling, and real 16A on the test
 split. The ablation follows it."""
+
+    if verdict.outcome == NO_GO and verdict.upward:
+        worst = max(verdict.upward, key=lambda point: -point.difference)
+        return f"""**Verdict: no-go, and not the null result.** {apart}, and
+{closed}. {bar}
+
+**The fit moved the network the wrong way.** This is the outcome no paragraph
+was written for in advance, and it is a stronger finding than the one that
+was. The fitted generator's model does not mark *less* of the real image than
+the by-eye generator's - it marks **more**, at every threshold on the grid, and
+by more than the blocks disagree at {len(verdict.upward)} of them. At
+{worst.threshold:g} it marks {100 * worst.after:.2f}% of live pixels against
+{100 * worst.before:.2f}%, where the density it was trained to produce is
+{100 * verdict.target:.2f}% and real 16A's published mask sits near 11.6%.
+
+So matching the generator's marginal texture statistics to real granite did not
+make the network more selective on real granite. It made it less selective.
+The mechanism the fit changed most is the one to suspect:
+`background.fractal_amplitude` went from 0.25 to 1.6, a x6.4 correction, which
+is what closed `contrast 8px` from +2.77 to -0.18 - and a network trained on
+strips whose background now carries six times the variance has every reason to
+fire on textured rock. The statistic was matched; what the statistic stands for
+was not.
+
+That is a result about the *approach* and not only about these knobs, so it is
+worth more than the retrain it declines. ADR 0003 decision 1 fits texture on
+the premise that matching measured statistics narrows the domain gap, and this
+is the first direct test of that premise on the thing that matters - a network,
+on real rock. It failed. `gradient p50`, left at +1.34 of the within-real
+spread because no knob closes it, is the residual that points at why: the fit
+could match contrast at 4, 8 and 16 px and the depth spectrum while leaving the
+*pixel-scale* structure wrong, and a convolutional first layer sees pixel
+scale. A sum of bilinearly upsampled octaves has no correlated fine detail to
+give it, so the only way to raise fine-scale contrast was to raise coarse
+amplitude - which is what the search did, and what the network then learned.
+
+**What this does not license.** It does not say the generator is worse overall:
+held-out synthetic says the fitted strips are a harder task, not a worse one,
+and each model is validated on its own generator's strips so those two numbers
+are not a like-for-like comparison. And it does not vindicate the by-eye
+values, which were never measured against anything - it says the measured ones
+are not better *by this test*, which is the only test that has been run.
+
+The retrain and the ablation do not run, their criteria are recorded as
+explicitly unmet, and the GPU goes to GE-0020's pretraining. Replacing the
+noise model is an ADR, and this row is the evidence for opening one."""
+
     if verdict.outcome == NO_GO:
-        return f"""**Verdict: no-go.** {apart}, and {closed} to the density the
-network was trained to reproduce. {bar} The curves do not clear it.
+        return f"""**Verdict: no-go.** {apart}, and {closed}. {bar} The curves do
+not clear it.
 
 So the texture fit did not change what the network does on real granite, which
 is what GE-0048's honest negative predicted. That is a result and not a
@@ -567,8 +758,9 @@ noise *model* and so an ADR rather than another knob.
 
 The retrain and the ablation do not run, their criteria are recorded as
 explicitly unmet, and the GPU goes to GE-0020's pretraining instead."""
-    return f"""**Verdict: inconclusive.** {apart}, and {closed} to the density
-the network was trained to reproduce. {bar} Part of it is met and part is not.
+
+    return f"""**Verdict: inconclusive.** {apart}, and {closed}. {bar} Part of it
+is met and part is not.
 
 This was named before the run as the likeliest real outcome, and it is
 recorded as itself rather than argued into a go: a curve that moves at some
@@ -583,16 +775,18 @@ more - so the next move is the noise model, which is an ADR, and the GPU goes
 to GE-0020 meanwhile."""
 
 
-def note(verdict: Verdict, before: Scored, after: Scored, *, n_blocks: int, n_expert: int) -> str:
+def note(
+    verdict: Verdict, before: MemberResult, after: MemberResult, *, n_blocks: int, n_expert: int
+) -> str:
     members_table = "\n".join(
-        f"| `{scored.member.name}` | {scored.member.label} | `{scored.member.fingerprint}` | "
-        f"{scored.trained.threshold:g} | {100 * scored.member.own_density:.2f}% |"
+        f"| `{scored.name}` | {scored.label} | `{scored.fingerprint}` | "
+        f"{scored.threshold:g} | {100 * scored.own_density:.2f}% |"
         for scored in (before, after)
     )
     return f"""
 Does the fitted generator change the network, or only the strips?
 
-Two {before.trained.steps}-step runs differing in **nothing but the
+Two {before.steps}-step runs differing in **nothing but the
 generator** - same `configs/train.yaml`, same seed {PROBE_SEED}, same strip
 stream, trained in-process so they cannot drift apart on anything else - scored
 over {n_blocks} block(s) of 16A's reserved fine-tune interval against
@@ -611,7 +805,7 @@ because dropping `bed_boundary` changed which label a feature carries and not
 where features are. That equality is what lets a density difference here be
 attributed to the texture fit rather than to the labels.
 
-**Read as a curve.** A {before.trained.steps}-step run reaches three
+**Read as a curve.** A {before.steps}-step run reaches three
 validation checks, so the threshold it stores is noisy; reading each model at
 its own would confound the comparison with threshold-selection noise. Both
 models are read across experiment 8's whole grid instead, and each one's own
@@ -635,10 +829,57 @@ what the fitter had to work with.
 **What this does not say.** Nothing about held-out synthetic, nothing about the
 test split, and nothing about F1 at any length of training. Both members are
 short runs whose purpose is a comparison, and both are labelled
-`{before.trained.steps}`-step for that reason.
+`{before.steps}`-step for that reason.
 
 ![Generator probe](figures/generator-probe.png)
 """.strip()
+
+
+DEFAULT_JSON: Final = repo_root() / "docs" / "data" / "generator-probe.json"
+"""Where the measurement is written, so the write-up can be regenerated."""
+
+
+def report(measurement: Measurement, *, record: bool) -> Verdict:
+    """Decide, draw and record from a measurement. No GPU, no data loading."""
+    verdict = decide(
+        curve(measurement.before, measurement.after, measurement.grid), target=measurement.target
+    )
+    for point in verdict.points:
+        log.info(
+            "  %-8.6g: before %.2f%%  after %.2f%%  diff %+.2f  spread %.2f  %s",
+            point.threshold,
+            100 * point.before,
+            100 * point.after,
+            100 * point.difference,
+            100 * point.spread,
+            "apart" if point.separated else "-",
+        )
+    closed = "n/a" if verdict.median_closed is None else f"{100 * verdict.median_closed:.0f}%"
+    log.info(
+        "verdict %s: %d/%d apart (%d upward), median %s of the gap closed over %d threshold(s)",
+        verdict.outcome,
+        len(verdict.separated),
+        len(verdict.points),
+        len(verdict.upward),
+        closed,
+        verdict.n_applicable,
+    )
+    log.info("figure: %s", figure(verdict, measurement.before, measurement.after))
+    if record:
+        log.info(
+            "recorded in %s",
+            record_note(
+                RUN_NAME,
+                note(
+                    verdict,
+                    measurement.before,
+                    measurement.after,
+                    n_blocks=measurement.n_blocks,
+                    n_expert=measurement.n_expert,
+                ),
+            ),
+        )
+    return verdict
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -659,8 +900,25 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="override the swept grid (default: experiment 8's)",
     )
+    parser.add_argument(
+        "--json", type=Path, default=DEFAULT_JSON, help="where to write the measurement"
+    )
+    parser.add_argument(
+        "--from-json",
+        type=Path,
+        default=None,
+        help="re-decide, redraw and re-record from a saved measurement, training nothing",
+    )
     parser.add_argument("--no-record", action="store_true")
     args = parser.parse_args(argv)
+
+    # Re-recording a finished run costs nothing and trains nothing. This is the
+    # path to use when the prose is wrong, which is the common case: the
+    # numbers are measured once and described more than once.
+    if args.from_json is not None:
+        log.info("re-recording from %s; training nothing", args.from_json)
+        report(Measurement.read(args.from_json), record=not args.no_record)
+        return 0
 
     loaded = experiment8.load_image_and_survey()
     if loaded is None:
@@ -691,7 +949,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    scored = []
+    measured = []
     for member in (before_member, after_member):
         trained = train_member(member, steps=args.steps, seed=args.seed)
         stored = trained.stored_fingerprint
@@ -710,8 +968,8 @@ def main(argv: list[str] | None = None) -> int:
             trained.checkpoint.name if trained.checkpoint else "not saved",
             stored or member.fingerprint,
         )
-        scored.append(score_member(trained, context, expert, grid))
-    before, after = scored
+        measured.append(score_member(trained, context, expert, grid))
+    before, after = measured
 
     target = before_member.own_density
     if abs(target - after_member.own_density) > SAME_DENSITY:
@@ -721,35 +979,19 @@ def main(argv: list[str] | None = None) -> int:
             target,
             after_member.own_density,
         )
-    verdict = decide(curve(before, after, grid), target=target)
 
-    for point in verdict.points:
-        log.info(
-            "  %-8.6g: before %.2f%%  after %.2f%%  diff %+.2f  spread %.2f  %s",
-            point.threshold,
-            100 * point.before,
-            100 * point.after,
-            100 * point.difference,
-            100 * point.spread,
-            "apart" if point.separated else "-",
-        )
-    log.info(
-        "verdict %s: %d/%d apart, median %.0f%% of the gap closed",
-        verdict.outcome,
-        len(verdict.separated),
-        len(verdict.points),
-        100 * verdict.median_closed,
+    measurement = Measurement(
+        before=before,
+        after=after,
+        grid=grid,
+        target=target,
+        seed=args.seed,
+        n_blocks=len(blocks),
+        n_expert=len(expert),
     )
-
-    log.info("figure: %s", figure(verdict, before, after))
-    if args.no_record:
-        log.info("not recorded (--no-record)")
-        return 0
-    recorded = record_note(
-        RUN_NAME,
-        note(verdict, before, after, n_blocks=len(blocks), n_expert=len(expert)),
-    )
-    log.info("recorded in %s", recorded)
+    if args.json is not None:
+        log.info("measurement written to %s", measurement.write(args.json))
+    report(measurement, record=not args.no_record)
     return 0
 
 

@@ -121,6 +121,8 @@ class TestTheDecisionRule:
         # The fitted generator marking *more* of the image is not a small go.
         verdict = experiment.decide(flat(-0.05, 0.01), target=0.0379)
         assert verdict.outcome == experiment.NO_GO
+        assert verdict.upward
+        assert not verdict.downward
 
     def test_a_reliable_but_immaterial_move_is_not_a_go(self) -> None:
         # Apart at every threshold and in the right direction, but closing
@@ -159,11 +161,35 @@ class TestTheDecisionRule:
         half = point(0.99, 0.116, 0.116 - 0.5 * (0.116 - 0.0379), 0.001)
         assert half.closed_share(0.0379) == pytest.approx(0.5)
 
-    def test_a_model_already_at_the_target_cannot_close_a_negative_gap(self) -> None:
-        # Guard against dividing by a gap that is zero or inverted, which would
-        # turn a meaningless comparison into a confident percentage.
-        assert point(0.99, 0.0379, 0.0379, 0.001).closed_share(0.0379) == 0.0
-        assert point(0.99, 0.02, 0.01, 0.001).closed_share(0.0379) == 0.0
+    def test_a_threshold_with_no_gap_to_close_is_not_applicable(self) -> None:
+        # `None`, not 0.0. The before-model sitting at or below the density it
+        # was trained to produce means there is no gap for the fit to close,
+        # which is a different statement from "the fit closed none of it" -
+        # and returning 0.0 for it made a curve that moved violently the wrong
+        # way publish a median of +0%, reading as a curve that did not move.
+        assert point(0.99, 0.0379, 0.0379, 0.001).closed_share(0.0379) is None
+        assert point(0.99, 0.02, 0.01, 0.001).closed_share(0.0379) is None
+        assert point(0.99, 0.116, 0.080, 0.001).closed_share(0.0379) is not None
+
+    def test_the_median_is_taken_over_applicable_thresholds_only(self) -> None:
+        # Eight of the eleven real swept thresholds have no gap to close, so a
+        # median over all of them would be a median of n/a.
+        points = (
+            point(0.5, 0.150, 0.458, 0.117),
+            point(0.8, 0.066, 0.179, 0.072),
+            *(point(0.9 + 0.01 * index, 0.030, 0.056, 0.024) for index in range(9)),
+        )
+        verdict = experiment.decide(points, target=0.0379)
+        with_a_gap = 2
+        assert verdict.n_applicable == with_a_gap
+        assert verdict.median_closed is not None
+        assert verdict.median_closed < 0
+
+    def test_a_grid_with_no_gap_anywhere_reports_no_median(self) -> None:
+        verdict = experiment.decide(flat(0.0, 0.001), target=0.5)
+        assert verdict.median_closed is None
+        assert verdict.n_applicable == 0
+        assert verdict.outcome == experiment.NO_GO
 
 
 class TestTheWriteUpMatchesTheVerdict:
@@ -192,6 +218,41 @@ class TestTheWriteUpMatchesTheVerdict:
         assert f"{len(verdict.points)} swept threshold" in body
         assert f"{verdict.median_closed:+.0%}" in body
 
+    def test_a_wrong_way_no_go_is_not_written_as_the_null_result(self) -> None:
+        # The defect this test exists for. The probe's first run moved the
+        # density massively the *wrong* way, and the no-go paragraph published
+        # "the texture fit did not change what the network does on real
+        # granite" - which was false, and the opposite of the finding.
+        verdict = experiment.decide(flat(-0.3, 0.1), target=0.0379)
+        assert verdict.outcome == experiment.NO_GO
+        body = experiment.verdict_paragraph(verdict)
+        assert "did not change what the network does" not in body
+        assert "the wrong way" in body
+        assert "less selective" in body
+        # It must still decline the GPU, like any no-go.
+        assert not verdict.retrain
+        assert "do not run" in body
+
+    def test_a_genuine_null_result_still_reads_as_one(self) -> None:
+        # The other no-go: nothing separated at all. This one *is* the null
+        # result and should say so.
+        verdict = experiment.decide(flat(0.0005, 0.01), target=0.0379)
+        assert verdict.outcome == experiment.NO_GO
+        assert not verdict.upward
+        body = experiment.verdict_paragraph(verdict)
+        assert "did not change what the network does" in body
+        assert "the wrong way" not in body
+
+    def test_a_wrong_way_no_go_quotes_its_worst_threshold(self) -> None:
+        points = (
+            point(0.5, 0.150, 0.458, 0.05),
+            *(point(0.9 + 0.01 * index, 0.030, 0.040, 0.002) for index in range(9)),
+        )
+        verdict = experiment.decide(points, target=0.0379)
+        body = experiment.verdict_paragraph(verdict)
+        assert "45.80%" in body or "45.81%" in body
+        assert "15.00%" in body
+
     def test_a_no_go_names_the_residual_that_would_explain_it(self) -> None:
         # The run's own finding about what to do next, which is the part a
         # negative result exists to carry.
@@ -199,3 +260,71 @@ class TestTheWriteUpMatchesTheVerdict:
         assert "gradient p50" in body
         assert "+1.34" in body
         assert "ADR" in body
+
+
+class TestAMeasurementSurvivesTheProcess:
+    """A re-record must not cost the GPU again, which is what `--from-json` is for."""
+
+    @staticmethod
+    def member(name: str, densities: dict[float, float]) -> object:
+        return experiment.MemberResult(
+            name=name,
+            label=f"{name} generator",
+            fingerprint="0" * 16,
+            stored_fingerprint="0" * 16,
+            threshold=0.9,
+            steps=1500,
+            own_density=0.0379,
+            density=densities,
+            per_block={k: (v, v * 1.1, v * 0.9) for k, v in densities.items()},
+            f1=dict.fromkeys(densities, 0.2),
+            features_per_block=dict.fromkeys(densities, 40.0),
+            saturated=dict.fromkeys(densities, True),
+        )
+
+    def measurement(self) -> object:
+        grid = (0.5, 0.99)
+        return experiment.Measurement(
+            before=self.member("before", {0.5: 0.150, 0.99: 0.005}),
+            after=self.member("after", {0.5: 0.458, 0.99: 0.006}),
+            grid=grid,
+            target=0.0379,
+            seed=0,
+            n_blocks=47,
+            n_expert=53,
+        )
+
+    def test_it_round_trips_through_json(self, tmp_path: object) -> None:
+        original = self.measurement()
+        path = original.write(tmp_path / "probe.json")  # type: ignore[attr-defined,operator]
+        read = experiment.Measurement.read(path)
+        assert read.grid == original.grid  # type: ignore[attr-defined]
+        assert read.target == pytest.approx(original.target)  # type: ignore[attr-defined]
+        assert read.n_blocks == original.n_blocks  # type: ignore[attr-defined]
+        assert read.before.density == original.before.density  # type: ignore[attr-defined]
+        assert read.after.per_block == original.after.per_block  # type: ignore[attr-defined]
+        assert read.before.saturated == original.before.saturated  # type: ignore[attr-defined]
+
+    def test_the_verdict_is_the_same_either_way(self, tmp_path: object) -> None:
+        # The point of persisting it: the decision must not depend on whether
+        # the numbers came from a GPU or from a file.
+        original = self.measurement()
+        live = experiment.decide(
+            experiment.curve(original.before, original.after, original.grid),  # type: ignore[attr-defined]
+            target=original.target,  # type: ignore[attr-defined]
+        )
+        path = original.write(tmp_path / "probe.json")  # type: ignore[attr-defined,operator]
+        read = experiment.Measurement.read(path)
+        replayed = experiment.decide(
+            experiment.curve(read.before, read.after, read.grid), target=read.target
+        )
+        assert replayed.outcome == live.outcome
+        assert replayed.n_applicable == live.n_applicable
+
+    def test_it_refuses_another_run_s_json(self, tmp_path: object) -> None:
+        # A file keyed to a different run would otherwise be re-recorded under
+        # this run's name, which is how a row comes to describe something else.
+        path = tmp_path / "other.json"  # type: ignore[operator]
+        path.write_text('{"run": "08-real-threshold"}', encoding="utf-8")
+        with pytest.raises(ValueError, match="12-generator-probe"):
+            experiment.Measurement.read(path)
