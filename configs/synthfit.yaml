@@ -55,6 +55,20 @@ statistics:
   - run length
   - spectrum slope
 
+# The values GE-0015 chose by eye, reported as the fit's starting point.
+#
+# Named here rather than read from `configs/synth.yaml`, because the fitted
+# values are written *into* that file - so once the fit has run once, a re-run
+# would report "before" as its own previous answer and the correction would
+# vanish from the row. This keeps `11-generator-fit` a stable, reproducible
+# statement about what choosing by eye cost, however many times it is re-run
+# on a changed generator.
+baseline:
+  background.fractal_amplitude: 0.25
+  background.fractal_gain: 0.5
+  background.fractal_lacunarity: 2.0
+  artefacts.button_noise.sigma: 0.04
+
 # Generated strips per objective evaluation, and the seed they start at.
 #
 # The same seeds every evaluation, so two candidate settings are compared on

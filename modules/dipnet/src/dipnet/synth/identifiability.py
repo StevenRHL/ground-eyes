@@ -22,17 +22,24 @@ No classifier can separate two classes with identical likelihoods, and the
 Bayes-optimal answer is to always predict the one with the larger prior - which
 is exactly what the head does.
 
-**What is observable, and what therefore bounds the accuracy.** Thickness,
-contrast and visibility are drawn from one distribution for every label, so
-conditioning on them changes no posterior and they carry no information. Two
-things remain: the polarity, which identifies ``resistive_fracture`` outright,
-and the dip, because induced fractures have a *second* placement path at
-82-89.5 degrees and full visibility that the others do not::
+**What is observable, and what therefore bounds the accuracy.** Three things.
+The polarity, which identifies ``resistive_fracture`` outright. The dip,
+because induced fractures have a *second* placement path at 82-89.5 degrees
+and full visibility that the others do not::
 
     place("induced_fracture", induced.dip_deg, 1.0)
 
-That is why a class at weight 0.1 is separable while one at 0.15 is not, which
-the priors alone get backwards.
+That is why a class at weight 0.1 is separable while one at 0.15 was not,
+which the priors alone get backwards.
+
+And, since GE-0036, the **thickness**: ``features.class_thickness_m`` lets a
+class be drawn from its own range, and a range overlapping no other class's
+identifies that class from its own pixels. ``bed_boundary`` is drawn at
+0.05-0.4 m against every fracture's 0.002-0.02 m, so it went from 0.000
+achievable recall to fully recoverable. Before that override existed, contrast,
+thickness and visibility all came from one distribution for every label, so
+conditioning on them changed no posterior and they carried no information -
+which is the state this module was written to measure.
 
 **Computed rather than sampled.** The ceiling is an integral over the generator's
 own densities, so it is evaluated directly instead of estimated by binning
@@ -126,11 +133,18 @@ def ceiling(config: SynthConfig | None = None, *, samples: int = DIP_SAMPLES) ->
     if total <= 0.0:
         raise ValueError("the generator draws no features, so there is no ceiling to compute")
 
-    # Polarity splits the classes into two groups that can never be confused.
-    bright = [name for name in density if name == _RESISTIVE]
-    dark = [name for name in density if name != _RESISTIVE]
+    # Two things split the classes into groups that can never be confused:
+    # polarity, and a thickness range that overlaps no other class's. A class
+    # with both to itself is identifiable from its own pixels, so it competes
+    # with nothing and recovers everything drawn of it.
+    groups: dict[tuple[str, str], list[str]] = {}
+    for name in density:
+        polarity = "bright" if name == _RESISTIVE else "dark"
+        separable = features.separable_by_thickness(name)  # type: ignore[arg-type]
+        groups.setdefault((polarity, name if separable else "shared"), []).append(name)
+
     correct = {name: 0.0 for name in density}
-    for group in (bright, dark):
+    for group in groups.values():
         if not group:
             continue
         stacked = np.vstack([density[name] for name in group])

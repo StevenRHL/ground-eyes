@@ -404,8 +404,11 @@ def generate(config: SynthConfig, *, seed: int) -> SyntheticStrip:
             _Draw(
                 plane=plane,
                 label=label,
-                thickness_m=_uniform(rng, features.thickness_m),
-                contrast=_uniform(rng, features.contrast),
+                # Per class, so a class is not drawn pixel-identically to
+                # another and left unlearnable (GE-0041). Defaults to the
+                # shared range when a class has no override.
+                thickness_m=_uniform(rng, features.thickness_for(label)),
+                contrast=_uniform(rng, features.contrast_for(label)),
                 visible_fraction=(
                     _uniform(rng, features.visible_fraction) if visible is None else visible
                 ),

@@ -949,3 +949,62 @@ indication and not an estimate. The responses are from `ge0031-synthetic-seed0.p
 ![The domain gap](figures/domain-gap.png)
 
 _Run 2026-11-25._
+
+### 11-generator-fit
+
+The generator's texture knobs moved to the values GE-0048's statistics ask for.
+Fitted against 67 block(s) of real-58-32 and real-fine-tune -
+never a 16A test depth, which this run does not load at all
+(:mod:`dipnet.eval.populations`). Objective is the sum of squared standardised
+differences over the 8 statistics in
+`configs/synthfit.yaml`, and a statistic counts as matched inside
+1 of the spread within real blocks themselves.
+
+Total cost **21.97 to 2.69** over
+79 evaluations.
+
+| knob | committed | fitted | change |
+|---|---|---|---|
+| `artefacts.button_noise.sigma` | 0.04 | **0.02** | x0.50 |
+| `background.fractal_amplitude` | 0.25 | **1.6** | x6.40 |
+| `background.fractal_gain` | 0.5 | **0.6** | x1.20 |
+| `background.fractal_lacunarity` | 2 | **2** | unchanged |
+
+| statistic | real | synthetic, fitted | real - synthetic, in real's own spread | matched |
+|---|---|---|---|---|
+| gradient p50 | 0.090 | 0.018 | **+1.34** | **no** |
+| gradient p90 | 0.565 | 0.594 | **-0.10** | yes |
+| gradient p99 | 1.835 | 2.115 | **-0.34** | yes |
+| contrast 4px | 0.323 | 0.297 | **+0.45** | yes |
+| contrast 8px | 0.448 | 0.459 | **-0.18** | yes |
+| contrast 16px | 0.596 | 0.650 | **-0.58** | yes |
+| run length | 1.898 | 1.704 | **+0.45** | yes |
+| spectrum slope | -1.573 | -1.556 | **-0.03** | yes |
+
+**1 of 8 statistics will not come inside tolerance**, worst first: `gradient p50` at +1.34.
+
+**Split-half stability** (ADR 0003 decision 4). Each half is the shallow or
+deep half of *each* population, not of the pooled list: pooling would put all
+of 58-32 on one side, so what came back would be the difference between two
+wells rather than between two depths of the same rock.
+
+| knob | fitted on shallow | fitted on deep | agree within |
+|---|---|---|---|
+| `artefacts.button_noise.sigma` | 0.02 | 0.02 | 0% |
+| `background.fractal_amplitude` | 1.6 | 1.6 | 0% |
+| `background.fractal_gain` | 0.6 | 0.6 | 0% |
+| `background.fractal_lacunarity` | 2 | 2 | 0% |
+
+**Knobs deliberately not fitted**, so a reader can tell a decision from an
+oversight (ADR 0003 decisions 1 and 2):
+
+- `artefacts.pad_gaps.pad_coverage`: The control. GE-0035's first write-up was generated pointing here and that was the error the control exists to catch; GE-0048 then measured 51% on 16A against 66% on 58-32, so there is no single real value to match anyway.
+- `features.contrast`: GE-0048 measured the generator's strongest edges as already matching real rock - gradient p99 at -0.13 of the within-real spread, the smallest difference in the table. The gap is the background between the features, not the features. Moving this would chase a difference that is not there and change what the labels mean.
+- `features.thickness_m`: Same reason, and it sets the scale the contrast statistic's 4 px window was chosen to match. Fitting the knob and the window together would be fitting the measurement to itself.
+
+**What this does not do.** It trains nothing, so nothing here says the fitted
+generator produces a better model - only that it produces more realistic
+texture by the statistics that were measured. ADR 0003 decision 6 voids every
+synthetic row until the baseline is re-run on the new generator.
+
+_Run 2026-11-25._

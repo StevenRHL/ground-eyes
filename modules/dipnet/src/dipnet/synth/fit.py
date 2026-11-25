@@ -87,6 +87,15 @@ class FitConfig:
     passes: int
     tolerance_spreads: float
     held_fixed: Mapping[str, str] = field(default_factory=dict)
+    baseline: Mapping[str, float] = field(default_factory=dict)
+    """The by-eye values the fit is reported against, from the config file.
+
+    Not read from `configs/synth.yaml`, because the fitted values are written
+    into that file: once the fit has run, a re-run would report its own
+    previous answer as "before" and the correction would disappear from the
+    row. Stating the baseline keeps the recorded comparison stable across
+    re-runs, which ADR 0003 decision 6 guarantees there will be.
+    """
 
     def __post_init__(self) -> None:
         if not self.knobs:
@@ -119,6 +128,7 @@ class FitConfig:
             passes=int(raw["passes"]),
             tolerance_spreads=float(raw["tolerance_spreads"]),
             held_fixed={str(k): str(v) for k, v in (raw.get("held_fixed") or {}).items()},
+            baseline={str(k): float(v) for k, v in (raw.get("baseline") or {}).items()},
         )
 
 
@@ -342,7 +352,11 @@ def fit(
     schedule would have to be tuned around.
     """
     domain = domain if domain is not None else DomainConfig.from_yaml()
-    started_from = {path: knob_value(synth, path) for path in config.knobs}
+    # The stated baseline where there is one, so "before" is what choosing by
+    # eye cost rather than whatever the last fit happened to write.
+    started_from = {
+        path: config.baseline.get(path, knob_value(synth, path)) for path in config.knobs
+    }
     point = dict(started_from)
     evaluations = 0
 
@@ -357,6 +371,7 @@ def fit(
         )
 
     cost_before = score(started_from)
+    log.info("baseline cost %.3f", cost_before)
     best = cost_before
     for sweep in range(config.passes):
         for path, grid in config.knobs.items():

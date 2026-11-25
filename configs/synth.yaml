@@ -25,10 +25,42 @@ background:
   # real well has a single bed-boundary pick).
   bed_thickness_m: [0.05, 0.4]
   bed_contrast: [0.05, 0.35]
+  # --- Fitted to real FMI (GE-0036, ADR 0003 decision 1) ----------------------
+  #
+  # Fitted by `experiments/11_calibrate_generator.py` against 67 blocks of
+  # 16A's reserved 1800-1900 m fine-tune interval and the whole of well 58-32
+  # - never a 16A test depth (decision 3). Each value below names the
+  # statistic it answers to; the row is `11-generator-fit` in docs/results.md.
+  #
+  # All four came back identical fitted on the shallow half and on the deep
+  # half of each well, so these are a property of the rock rather than of the
+  # 54 picks decision 4 warns about.
   fractal_octaves: 5
-  fractal_amplitude: 0.25
+  # x6.4 from the 0.25 GE-0015 chose by eye, and the single largest correction
+  # in this file. Answers to contrast at 8 px, which GE-0048 ranked the largest
+  # real target at +2.77 of the within-real spread: fitted it lands at -0.18.
+  fractal_amplitude: 1.6
+  # Unchanged, and measured rather than left alone: the spectrum slope it sets
+  # with `fractal_gain` lands at -0.03 of the spread, the closest statistic in
+  # the table.
   fractal_lacunarity: 2.0
-  fractal_gain: 0.5
+  # Answers to the depth power spectrum together with lacunarity above, and to
+  # run length. Both inside tolerance after the fit (-0.03 and +0.45).
+  fractal_gain: 0.6
+  #
+  # **What the fit could not reach, which is the finding to carry.** The median
+  # depth gradient stays at +1.34 of the within-real spread - real granite is
+  # 0.090 against this generator's fitted 0.018. No setting of these knobs
+  # closes it: raising `fractal_amplitude` adds mostly coarse variance, which
+  # inflates the denominator `normalise` divides by and *suppresses* fine-scale
+  # gradient, and raising `button_noise.sigma` reaches the median only by
+  # overshooting gradient p90 threefold and flattening the spectrum. The search
+  # was offered that trade and refused it (see the sigma comment below).
+  #
+  # Real rock carries correlated texture down to the pixel; a sum of
+  # bilinearly upsampled octaves plus white per-button noise can match this
+  # rock's contrast and its spectrum but not its median gradient. Closing it is
+  # a change to the noise *model*, which needs an ADR rather than a knob.
 
 features:
   count: [3, 10]
@@ -45,6 +77,31 @@ features:
     resistive_fracture: 0.25
     induced_fracture: 0.1
 
+  # --- Per-class drawing (GE-0041, carried into GE-0036) ----------------------
+  #
+  # Without these, `bed_boundary` was undrawable. `_draw_feature` reads the
+  # label for exactly one thing - the polarity - so a bed and a conductive
+  # fracture came out pixel-identical: same sign, same thickness, same
+  # contrast, same dip, same visibility. Two classes with identical
+  # likelihoods cannot be separated by any classifier, so the generator capped
+  # **every** type accuracy this project reports at 0.771, with `bed_boundary`
+  # at 0.000 achievable recall - measured in experiment 10, not inferred.
+  #
+  # The ranges below are the bed-like ones already in this file under
+  # `background`, and the decision recorded in GE-0036 is to draw the class
+  # properly rather than drop it: `libs/contract` promises four classes, and a
+  # class the generator cannot teach is one the API would never return. Beds
+  # are also genuinely thicker and lower-contrast than fractures, so this is
+  # what the geology says rather than a way to move a metric.
+  #
+  # Thickness is what carries the separation: [0.05, 0.4] does not overlap the
+  # [0.002, 0.02] every other class is drawn from, so a bed is identifiable
+  # from its own pixels.
+  class_thickness_m:
+    bed_boundary: [0.05, 0.4]
+  class_contrast:
+    bed_boundary: [0.05, 0.35]
+
 artefacts:
   pad_gaps:
     enabled: true
@@ -52,7 +109,18 @@ artefacts:
     pad_coverage: 0.55        # fraction of the circumference the pads cover
   button_noise:
     enabled: true
-    sigma: 0.04
+    # Fitted (GE-0036): halved from 0.04. Answers to gradient p99, which lands
+    # at -0.34 of the within-real spread.
+    #
+    # Worth reading as a negative result. White per-pixel noise is the obvious
+    # way to raise the median gradient the background cannot reach, and the
+    # search was given a grid running to 0.18 - where the median does arrive
+    # (0.103 against real's 0.090). It went the other way instead, because at
+    # that sigma gradient p90 overshoots threefold and the spectrum slope
+    # flattens from real's -1.573 to -0.618. So the generator's remaining gap
+    # is specifically a lack of *correlated* fine-scale texture, and speckle is
+    # measured not to be a substitute.
+    sigma: 0.02
     column_gain_sigma: 0.05   # per-button gain drift: vertical striping
     dead_button_probability: 0.01
   stick_slip:

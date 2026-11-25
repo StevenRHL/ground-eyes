@@ -322,3 +322,57 @@ class TestTheFitConfig:
     ) -> None:
         with pytest.raises(ValueError, match=".+"):
             tiny_fit_config(**{field: value})
+
+
+class TestTheBaselineIsStated:
+    """GE-0036: the fit writes its answer into the file it would otherwise read.
+
+    `configs/synth.yaml` is where the fitted values land, so a fit that took
+    its "before" from the committed config would, on the second run, report
+    its own previous answer as the baseline - and the recorded correction
+    would quietly become zero. ADR 0003 decision 6 guarantees re-runs, so this
+    had to be stated rather than read.
+    """
+
+    def test_the_committed_file_names_the_by_eye_values(self) -> None:
+        baseline = FitConfig.from_yaml().baseline
+        assert baseline
+        # GE-0015 chose 0.25 by eye; that is what the row reports against.
+        assert baseline["background.fractal_amplitude"] == pytest.approx(0.25)
+
+    def test_every_baseline_entry_is_a_knob_being_fitted(self) -> None:
+        config = FitConfig.from_yaml()
+        assert set(config.baseline) <= set(config.knobs)
+
+    def test_the_search_starts_from_the_baseline_not_the_committed_value(self) -> None:
+        synth = tiny_synth()
+        moved = apply_knobs(synth, {"background.fractal_amplitude": 1.6})
+        targets = targets_from(
+            [("real-fine-tune", stats(0.09, 0.45)), ("real-58-32", stats(0.09, 0.47))],
+            statistics=STATISTICS,
+        )
+        config = tiny_fit_config(baseline={"background.fractal_amplitude": 0.25})
+        result = fit(moved, targets, config=config)
+        assert result.started_from["background.fractal_amplitude"] == pytest.approx(0.25)
+
+    def test_without_a_baseline_it_falls_back_to_the_committed_value(self) -> None:
+        synth = apply_knobs(tiny_synth(), {"background.fractal_amplitude": 1.6})
+        targets = targets_from(
+            [("real-fine-tune", stats(0.09, 0.45)), ("real-58-32", stats(0.09, 0.47))],
+            statistics=STATISTICS,
+        )
+        result = fit(synth, targets, config=tiny_fit_config())
+        assert result.started_from["background.fractal_amplitude"] == pytest.approx(1.6)
+
+    def test_the_reported_before_is_stable_across_a_refit(self) -> None:
+        # The whole point: fitting, writing the answer back, and fitting again
+        # must not change what the row says the baseline cost.
+        targets = targets_from(
+            [("real-fine-tune", stats(0.09, 0.45)), ("real-58-32", stats(0.09, 0.47))],
+            statistics=STATISTICS,
+        )
+        config = tiny_fit_config(baseline={"background.fractal_amplitude": 0.25})
+        first = fit(tiny_synth(), targets, config=config)
+        written = apply_knobs(tiny_synth(), dict(first.knobs))
+        second = fit(written, targets, config=config)
+        assert second.cost_before == pytest.approx(first.cost_before)
