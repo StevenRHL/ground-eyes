@@ -34,6 +34,7 @@ from dipnet.model.train import (
     load_checkpoint,
     resolve_device,
     strip_stream,
+    synth_fingerprint,
     train,
 )
 from dipnet.model.unet import (
@@ -582,6 +583,30 @@ class TestTrainConfig:
     def test_an_absolute_checkpoint_dir_is_taken_as_given(self, tmp_path: Path) -> None:
         config = TrainConfig.from_yaml(checkpoint_dir=tmp_path)
         assert config.checkpoint_dir == tmp_path
+
+    def test_a_checkpoint_records_the_generator_it_was_trained_on(self, tmp_path: Path) -> None:
+        # The generator IS the training set, so two checkpoints trained on
+        # different synth configs are models of different data and ADR 0003
+        # decision 6 says their synthetic rows do not compare. Until this was
+        # stored, that fact lived only in whoever remembered the run order.
+        config = tiny_config(checkpoint_dir=tmp_path, checkpoint_name="fingerprint.pt")
+        result = train(config, synth=tiny_synth(), save=True)
+        assert result.checkpoint is not None
+        held = torch.load(result.checkpoint, weights_only=False)
+        assert held["synth_fingerprint"]
+        assert held["synth"]["background"]["fractal_amplitude"] == pytest.approx(
+            tiny_synth().background.fractal_amplitude
+        )
+
+    def test_two_generators_fingerprint_differently(self) -> None:
+        base = tiny_synth()
+        moved = dataclasses.replace(
+            base, background=dataclasses.replace(base.background, fractal_amplitude=0.9)
+        )
+        assert synth_fingerprint(base) != synth_fingerprint(moved)
+
+    def test_the_same_generator_fingerprints_the_same(self) -> None:
+        assert synth_fingerprint(tiny_synth()) == synth_fingerprint(tiny_synth())
 
     def test_a_tile_shorter_than_the_encoder_granularity_is_refused(self) -> None:
         with pytest.raises(ValueError, match="tile_height"):

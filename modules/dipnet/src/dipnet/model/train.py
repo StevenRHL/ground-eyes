@@ -22,6 +22,8 @@ not a result (MVP.md section 11).
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import hashlib
 import logging
 import math
 import sys
@@ -560,7 +562,7 @@ def train(
     )
     # Built before it is written, so the file carries exactly what the caller
     # is handed back rather than a second assembly of the same facts.
-    return replace(result, checkpoint=_save(result, config)) if save else result
+    return replace(result, checkpoint=_save(result, config, synth)) if save else result
 
 
 def _lr_factor(config: TrainConfig) -> Callable[[int], float]:
@@ -614,7 +616,20 @@ def _step(
     return parts.as_floats()
 
 
-def _save(result: TrainResult, config: TrainConfig) -> Path:
+def synth_fingerprint(synth: SynthConfig) -> str:
+    """A short digest of the generator a run was trained on.
+
+    The generator **is** the training set, so two checkpoints trained on
+    different `configs/synth.yaml` values are models of different data - and
+    ADR 0003 decision 6 says a synthetic row scored on one does not compare
+    with a row scored on the other. Until this existed that fact lived only in
+    whoever remembered which run came first; a fingerprint in the file makes
+    "same data?" a question the checkpoints can answer.
+    """
+    return hashlib.sha256(repr(synth).encode("utf-8")).hexdigest()[:16]
+
+
+def _save(result: TrainResult, config: TrainConfig, synth: SynthConfig) -> Path:
     """Write the weights with enough beside them to say what they are.
 
     The threshold is saved with them deliberately. It is not a property of the
@@ -636,6 +651,9 @@ def _save(result: TrainResult, config: TrainConfig) -> Path:
             "seed": config.seed,
             "steps": config.steps,
             "dipnet_version": "0.1.0",
+            # Which data this is a model *of*, not just how it was fitted.
+            "synth_fingerprint": synth_fingerprint(synth),
+            "synth": dataclasses.asdict(synth),
             "threshold": best.sweep.threshold if best is not None else None,
             "best_step": result.best_step,
             "validation": best.score.as_floats() if best is not None else None,
@@ -728,6 +746,16 @@ def main(argv: list[str] | None = None) -> int:
         help="override the model width, for a capacity comparison",
     )
     parser.add_argument(
+        "--synth-config",
+        type=Path,
+        default=None,
+        help=(
+            "generator config to train on, instead of the committed "
+            "configs/synth.yaml. What makes a before-and-after generator "
+            "comparison and the realism ablation runnable at all"
+        ),
+    )
+    parser.add_argument(
         "--checkpoint-name",
         default=None,
         help=(
@@ -758,7 +786,10 @@ def main(argv: list[str] | None = None) -> int:
         checkpoint_name=args.checkpoint_name,
         checkpoint_dir=args.checkpoint_dir,
     )
-    result = train(config, save=not args.no_save)
+    synth = SynthConfig.from_yaml(args.synth_config) if args.synth_config is not None else None
+    if synth is not None:
+        log.info("generator: %s", args.synth_config)
+    result = train(config, synth=synth, save=not args.no_save)
     print(f"\n{result.steps} step(s), final loss {result.final_loss:.4f}")
     if result.best is not None:
         score = result.best.score
