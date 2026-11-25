@@ -66,12 +66,14 @@ matched runs are enough to *compare* two recipes - that is how the soft-Dice
 tie was called - while 24,000 is what an absolute number needs. The ablation is
 a comparison; the headline retrain is not.
 
-**Gotcha, which has already cost this project a checkpoint.**
-`configs/train.yaml` fixes `checkpoint.name` with no CLI override, so any run
-of any configuration overwrites `models/dipnet-synthetic.pt`. GE-0031 lost the
-file behind its recorded rows exactly this way. Move each run's output aside
-before starting the next, and leave `models/ge0031-synthetic-seed0.pt` alone -
-it is the before-picture for this whole program.
+**Name every run's checkpoint, and there are many here.**
+`configs/train.yaml` fixes `checkpoint.name`, so until GE-0047 any run of any
+configuration overwrote `models/dipnet-synthetic.pt` - GE-0031 lost the file
+behind its recorded rows exactly this way. Pass `--checkpoint-name` on each of
+the headline retrain, the probe pair and every ablation member, so the rows
+stay traceable to weights that still exist. Leave
+`models/ge0031-synthetic-seed0.pt` alone - it is the before-picture for this
+whole program.
 
 **Expect partial.** Pretraining (GE-0020) is the other lever and nothing here
 makes it unnecessary. Whichever of the two runs second must re-state its

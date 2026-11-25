@@ -13,13 +13,13 @@ override, so that running two configurations back to back stops overwriting one
 checkpoint with the other.
 
 ## Acceptance criteria
-- [ ] `python -m dipnet.model.train --checkpoint-name X.pt` writes `models/X.pt`
+- [x] `python -m dipnet.model.train --checkpoint-name X.pt` writes `models/X.pt`
       and leaves `configs/train.yaml`'s `checkpoint.name` alone
-- [ ] `--checkpoint-dir` accepts a path, resolved the same way the config's is,
+- [x] `--checkpoint-dir` accepts a path, resolved the same way the config's is,
       so a relative value cannot land wherever the shell happened to be
-- [ ] Tests for both, beside `TestTrainConfig` in
+- [x] Tests for both, beside `TestTrainConfig` in
       `modules/dipnet/tests/test_model.py`
-- [ ] The `mv`-the-file-aside workaround removed from GE-0034's and GE-0036's
+- [x] The `mv`-the-file-aside workaround removed from GE-0034's and GE-0036's
       Notes and replaced with the flag, so the hazard is fixed rather than
       documented
 - [ ] `uv run pytest`, `ruff`, `mypy` green
@@ -46,3 +46,21 @@ resolution.
 
 **Leave `models/ge0031-synthetic-seed0.pt` alone.** It is the before-picture
 for the whole sim-to-real program.
+
+### What was done
+
+Two `add_argument` calls, one keyword on `TrainConfig.from_yaml`, and four
+tests. `--checkpoint-name` rides the generic override path that
+`from_yaml` already applies; `--checkpoint-dir` is called out beside
+`base_channels` because the config's value is resolved against the repository
+root and an override that was not would put a relative path wherever the shell
+happened to be.
+
+Verified end to end rather than only in unit tests: a 2-step CPU run with
+`--checkpoint-name ge0047-smoke.pt --checkpoint-dir $TMPDIR/ge0047` wrote
+exactly that file and left all eight checkpoints in `models/` untouched,
+`ge0031-synthetic-seed0.pt` included.
+
+GE-0034's `mv`-in-a-loop snippet and GE-0036's "move each run's output aside"
+paragraph are now the flag instead. That was the point: both tickets were
+carrying a known hazard as prose for the next reader to remember.

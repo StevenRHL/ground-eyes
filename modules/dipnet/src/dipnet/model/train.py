@@ -196,6 +196,7 @@ class TrainConfig:
         path: Path | str = DEFAULT_CONFIG_PATH,
         *,
         base_channels: int | None = None,
+        checkpoint_dir: Path | str | None = None,
         **overrides: Any,
     ) -> TrainConfig:
         """Read the config, with optional overrides for a one-off comparison run.
@@ -205,6 +206,11 @@ class TrainConfig:
         it is the one a capacity comparison needs: the committed file should go
         on describing the run that produced the recorded numbers until a
         different width has actually beaten it.
+
+        ``checkpoint_dir`` is called out because the config's value is resolved
+        against the repository root, and an override that was not would put a
+        relative path wherever the shell happened to be - the failure
+        ``save=False`` exists to avoid in :func:`train`.
         """
         raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
         model = raw["model"]
@@ -235,6 +241,8 @@ class TrainConfig:
             "checkpoint_dir": repo_root() / str(checkpoint["dir"]),
             "checkpoint_name": str(checkpoint["name"]),
         }
+        if checkpoint_dir is not None:
+            fields["checkpoint_dir"] = repo_root() / Path(checkpoint_dir)
         fields.update({key: value for key, value in overrides.items() if value is not None})
         return cls(**fields)
 
@@ -719,6 +727,20 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="override the model width, for a capacity comparison",
     )
+    parser.add_argument(
+        "--checkpoint-name",
+        default=None,
+        help=(
+            "filename to write the weights under, instead of the config's. "
+            "Two runs of two configurations otherwise write the same file"
+        ),
+    )
+    parser.add_argument(
+        "--checkpoint-dir",
+        type=Path,
+        default=None,
+        help="directory to write the weights into, instead of the config's",
+    )
     parser.add_argument("--no-save", action="store_true", help="train without writing weights")
     args = parser.parse_args(argv)
 
@@ -733,6 +755,8 @@ def main(argv: list[str] | None = None) -> int:
         warmup_steps=args.warmup_steps,
         dice_weight=args.dice_weight,
         base_channels=args.base_channels,
+        checkpoint_name=args.checkpoint_name,
+        checkpoint_dir=args.checkpoint_dir,
     )
     result = train(config, save=not args.no_save)
     print(f"\n{result.steps} step(s), final loss {result.final_loss:.4f}")

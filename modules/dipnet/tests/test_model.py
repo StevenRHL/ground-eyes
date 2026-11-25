@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from dipnet.io.registry import repo_root
 from dipnet.model.data import StripTensors, batches, collate, normalise, tile, to_tensors
 from dipnet.model.losses import MAX_POSITIVE_WEIGHT, masked_losses, positive_weight
 from dipnet.model.train import (
@@ -557,6 +558,30 @@ class TestTrainConfig:
         config = TrainConfig.from_yaml(steps=OVERRIDE_STEPS, device="cpu")
         assert config.steps == OVERRIDE_STEPS
         assert config.device == "cpu"
+
+    def test_the_checkpoint_name_can_be_overridden(self) -> None:
+        # GE-0047: without this, two runs of two configurations write the same
+        # file, which is how GE-0031 lost the checkpoint behind its own rows.
+        committed = TrainConfig.from_yaml()
+        config = TrainConfig.from_yaml(checkpoint_name="ge0047-probe.pt")
+        assert config.checkpoint_name == "ge0047-probe.pt"
+        assert config.checkpoint_path == committed.checkpoint_dir / "ge0047-probe.pt"
+
+    def test_overriding_the_name_does_not_change_the_committed_file(self) -> None:
+        TrainConfig.from_yaml(checkpoint_name="ge0047-probe.pt")
+        assert TrainConfig.from_yaml().checkpoint_name != "ge0047-probe.pt"
+
+    def test_a_relative_checkpoint_dir_resolves_against_the_repository(self) -> None:
+        # Not against the working directory: a run that asked for `models/` and
+        # wrote into wherever the shell was is the failure `save=False` exists
+        # for in `train`.
+        config = TrainConfig.from_yaml(checkpoint_dir=Path("models/probes"))
+        assert config.checkpoint_dir.is_absolute()
+        assert config.checkpoint_dir == repo_root() / "models" / "probes"
+
+    def test_an_absolute_checkpoint_dir_is_taken_as_given(self, tmp_path: Path) -> None:
+        config = TrainConfig.from_yaml(checkpoint_dir=tmp_path)
+        assert config.checkpoint_dir == tmp_path
 
     def test_a_tile_shorter_than_the_encoder_granularity_is_refused(self) -> None:
         with pytest.raises(ValueError, match="tile_height"):

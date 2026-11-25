@@ -98,14 +98,15 @@ Note the two rows are not comparable as they stand: GE-0033's is one member
 un-grouped on 47 fine-tune blocks, this one is several members grouped into
 candidates on the test blocks.
 
-**Gotcha.** A training run writes to the checkpoint name in
-`configs/train.yaml`, so each member must be moved aside before the next run
-starts. GE-0031 lost a checkpoint exactly this way:
+**Each member names its own checkpoint.** A training run used to write to the
+checkpoint name in `configs/train.yaml` whatever it was configured as, so each
+member had to be moved aside before the next run started and GE-0031 lost a
+checkpoint exactly that way. GE-0047 added the flag, so the hazard is gone
+rather than documented:
 
 ```bash
 for s in 0 1 2; do
-  uv run python -m dipnet.model.train --seed $s
-  mv models/dipnet-synthetic.pt models/dipnet-ensemble-$s.pt
+  uv run python -m dipnet.model.train --seed $s --checkpoint-name dipnet-ensemble-$s.pt
 done
 ```
 
