@@ -862,7 +862,7 @@ What a real FMI strip has that a generated one does not, measured on what the ne
 `dipnet.model.data.normalise` returns: `log10`, then standardised by each
 strip's own live pixels. So the mean and the variance of any two strips are
 matched **by construction** and cannot be the gap. Pad coverage cannot be
-either - 51% on the real deliverable against the generator's 55% - and GE-0031
+either - 51% on fine-tune, 51% on test, 66% on 58-32, against the generator's 54% - and GE-0031
 measured the 180-against-360 column mismatch at +0.005 pixel F1. What is left
 is higher-order texture, which is exactly the part of `configs/synth.yaml` that
 GE-0015 chose by eye. Everything below reads only windows that are entirely
@@ -935,11 +935,14 @@ correlation over real blocks, so one extreme block cannot carry it.
 | contrast 4px | +0.03 |
 | gradient p50 | -0.01 |
 
-**The strongest link is live fraction at +0.35, and that is weak.** No statistic measured here explains how hard the network fires, which is a real outcome and the one that argues for GE-0020 over GE-0036: if the gap is not in these statistics, teaching the encoder real texture may beat trying to draw it.
+**The strongest link is run length at -0.27, and that is weak.** No statistic measured here explains how hard the network fires, which is a real outcome and the one that argues for GE-0020 over GE-0036: if the gap is not in these statistics, teaching the encoder real texture may beat trying to draw it.
+
+**But the control outranks every target here, at +0.35, and that weakens the null rather than the targets.** `live fraction` is pad coverage: it is in this table to prove the method works, never to be tuned. Across two wells logged with different tools - 16A's through-bit imager and 58-32's wireline FMI-HD - it also doubles as a label for which well a block came from, so the firing rate tracking it says the per-block correlation is picking up something that is not texture. The conclusion above survives, because no texture statistic predicts the firing rate either way; what does not survive is reading the ranking below the control as meaningful. Measuring the correlation within each well separately is what would separate the two, and it is not done here.
 
 **What this does not do.** It changes no knob and trains nothing. A correlation
 across blocks names a candidate; only moving the setting and re-measuring
-tests it, which is GE-0036. The sample is 47 fine-tune blocks against
+tests it, which is GE-0036. The ranked table is computed from
+67 fittable real block(s) against
 24 generated strips, so a correlation here is an
 indication and not an estimate. The responses are from `ge0031-synthetic-seed0.pt` at its own stored threshold.
 

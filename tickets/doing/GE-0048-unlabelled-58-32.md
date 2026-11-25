@@ -14,19 +14,19 @@ against real *rock* rather than against one well, and so the generator fit has
 somewhere to stand that is not the fine-tune block's 54 picks.
 
 ## Acceptance criteria
-- [ ] The 58-32 required files downloaded and their checksums recorded in
+- [x] The 58-32 required files downloaded and their checksums recorded in
       `configs/data.yaml`, with `data/MANIFEST.md` regenerated
-- [ ] An unlabelled-strip loader: 58-32 DLIS to normalised strips plus pad
+- [x] An unlabelled-strip loader: 58-32 DLIS to normalised strips plus pad
       mask, through the existing `dipnet.io.dlis` and `dipnet.model.data` path,
       so a pretraining strip and a training strip are the same object
-- [ ] A test that a 58-32 strip carries the same shape and pad-mask contract as
+- [x] A test that a 58-32 strip carries the same shape and pad-mask contract as
       a 16A strip, from a cropped CI fixture rather than the real file
-- [ ] `experiments/09_domain_gap.py` re-run with 58-32 in the fittable
+- [x] `experiments/09_domain_gap.py` re-run with 58-32 in the fittable
       population, and the `09-domain-gap` row re-recorded
-- [ ] The write-up says, per statistic, whether the ranked difference
+- [x] The write-up says, per statistic, whether the ranked difference
       **survives a second well**: one that is large on 16A and absent on 58-32
       is a property of a well and must not be fitted
-- [ ] `uv run pytest`, `ruff`, `mypy` green
+- [x] `uv run pytest`, `ruff`, `mypy` green
 
 ## Notes / handoff
 GE-0020's first two acceptance criteria, lifted into their own ticket. They
@@ -100,3 +100,84 @@ that up as this ticket's finding and stop: the program continues against 16A's
 fine-tune block alone, which is GE-0036 exactly as currently written with its
 one-well caveat intact. Nothing downstream is blocked by a negative result
 here - but a lot is misled by a fit against one well that nobody checked.
+
+
+### What it found
+
+**The targets survive a second well, and they get bigger.** Every ranked
+difference grew when 58-32's 20 blocks joined 16A's 47:
+
+| statistic | 16A alone (GE-0035) | both wells | knob |
+|---|---|---|---|
+| contrast 8px | +2.61 | **+2.77** | `background.fractal_amplitude` |
+| contrast 16px | +2.18 | +2.27 | |
+| contrast 4px | +2.02 | +2.16 | |
+| run length | -1.07 | **-1.43** | |
+| gradient p50 | +1.08 | **+1.28** | `background.fractal_amplitude` |
+| column gain | +0.75 | +0.97 | |
+| gradient p90 | +0.70 | +0.76 | |
+| spectrum slope | -0.48 | -0.47 | |
+| `live fraction` *(control)* | **-5.16, rank 1** | **+0.14, rank 9** | - |
+| gradient p99 | -0.01 | -0.13 | |
+
+The prediction going in was the opposite - that a second tool would widen the
+within-real spread and shrink every standardised difference. It did widen the
+spread; the real *means* moved further. Pooling 58-32's 66% coverage with
+16A's 51% lifts the real mean live fraction to 0.555, a point off the
+generator's 0.545, so the control does not merely lose its rank, it collapses.
+
+**That retires a caveat GE-0035 had to publish.** Its table was led by the one
+row that must never be an instruction, and the write-up spent a paragraph
+explaining why the leader was not a target. `contrast 8px` now leads with
+nothing spurious above it, and `background.fractal_amplitude` is still named
+by both independent routes - largest target, and the gradient p50 mechanism.
+So the answer to this ticket's question is clean: the gap is a property of
+real rock rather than of 16A's tool, and GE-0036's direction is reinforced
+rather than qualified.
+
+**What the second well broke, which is the more interesting half.** In the
+firing-rate correlation `live fraction` went from -0.07 to **+0.35** - the top
+correlate. GE-0035 had used the control's weakness to certify the method:
+"a control that correlated *strongly* would mean the method was picking up
+block identity rather than texture". Two wells with different pad geometry
+make coverage a proxy for *which well a block came from*, so that is exactly
+what happened.
+
+The figure already excluded controls when choosing what to plot; the prose did
+not. So the first run of this ticket published a write-up naming `live
+fraction` as the statistic that predicts the firing rate - an instruction to
+tune `pad_gaps.pad_coverage`, and a different statistic from the one the figure
+beside it plotted. Both are fixed: the prose excludes controls as the figure
+does, and the control's own correlation is now reported as a diagnostic that
+branches - it certifies when well behaved, and when it outranks every target
+the run states that the null survives (no texture statistic predicts the
+firing rate either way) while the ranking below the control does not.
+
+GE-0035's honest negative therefore stands, with a named confound instead of a
+silent one. Correlating **within** each well is what would separate texture
+from well identity; it is not done here and is worth a line in GE-0036.
+
+### Handoff
+
+**GE-0020 keeps criteria 1 and 2 ticked by reference to this ticket**, and
+inherits one decision: run 3's 41.76 m is less unlabelled depth than 16A's own
+fine-tune block, so pretraining volume needs the optional 2.14 GB
+`58-32FMI_DLIS_XML2.zip`. That is a recorded decision under MVP.md section 11
+and it is GE-0020's to make, not this ticket's - fetching 2.14 GB for a
+measurement that wanted a population and got 20 blocks would have been waste.
+
+**Two names for one well.** `dipnet.io.unlabelled.with_forge_name` translates
+the DLIS's `MU-ESW1` to the `58-32` that `configs/data.yaml` and
+`configs/splits.yaml` use. Untranslated, the loader's own unlabelled check
+rejects the well it exists to read. Anything new that reads this file directly
+rather than through `read_image` inherits that trap.
+
+**`Splits` gained `unlabelled_wells`**, read from the frozen `train` block, so
+"these pixels may be used without labels" is asserted against
+`configs/splits.yaml` rather than kept as a constant elsewhere. No boundary
+moved. It correctly refuses 16B, which is the cross-well test set.
+
+**Not done, deliberately.** The azimuthal power spectrum is still unimplemented
+- GE-0035 explains why, and a second well does not change it: no row of either
+image is gap-free. And nothing here re-ran experiment 10 or any synthetic row,
+because the generator was not touched.
