@@ -4,7 +4,7 @@ title: Fit the generator's texture to the measurement and ablate its realism
 module: dipnet
 owner: ml-engineer
 priority: high
-depends_on: [GE-0035]
+depends_on: [GE-0035, GE-0041]
 branch: ge-0036-calibrate-the-generator
 ---
 ## Goal
@@ -33,6 +33,19 @@ statistics ask for, retrain on the result, and report what it buys on real
 - [ ] Experiment 3: each artefact group switched off in turn and scored on real
       16A, so the row says which parts of realism close the gap rather than
       assuming all of them help
+- [ ] Moved here verbatim from GE-0041, which measured the ceiling but left
+      the generator alone so these rows are regenerated once rather than twice
+      (ADR 0003 decision 6):
+  - [ ] `bed_boundary` given its own thickness and contrast ranges - the
+        bed-like ones already in `configs/synth.yaml` under `background` - or
+        removed from `features.class_weights` with the reason recorded
+  - [ ] Type accuracy on held-out synthetic re-measured per class, so the change
+        is shown to have fixed the class it targets rather than the average
+  - [ ] The cost to the other three classes reported
+  - [ ] `libs/contract` keeps all four classes either way; this is about what the
+        *generator draws*, not about the contract (a change there needs an ADR)
+- [ ] Experiment 10 re-run on the new generator, so the 0.771 identifiability
+      ceiling GE-0041 recorded is restated for the generator that now exists
 - [ ] Rows and figures in `docs/results.md`; the ablation read by
       `geo-advisor` for geological sense
 - [ ] `uv run pytest`, `ruff`, `mypy` green
@@ -65,6 +78,23 @@ makes it unnecessary. Whichever of the two runs second must re-state its
 baseline on the winning generator, or experiment 4 compares a pretrained model
 on new data against an unpretrained one on old data and credits the wrong
 cause.
+
+**Carrying GE-0041.** GE-0041 measured that `bed_boundary` and
+`conductive_fracture` are drawn pixel-identically, so the generator caps every
+synthetic type accuracy at **0.771** - `bed_boundary` at 0.000 achievable
+recall, and 22.9% of every type number the project reports is the config file.
+It deliberately did not touch `configs/synth.yaml`, because ADR 0003 decision 6
+voids every synthetic row on a generator change and this ticket has to
+regenerate them anyway. Its four unmet criteria are above, verbatim. The fix is
+already half-written in the config: `background.bed_thickness_m: [0.05, 0.4]`
+and `background.bed_contrast: [0.05, 0.35]` are the bed-like ranges, used today
+only for unlabelled background texture. Giving the `bed_boundary` label those
+ranges makes the class identifiable without touching any physics. Dropping the
+class is equally defensible - neither FORGE well holds a single bedding pick -
+but it is a decision to record, not to leave implicit.
+
+**GE-0034 waits on this now.** It waited on GE-0041 for the ceiling, which it
+has; it waits here for the generator its type numbers will be read against.
 
 **Out of scope.** Real-data orientation. GE-0026 established no azimuth
 reference for the 16A image, so orientation on that well is unmeasurable at

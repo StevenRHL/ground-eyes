@@ -13,10 +13,20 @@ Give `bed_boundary` pixel evidence that distinguishes it from
 current generator puts on every type accuracy the project reports.
 
 ## Acceptance criteria
+
+### Met here
 - [x] The achievable type accuracy on the committed generator **measured**,
       not assumed: the share of drawn features whose class cannot be
       identified from pixels, taken from the generator rather than reasoned
       about
+- [x] A row or note in `docs/results.md` carrying the measured ceiling, so any
+      future type number can be read against it
+
+### Moved to GE-0036, not met here (transferred by GE-0045)
+Verbatim, so this is a change of owner and not of wording. ADR 0003 decision 6
+voids every synthetic row on a generator change, and GE-0036 has to regenerate
+those rows anyway for the texture fit; meeting these criteria here would
+regenerate them twice. GE-0036 now lists them and depends on this ticket.
 - [ ] `bed_boundary` given its own thickness and contrast ranges - the
       bed-like ones already in `configs/synth.yaml` under `background` - or
       removed from `features.class_weights` with the reason recorded
@@ -25,8 +35,6 @@ current generator puts on every type accuracy the project reports.
 - [ ] The cost to the other three classes reported
 - [ ] `libs/contract` keeps all four classes either way; this is about what the
       *generator draws*, not about the contract (a change there needs an ADR)
-- [x] A row or note in `docs/results.md` carrying the measured ceiling, so any
-      future type number can be read against it
 
 ## Notes / handoff
 Found by GE-0035 and diagnosed by a second session reading `generator.py`.
@@ -177,3 +185,16 @@ generator knows that for its background and then draws *labelled* bed
 boundaries with fracture thickness and fracture contrast. Giving the
 `bed_boundary` label those ranges makes the class identifiable without touching
 any physics, and re-running experiment 10 says by how much.
+
+### Closed here, by GE-0045
+
+Closed on the measurement, which is what GE-0034 was blocked on and is done and
+recorded. The four generator criteria went to GE-0036 verbatim, which now
+depends on this ticket and will re-run experiment 10 on the generator it
+produces. Nothing was reworded and nothing was dropped.
+
+The reason this needed a decision at all: the ticket sat in `doing/` with four
+criteria its own notes deferred to a ticket in `backlog/`, so the `/work-ticket`
+loop - whose rule is that a ticket in `doing/` must be resumed before a new one
+is picked - would have taken it up and been unable to finish it on every
+iteration. Splitting it is what gave the loop a ready set again.
