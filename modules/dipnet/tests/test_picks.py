@@ -290,11 +290,15 @@ class TestDepthBlocks:
 
 
 class TestSplits:
-    """The draft splits must stay consistent with the data they describe."""
+    """The approved splits must stay consistent with the data they describe."""
 
-    def test_splits_file_parses_and_is_marked_draft(self) -> None:
+    def test_splits_file_parses_and_records_its_approval(self) -> None:
         text = SPLITS_PATH.read_text(encoding="utf-8")
-        assert "DRAFT" in text, "the splits must stay flagged until Steven approves them"
+        assert "STATUS: APPROVED" in text, (
+            "Steven approved these splits in GE-0045; losing the line loses the "
+            "record that the boundaries were signed off before any training run"
+        )
+        assert "STATUS: DRAFT" not in text
         splits = yaml.safe_load(text)
         assert set(splits) == {"train", "fine_tune", "test", "observed"}
 

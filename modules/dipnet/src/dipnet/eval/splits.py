@@ -7,11 +7,14 @@ that file was a document: a test asserted its shape, and nothing read it. The
 first real evaluation is the first run that has to honour it, so this is the
 reader.
 
-The split file is still marked DRAFT and needs Steven's approval before a
-*training* run uses it. Reading it to decide what to evaluate on is the other
-direction and is what it is for: an evaluation that quietly scored the
-fine-tune block along with everything else would be reporting a number from
-data a later model will have seen.
+The split file was marked DRAFT until Steven approved it on 2026-11-25
+(GE-0045); :attr:`Splits.is_draft` still reads the marker out of the file
+rather than assuming, because the approval is what lets a *training* run use
+these boundaries and a future edit could withdraw it. Reading the file to
+decide what to evaluate on was always the other direction and is what it is
+for: an evaluation that quietly scored the fine-tune block along with
+everything else would be reporting a number from data a later model will have
+seen.
 
 One deliberate limitation. A split here is a depth interval, not a sampling
 plan: :meth:`Split.blocks` cuts it into fixed-height pieces and will hand back
@@ -48,6 +51,14 @@ __all__ = [
 ]
 
 DEFAULT_SPLITS_PATH: Final = repo_root() / "configs" / "splits.yaml"
+
+_DRAFT_MARKER: Final = "STATUS: DRAFT"
+"""The exact marker an unapproved split file carries.
+
+Matched on the status line rather than on the bare word, so that prose
+mentioning a draft elsewhere in the file cannot silently withdraw the
+approval the line records.
+"""
 
 _CALIPER_SAMPLES: Final = 9
 """Depths sampled across a block when taking its median hole diameter."""
@@ -218,7 +229,7 @@ def load_splits(path: Path | str = DEFAULT_SPLITS_PATH) -> Splits:
                 float(fine_tune["md_stop_m"]),
             ),
         ),
-        is_draft="DRAFT" in text,
+        is_draft=_DRAFT_MARKER in text,
     )
 
 
