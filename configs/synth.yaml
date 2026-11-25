@@ -32,12 +32,14 @@ background:
   # - never a 16A test depth (decision 3). Each value below names the
   # statistic it answers to; the row is `11-generator-fit` in docs/results.md.
   #
-  # All three background knobs came back identical fitted on the shallow half
-  # and on the deep half of each well - 0% disagreement - so these are a
-  # property of the rock rather than of the 54 picks decision 4 warns about.
-  # `artefacts.button_noise.sigma` was offered to the same search and is not
-  # stable that way; it stays at its by-eye value, with the reason recorded
-  # beside it below.
+  # Every knob below came back identical fitted on the shallow half and on the
+  # deep half of each well - 0% disagreement - so these are a property of the
+  # rock rather than of the 54 picks decision 4 warns about. The three
+  # background knobs have now returned the same values on three different
+  # feature mixes (by-eye, beds-drawn, beds-dropped), which is what makes them
+  # robust rather than lucky. `artefacts.button_noise.sigma` was offered to the
+  # same search and stabilised only on this generator; see the comment beside
+  # it, because that one needed a decision.
   fractal_octaves: 5
   # x6.4 from the 0.25 GE-0015 chose by eye, and the single largest correction
   # in this file. Answers to contrast at 8 px, which GE-0048 ranked the largest
@@ -58,7 +60,8 @@ background:
   # inflates the denominator `normalise` divides by and *suppresses* fine-scale
   # gradient, and raising `button_noise.sigma` reaches the median only by
   # overshooting gradient p90 threefold and flattening the spectrum. The search
-  # was offered that trade and refused it (see the sigma comment below).
+  # was offered that trade and refused it - it moved sigma *down*, to 0.02 (see
+  # the sigma comment below).
   #
   # Real rock carries correlated texture down to the pixel; a sum of
   # bilinearly upsampled octaves plus white per-button noise can match this
@@ -123,27 +126,38 @@ artefacts:
     pad_coverage: 0.55        # fraction of the circumference the pads cover
   button_noise:
     enabled: true
-    # **Offered to the fit and deliberately left alone** (GE-0036). Unchanged
-    # at the value GE-0015 chose, and the reasoning is worth more than the
-    # number.
+    # **Fitted, at the third attempt** (GE-0036). Halved from the 0.04 GE-0015
+    # chose by eye, and the only knob in this file whose history is worth more
+    # than its value.
     #
     # White per-pixel noise is the obvious way to raise the median gradient
     # the background texture cannot reach, so the search was given a grid
     # running to 0.18 - where the median does arrive, 0.103 against real's
-    # 0.090. It refused the trade: at that sigma gradient p90 overshoots
-    # threefold and the depth spectrum flattens from real's -1.573 to -0.618.
-    # So speckle is *measured* not to be a substitute for correlated texture,
-    # which is the sharpest thing this fit established.
+    # 0.090. It refused the trade, at every attempt: at that sigma gradient
+    # p90 overshoots threefold and the depth spectrum flattens from real's
+    # -1.573 to -0.618. So speckle is *measured* not to be a substitute for
+    # correlated texture, which is the sharpest thing this fit established -
+    # and the search went the other way, cutting sigma rather than raising it.
     #
-    # It is also the one knob whose fit is **not stable** under ADR 0003
-    # decision 4. Fitted on the shallow half of each well it comes back 0.02,
-    # on the deep half 0.04 - a 50% disagreement, against 0% for all three
-    # background knobs. The pooled fit lands on 0.04, which is where it
-    # started, so the honest reading is that these statistics do not constrain
-    # this knob and it is not a fitted value. Recorded rather than quietly
-    # written in: a value fitted on one half and contradicted by the other is
-    # exactly what that decision exists to catch.
-    sigma: 0.04
+    # **Why it is a fitted value now and was not before.** Under ADR 0003
+    # decision 4 a knob is only fitted if both halves agree, and on the two
+    # earlier generators this one did not: fitted on the shallow half of each
+    # well it returned 0.02, on the deep half 0.04 - 50% disagreement against
+    # 0% for every background knob. It was left at 0.04 both times, and that
+    # is recorded in `docs/results.md` rather than erased.
+    #
+    # On this generator both halves return **0.02**, a 0% disagreement, and so
+    # does the pooled fit. The rule for accepting it was written down before
+    # this run: move it only if the fit both changes it and agrees across
+    # halves. It does both, so 0.02 goes in.
+    #
+    # What changed in between is the generator, not the statistics or the
+    # blocks - this is the first fit run with `bed_boundary` undrawn. The
+    # instability travelled with the beds, which is a correlation this project
+    # has one observation of and has not isolated to a mechanism. Worth
+    # knowing, not worth asserting: if a later generator change destabilises
+    # this knob again, 0.04 is where it goes back to.
+    sigma: 0.02
     column_gain_sigma: 0.05   # per-button gain drift: vertical striping
     dead_button_probability: 0.01
   stick_slip:
