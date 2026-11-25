@@ -252,6 +252,48 @@ def train_member(member: Member, *, steps: int, seed: int) -> Trained:
     )
 
 
+def checkpoint_path(member: Member) -> Path:
+    """Where this member's weights live, from the same config the run uses."""
+    return TrainConfig.from_yaml().checkpoint_dir / member.checkpoint_name
+
+
+def read_member(member: Member) -> Trained:
+    """One member read off disk, trained earlier, scored now.
+
+    What makes a killed run recoverable rather than wasted. GE-0047 gave every
+    run its own checkpoint name precisely so a half-finished comparison leaves
+    identifiable artefacts, and this is the other half of that: the weights
+    already measured can be re-scored without spending the GPU on weights that
+    would only be the same again.
+
+    The stored fingerprint is checked against the generator this member
+    describes, so a stale checkpoint from a different generator is refused
+    rather than silently scored as if it were this one.
+    """
+    path = checkpoint_path(member)
+    saved = load_checkpoint(path)
+    if saved.synth_fingerprint != member.fingerprint:
+        raise ValueError(
+            f"{path.name} was trained on generator {saved.synth_fingerprint}, but "
+            f"{member.name} is {member.fingerprint}. Retrain it rather than scoring it."
+        )
+    log.info(
+        "read %s: generator %s, threshold %g, %d step(s)",
+        path.name,
+        saved.synth_fingerprint,
+        saved.threshold,
+        saved.steps,
+    )
+    return Trained(
+        member=member,
+        network=saved.network,
+        threshold=saved.threshold,
+        steps=saved.steps,
+        checkpoint=path,
+        stored_fingerprint=saved.synth_fingerprint,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class MemberResult:
     """One member's measurement: everything the write-up needs, and no network.
@@ -909,6 +951,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="re-decide, redraw and re-record from a saved measurement, training nothing",
     )
+    parser.add_argument(
+        "--score-only",
+        action="store_true",
+        help="score the checkpoints already on disk instead of training new ones",
+    )
     parser.add_argument("--no-record", action="store_true")
     args = parser.parse_args(argv)
 
@@ -951,7 +998,10 @@ def main(argv: list[str] | None = None) -> int:
 
     measured = []
     for member in (before_member, after_member):
-        trained = train_member(member, steps=args.steps, seed=args.seed)
+        if args.score_only:
+            trained = read_member(member)
+        else:
+            trained = train_member(member, steps=args.steps, seed=args.seed)
         stored = trained.stored_fingerprint
         if stored is not None and stored != member.fingerprint:
             log.error(
