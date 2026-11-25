@@ -598,6 +598,32 @@ class TestTrainConfig:
             tiny_synth().background.fractal_amplitude
         )
 
+    def test_the_stored_generator_round_trips(self, tmp_path: Path) -> None:
+        # Not just stored but rebuilt: the probe scores each model against the
+        # density *it* was trained to reproduce, so a config that came back
+        # subtly different would compare a real mask against the wrong line.
+        synth = tiny_synth()
+        config = tiny_config(checkpoint_dir=tmp_path, checkpoint_name="roundtrip.pt")
+        result = train(config, synth=synth, save=True)
+        assert result.checkpoint is not None
+        read = load_checkpoint(result.checkpoint)
+        assert read.synth is not None
+        assert synth_fingerprint(read.synth) == read.synth_fingerprint
+        assert synth_fingerprint(read.synth) == synth_fingerprint(synth)
+
+    def test_a_checkpoint_without_a_generator_reads_as_none(self, tmp_path: Path) -> None:
+        # The GE-0019 ensemble on disk predates this and is still the
+        # comparison every new number is quoted against, so it has to load.
+        config = tiny_config(checkpoint_dir=tmp_path, checkpoint_name="old.pt")
+        result = train(config, synth=tiny_synth(), save=True)
+        assert result.checkpoint is not None
+        blob = torch.load(result.checkpoint, weights_only=False)
+        del blob["synth"], blob["synth_fingerprint"]
+        torch.save(blob, result.checkpoint)
+        read = load_checkpoint(result.checkpoint)
+        assert read.synth is None
+        assert read.synth_fingerprint is None
+
     def test_two_generators_fingerprint_differently(self) -> None:
         base = tiny_synth()
         moved = dataclasses.replace(

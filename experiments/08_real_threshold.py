@@ -244,13 +244,22 @@ class Outcome:
         return f"{min(free):g}" if free else "nowhere in the swept range"
 
 
-def generator_density(*, strips: int = DENSITY_STRIPS) -> float:
+def generator_density(
+    config: SynthConfig | None = None, *, strips: int = DENSITY_STRIPS
+) -> float:
     """Share of live pixels the generator's own class mask marks.
 
     This is the density the network was trained to reproduce, so it is the line
     the real mask's density has to be read against.
+
+    ``config`` takes the generator a particular checkpoint was trained on,
+    which is not always the committed one: `experiments/12_generator_probe.py`
+    compares two models trained on two generators, and reading both of their
+    densities off today's `configs/synth.yaml` would compare each model's real
+    mask against the wrong line. Checkpoints carry their generator since
+    GE-0036 for exactly this.
     """
-    config = SynthConfig.from_yaml()
+    config = config if config is not None else SynthConfig.from_yaml()
     marked = live = 0
     for strip in generate_many(config, seeds=range(strips)):
         pad = np.asarray(strip.image.pad_mask, dtype=bool)

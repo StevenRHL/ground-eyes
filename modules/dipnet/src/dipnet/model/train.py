@@ -50,6 +50,18 @@ from dipnet.model.validate import (
     validation_tiles,
 )
 from dipnet.synth import SynthConfig, generate
+from dipnet.synth.config import (
+    ArtefactConfig,
+    BackgroundConfig,
+    BreakoutConfig,
+    ButtonNoiseConfig,
+    FeatureConfig,
+    InducedFractureConfig,
+    OvalHoleConfig,
+    PadGapConfig,
+    StickSlipConfig,
+    StripConfig,
+)
 from dipnet.synth.generator import SyntheticStrip
 
 __all__ = [
@@ -682,6 +694,21 @@ class Checkpoint:
 
     history: tuple[dict[str, float], ...]
 
+    synth_fingerprint: str | None = None
+    """Digest of the generator this was trained on, or ``None`` before GE-0036.
+
+    What makes "were these two models trained on the same data?" answerable
+    from the files rather than from memory. ADR 0003 decision 6 turns on it.
+    """
+
+    synth: SynthConfig | None = None
+    """The generator itself, rebuilt, or ``None`` for a checkpoint predating it.
+
+    Carried so a run can be scored against the density *it* was trained to
+    reproduce rather than against whatever `configs/synth.yaml` says today -
+    which, once the generator is fitted, is a different generator.
+    """
+
     @property
     def tuned(self) -> bool:
         """Did the run that wrote this sweep a threshold, or is 0.5 a fallback?"""
@@ -712,6 +739,37 @@ def load_checkpoint(path: Path | str, *, device: torch.device | None = None) -> 
         validation=blob.get("validation"),
         seen=blob.get("seen"),
         history=tuple(blob.get("history") or ()),
+        synth_fingerprint=blob.get("synth_fingerprint"),
+        synth=_synth_from(blob),
+    )
+
+
+def _synth_from(blob: dict[str, Any]) -> SynthConfig | None:
+    """The generator a checkpoint was trained on, if it recorded one.
+
+    Rebuilt through ``SynthConfig``'s own constructors, so a stored generator
+    that would no longer validate - a knob that has since gained a constraint,
+    say - fails here rather than producing strips nobody would recognise.
+    """
+    stored = blob.get("synth")
+    if not stored:
+        return None
+    return SynthConfig(
+        strip=StripConfig(**stored["strip"]),
+        background=BackgroundConfig(**stored["background"]),
+        features=FeatureConfig(**stored["features"]),
+        artefacts=_artefacts_from(stored["artefacts"]),
+    )
+
+
+def _artefacts_from(stored: dict[str, Any]) -> ArtefactConfig:
+    return ArtefactConfig(
+        pad_gaps=PadGapConfig(**stored["pad_gaps"]),
+        button_noise=ButtonNoiseConfig(**stored["button_noise"]),
+        stick_slip=StickSlipConfig(**stored["stick_slip"]),
+        oval_hole=OvalHoleConfig(**stored["oval_hole"]),
+        breakouts=BreakoutConfig(**stored["breakouts"]),
+        induced_fractures=InducedFractureConfig(**stored["induced_fractures"]),
     )
 
 
