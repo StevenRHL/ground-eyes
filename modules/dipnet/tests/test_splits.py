@@ -165,11 +165,22 @@ class TestBlocks:
 
 
 class TestCommittedFile:
-    def test_it_loads_and_is_still_marked_draft(self) -> None:
+    def test_it_loads_and_is_approved(self) -> None:
         splits = load_splits()
-        assert splits.is_draft, "the splits must stay flagged until Steven approves them"
+        assert not splits.is_draft, (
+            "Steven approved these boundaries in GE-0045; a DRAFT marker back in the "
+            "file means a training run is using splits nobody signed off"
+        )
         assert splits.test_primary.well == WELL
         assert splits.test_primary.exclude_md_range_m == FINE_TUNE
+
+    def test_the_boundaries_are_the_ones_that_were_approved(self) -> None:
+        """The approval is of these numbers, so these numbers are what is frozen."""
+        splits = load_splits()
+        assert splits.fine_tune.include_md_range_m == FINE_TUNE
+        assert splits.fine_tune.well == WELL
+        assert splits.test_primary.exclude_md_range_m == FINE_TUNE
+        assert splits.test_cross_well.well == "16B(78)-32"
 
     def test_the_fine_tune_block_is_what_the_test_split_withholds(self) -> None:
         splits = load_splits()
@@ -191,6 +202,23 @@ class TestCommittedFile:
     def test_the_default_path_is_the_committed_file(self) -> None:
         assert DEFAULT_SPLITS_PATH.name == "splits.yaml"
         assert DEFAULT_SPLITS_PATH.exists()
+
+
+class TestTheDraftMarker:
+    """``is_draft`` must keep reading the file, not report a baked-in answer."""
+
+    def test_a_file_carrying_the_marker_still_reads_as_draft(self, tmp_path: Path) -> None:
+        committed = DEFAULT_SPLITS_PATH.read_text(encoding="utf-8")
+        path = tmp_path / "splits.yaml"
+        path.write_text("# STATUS: DRAFT - not approved\n" + committed, encoding="utf-8")
+        assert load_splits(path).is_draft
+
+    def test_prose_mentioning_a_draft_does_not_withdraw_the_approval(self, tmp_path: Path) -> None:
+        committed = DEFAULT_SPLITS_PATH.read_text(encoding="utf-8")
+        path = tmp_path / "splits.yaml"
+        prose = "# drafted in GE-0009, and the DRAFT history is in git\n"
+        path.write_text(prose + committed, encoding="utf-8")
+        assert not load_splits(path).is_draft
 
 
 class TestBadFiles:

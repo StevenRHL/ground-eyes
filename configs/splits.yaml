@@ -1,6 +1,10 @@
 # Data splits for the Ground Eyes MVP (drafted in GE-0009).
 #
-# STATUS: DRAFT - needs Steven's approval before any training run uses it.
+# STATUS: APPROVED by Steven on 2026-11-25 (GE-0045), and frozen: changing any
+# boundary below needs his approval again, per MVP.md section 11. Approving
+# changed no number. Every row already in docs/results.md was fitted and
+# scored against exactly these boundaries; what was missing was the sign-off,
+# not the agreement.
 #
 # Fixed before any training, per MVP.md section 4. Split by well and by depth
 # block, never randomly: neighbouring image rows overlap, so a random split
