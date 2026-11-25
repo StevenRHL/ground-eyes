@@ -17,7 +17,7 @@ contains a single bed-boundary pick (see `docs/pick-conventions.md`).
 <!-- results-table -->
 | run | well | frame | tolerance (m) | precision | recall | F1 | orientation within 10 deg | orientation median (deg) | orientation P90 (deg) | type accuracy | ECE | matched / expert |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 01-hough-synthetic | synthetic | borehole | 0.2 | 0.613 | 0.906 | 0.731 | 0.552 | 6.6 | 80.4 | 0.414 | 0.089 | 87 / 96 |
+| 01-hough-synthetic | synthetic | borehole | 0.2 | 0.509 | 0.885 | 0.646 | 0.376 | 33.1 | 82.3 | 0.424 | 0.279 | 85 / 96 |
 | 05-edge-ransac-real | 16A(78)-32 | borehole | 0.2 | 0.110 | 0.479 | 0.179 | 0.034 | 61.4 | 85.1 | 0.000 | 0.055 | 58 / 121 |
 | 05-hough-real | 16A(78)-32 | borehole | 0.2 | 0.050 | 0.843 | 0.095 | 0.029 | 60.8 | 83.1 | 0.412 | 0.699 | 102 / 121 |
 | 06-ensemble-test | 16A(78)-32 | borehole | 0.2 | 0.113 | 0.925 | 0.202 | 0.000 | 61.2 | 85.7 | 0.407 | 0.093 | 86 / 93 |
@@ -90,49 +90,6 @@ check cannot be run until one is located.
 ![Depth shift and azimuth control](figures/pick-alignment-shift.png)
 
 _Run 2026-11-16._
-
-### 01-hough-synthetic
-
-Well synthetic. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
-
-| tolerance (m) | precision | recall | F1 | matched / expert |
-|---|---|---|---|---|
-| 0.1 | 0.563 | 0.833 | 0.672 | 80 / 96 |
-| 0.15 | 0.606 | 0.896 | 0.723 | 86 / 96 |
-| 0.2 | 0.613 | 0.906 | 0.731 | 87 / 96 |
-| 0.3 | 0.620 | 0.917 | 0.739 | 88 / 96 |
-| 0.5 | 0.634 | 0.938 | 0.756 | 90 / 96 |
-| 1 | 0.655 | 0.969 | 0.782 | 93 / 96 |
-
-Orientation error: median 6.6 deg, P90 80.4 deg over 87 matched pick(s).
-
-Share of matched picks by orientation tolerance: 0.425 within 5 deg, 0.552 within 10 deg, 0.586 within 20 deg. These are the stable figures; the median above is indicative only.
-
-Expected calibration error: 0.089.
-
-Type confusion on matched picks:
-
-| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
-|---|---|---|---|---|
-| bed_boundary | 0 | 11 | 0 | 0 |
-| conductive_fracture | 0 | 36 | 0 | 0 |
-| resistive_fracture | 0 | 18 | 0 | 0 |
-| induced_fracture | 0 | 22 | 0 | 0 |
-
-_Run 2026-11-22._
-
-Classical edge + Hough baseline on synthetic strips, where the ground truth is
-exact. This is the number the model has to beat.
-
-Two things to read carefully. The baseline assigns every pick the same class,
-because a Hough transform over sinusoid space finds *where* a planar feature is
-and not *what kind* it is; its type accuracy is therefore the prevalence of
-that class, not a capability. Its confidence is vote strength relative to the
-strongest vote in the strip, which is a score and not a calibrated
-probability, so the ECE column says what it is worth rather than how well
-calibrated it is.
-
-![Hough baseline](figures/hough-baseline.png)
 
 ### depth matching tolerance
 
@@ -960,28 +917,28 @@ differences over the 8 statistics in
 `configs/synthfit.yaml`, and a statistic counts as matched inside
 1 of the spread within real blocks themselves.
 
-Total cost **21.97 to 2.69** over
+Total cost **25.76 to 2.63** over
 79 evaluations.
 
 | knob | committed | fitted | change |
 |---|---|---|---|
-| `artefacts.button_noise.sigma` | 0.04 | **0.02** | x0.50 |
+| `artefacts.button_noise.sigma` | 0.04 | **0.04** | unchanged |
 | `background.fractal_amplitude` | 0.25 | **1.6** | x6.40 |
 | `background.fractal_gain` | 0.5 | **0.6** | x1.20 |
 | `background.fractal_lacunarity` | 2 | **2** | unchanged |
 
 | statistic | real | synthetic, fitted | real - synthetic, in real's own spread | matched |
 |---|---|---|---|---|
-| gradient p50 | 0.090 | 0.018 | **+1.34** | **no** |
-| gradient p90 | 0.565 | 0.594 | **-0.10** | yes |
-| gradient p99 | 1.835 | 2.115 | **-0.34** | yes |
-| contrast 4px | 0.323 | 0.297 | **+0.45** | yes |
-| contrast 8px | 0.448 | 0.459 | **-0.18** | yes |
-| contrast 16px | 0.596 | 0.650 | **-0.58** | yes |
-| run length | 1.898 | 1.704 | **+0.45** | yes |
-| spectrum slope | -1.573 | -1.556 | **-0.03** | yes |
+| gradient p50 | 0.090 | 0.017 | **+1.36** | **no** |
+| gradient p90 | 0.565 | 0.618 | **-0.18** | yes |
+| gradient p99 | 1.835 | 2.131 | **-0.36** | yes |
+| contrast 4px | 0.323 | 0.296 | **+0.46** | yes |
+| contrast 8px | 0.448 | 0.456 | **-0.12** | yes |
+| contrast 16px | 0.596 | 0.645 | **-0.52** | yes |
+| run length | 1.898 | 1.745 | **+0.35** | yes |
+| spectrum slope | -1.573 | -1.546 | **-0.06** | yes |
 
-**1 of 8 statistics will not come inside tolerance**, worst first: `gradient p50` at +1.34.
+**1 of 8 statistics will not come inside tolerance**, worst first: `gradient p50` at +1.36.
 
 **Split-half stability** (ADR 0003 decision 4). Each half is the shallow or
 deep half of *each* population, not of the pooled list: pooling would put all
@@ -990,7 +947,7 @@ wells rather than between two depths of the same rock.
 
 | knob | fitted on shallow | fitted on deep | agree within |
 |---|---|---|---|
-| `artefacts.button_noise.sigma` | 0.02 | 0.02 | 0% |
+| `artefacts.button_noise.sigma` | 0.02 | 0.04 | 50% |
 | `background.fractal_amplitude` | 1.6 | 1.6 | 0% |
 | `background.fractal_gain` | 0.6 | 0.6 | 0% |
 | `background.fractal_lacunarity` | 2 | 2 | 0% |
@@ -1008,3 +965,47 @@ texture by the statistics that were measured. ADR 0003 decision 6 voids every
 synthetic row until the baseline is re-run on the new generator.
 
 _Run 2026-11-25._
+
+### 01-hough-synthetic
+
+Well synthetic. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.485 | 0.844 | 0.616 | 81 / 96 |
+| 0.15 | 0.503 | 0.875 | 0.639 | 84 / 96 |
+| 0.2 | 0.509 | 0.885 | 0.646 | 85 / 96 |
+| 0.3 | 0.533 | 0.927 | 0.677 | 89 / 96 |
+| 0.5 | 0.545 | 0.948 | 0.692 | 91 / 96 |
+| 1 | 0.551 | 0.958 | 0.700 | 92 / 96 |
+
+Orientation error: median 33.1 deg, P90 82.3 deg over 85 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.282 within 5 deg, 0.376 within 10 deg, 0.424 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.279.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 11 | 0 | 0 |
+| conductive_fracture | 0 | 36 | 0 | 0 |
+| resistive_fracture | 0 | 17 | 0 | 0 |
+| induced_fracture | 0 | 21 | 0 | 0 |
+
+_Run 2026-11-25._
+
+Classical edge + Hough baseline on synthetic strips, where the ground truth is
+exact. This is the number the model has to beat.
+
+Two things to read carefully. The baseline assigns every pick the same class,
+because a Hough transform over sinusoid space finds *where* a planar feature is
+and not *what kind* it is; its type accuracy is therefore the prevalence of
+that class, not a capability. Its confidence is vote strength relative to the
+strongest vote in the strip, which is a score and not a calibrated
+probability, so the ECE column says what it is worth rather than how well
+calibrated it is.
+
+![Hough baseline](figures/hough-baseline.png)
+

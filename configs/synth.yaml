@@ -32,9 +32,12 @@ background:
   # - never a 16A test depth (decision 3). Each value below names the
   # statistic it answers to; the row is `11-generator-fit` in docs/results.md.
   #
-  # All four came back identical fitted on the shallow half and on the deep
-  # half of each well, so these are a property of the rock rather than of the
-  # 54 picks decision 4 warns about.
+  # All three background knobs came back identical fitted on the shallow half
+  # and on the deep half of each well - 0% disagreement - so these are a
+  # property of the rock rather than of the 54 picks decision 4 warns about.
+  # `artefacts.button_noise.sigma` was offered to the same search and is not
+  # stable that way; it stays at its by-eye value, with the reason recorded
+  # beside it below.
   fractal_octaves: 5
   # x6.4 from the 0.25 GE-0015 chose by eye, and the single largest correction
   # in this file. Answers to contrast at 8 px, which GE-0048 ranked the largest
@@ -109,18 +112,27 @@ artefacts:
     pad_coverage: 0.55        # fraction of the circumference the pads cover
   button_noise:
     enabled: true
-    # Fitted (GE-0036): halved from 0.04. Answers to gradient p99, which lands
-    # at -0.34 of the within-real spread.
+    # **Offered to the fit and deliberately left alone** (GE-0036). Unchanged
+    # at the value GE-0015 chose, and the reasoning is worth more than the
+    # number.
     #
-    # Worth reading as a negative result. White per-pixel noise is the obvious
-    # way to raise the median gradient the background cannot reach, and the
-    # search was given a grid running to 0.18 - where the median does arrive
-    # (0.103 against real's 0.090). It went the other way instead, because at
-    # that sigma gradient p90 overshoots threefold and the spectrum slope
-    # flattens from real's -1.573 to -0.618. So the generator's remaining gap
-    # is specifically a lack of *correlated* fine-scale texture, and speckle is
-    # measured not to be a substitute.
-    sigma: 0.02
+    # White per-pixel noise is the obvious way to raise the median gradient
+    # the background texture cannot reach, so the search was given a grid
+    # running to 0.18 - where the median does arrive, 0.103 against real's
+    # 0.090. It refused the trade: at that sigma gradient p90 overshoots
+    # threefold and the depth spectrum flattens from real's -1.573 to -0.618.
+    # So speckle is *measured* not to be a substitute for correlated texture,
+    # which is the sharpest thing this fit established.
+    #
+    # It is also the one knob whose fit is **not stable** under ADR 0003
+    # decision 4. Fitted on the shallow half of each well it comes back 0.02,
+    # on the deep half 0.04 - a 50% disagreement, against 0% for all three
+    # background knobs. The pooled fit lands on 0.04, which is where it
+    # started, so the honest reading is that these statistics do not constrain
+    # this knob and it is not a fitted value. Recorded rather than quietly
+    # written in: a value fitted on one half and contradicted by the other is
+    # exactly what that decision exists to catch.
+    sigma: 0.04
     column_gain_sigma: 0.05   # per-button gain drift: vertical striping
     dead_button_probability: 0.01
   stick_slip:
