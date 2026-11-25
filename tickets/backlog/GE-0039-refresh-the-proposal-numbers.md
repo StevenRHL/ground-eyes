@@ -2,7 +2,7 @@
 id: GE-0039
 title: Refresh the proposal document's numbers, or mark them as of a date
 module: docs
-owner: steven
+owner: architect
 priority: medium
 depends_on: [GE-0029]
 branch: ge-0039-refresh-proposal-numbers
@@ -20,14 +20,18 @@ outward-facing document does not contradict the repository it describes.
       - see below; the criterion after this one cannot be met until it is
 - [ ] Ideally the figures are read from `docs/results.md` at build time rather
       than hard-coded, so the document cannot drift again
-- [ ] Steven confirms whether the current version has already been sent
-      anywhere, because a sent document should be corrected by a note rather
-      than silently rewritten
+- [ ] Whether the document has already been sent is recorded in the notes. It
+      is not recoverable from the repository, so the default is "unknown":
+      refresh the numbers and add a dated "figures as of" line, so a copy
+      already in somebody's inbox can be reconciled against this one instead of
+      silently contradicted (GE-0046 removed the sign-off this used to wait on)
 
 ## Notes / handoff
-Found by the GE-0033 sourcing audit. **Not edited, because this is Steven's
-document and it may already have been submitted** - that is the first question
-above, and the answer changes what the fix should be.
+Found by the GE-0033 sourcing audit. It was parked on a question for Steven -
+whether the document had already been submitted - and **GE-0046 removed that
+gate**: the send status is treated as unknown, which is exactly what the dated
+"figures as of" line is for. A copy already sent stays reconcilable against
+this one without anybody having to remember.
 
 The figures are hard-coded in `BASELINE` and in the prose, and they no longer
 agree with the published rows:

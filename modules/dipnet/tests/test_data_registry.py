@@ -7,6 +7,7 @@ suite never touches the network and CI never needs the real datasets.
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import threading
 from collections.abc import Iterator
@@ -239,27 +240,41 @@ class TestConfirmationGate:
         plan = plan_downloads(registry, dest_root=dest)
         assert plan.total_bytes == 0
 
-    def test_cli_refuses_a_large_download_without_consent(
+    def test_a_large_download_proceeds_by_default_and_records_its_size(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """GE-0046: the threshold records the transfer, it does not gate it.
+
+        No `input()` patch, so reaching the old prompt would error the test -
+        which is the point: nothing blocks waiting for a human to answer.
+        """
+        path = registry_file(tmp_path, size_bytes=CONFIRM_THRESHOLD_BYTES + 1)
+        with caplog.at_level(logging.WARNING):
+            assert main(["--config", str(path), "--dest", str(tmp_path / "data")]) == 0
+        assert (tmp_path / "data" / "demo" / "well.dlis").exists()
+        assert "does not gate the run" in caplog.text
+
+    def test_confirm_flag_asks_and_a_refusal_cancels(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         path = registry_file(tmp_path, size_bytes=CONFIRM_THRESHOLD_BYTES + 1)
         monkeypatch.setattr("builtins.input", lambda _prompt="": "n")
-        code = main(["--config", str(path), "--dest", str(tmp_path / "data")])
+        code = main(["--config", str(path), "--dest", str(tmp_path / "data"), "--confirm"])
         assert code == 1
         assert "cancelled" in capsys.readouterr().out.lower()
         assert not (tmp_path / "data").exists()
 
-    def test_cli_proceeds_when_consent_is_given(
+    def test_confirm_flag_proceeds_when_consent_is_given(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         path = registry_file(tmp_path, size_bytes=CONFIRM_THRESHOLD_BYTES + 1)
         monkeypatch.setattr("builtins.input", lambda _prompt="": "yes")
-        assert main(["--config", str(path), "--dest", str(tmp_path / "data")]) == 0
+        assert main(["--config", str(path), "--dest", str(tmp_path / "data"), "--confirm"]) == 0
         assert (tmp_path / "data" / "demo" / "well.dlis").exists()
 
-    def test_yes_flag_skips_the_prompt(self, tmp_path: Path) -> None:
+    def test_yes_flag_is_still_accepted(self, tmp_path: Path) -> None:
+        """Kept so documented commands and scripts carrying `--yes` keep working."""
         path = registry_file(tmp_path, size_bytes=CONFIRM_THRESHOLD_BYTES + 1)
-        # No input() patch: if the prompt were reached, the test would error.
         assert main(["--config", str(path), "--dest", str(tmp_path / "data"), "--yes"]) == 0
 
 

@@ -18,7 +18,9 @@ Run the whole stack locally with one command and automate deploys, nightly evals
 - [ ] CI Docker build check from GE-0004 now builds the real images
 
 ## Notes / handoff
-Deploy target choice is Steven's.
+No deploy target is chosen yet. Standing one up needs a hosting account and its
+credentials, which exist outside this repository - a missing capability rather
+than a pending approval (GE-0046).
 
 GE-0027 took everything here that did not depend on GE-0022 and GE-0023: the
 Dockerfile and its three targets, `infra/compose.yaml`, `cd.yml`,

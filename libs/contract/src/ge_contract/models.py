@@ -1,7 +1,7 @@
 """The shared uncertainty contract: the only interface between Ground Eyes modules.
 
 Every module emits ``UncertaintyRecord`` objects of the shape defined in
-MVP.md section 5. Changing this schema requires an ADR and Steven's approval
+MVP.md section 5. Changing this schema requires an ADR, which is the whole gate
 (MVP.md section 11).
 """
 

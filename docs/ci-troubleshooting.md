@@ -83,8 +83,9 @@ table above. **Result:** narrowed to the two open hypotheses.
    `included_minutes`, `total_minutes_used` and whether a spending limit is
    blocking private-repo runs.
 3. If billing is the cause: either raise the spending limit, or make the repo
-   public (Actions minutes are free for public repos) — Steven's call, since
-   the repo contains unpublished portfolio work.
+   public (Actions minutes are free for public repos). Both are account-level
+   settings an agent cannot reach, and publishing unpublished portfolio work is
+   irreversible — record the finding and carry on rather than waiting on it.
 4. If billing is fine: merge the stack so `ci.yml` lands on `main`, which
    registers the workflow, then push a no-op commit to a branch and re-check.
 5. Last resort: delete and re-add the workflow file under a different name
@@ -129,7 +130,7 @@ Then closed and reopened PRs #6 and #7 to fire `pull_request` events on
 4. The old user billing endpoints are gone (HTTP 410); use
    `/users/{user}/settings/billing/usage`.
 
-## Residual cleanup for Steven
+## Residual cleanup
 
 Two content-free commits remain from the diagnosis, both harmless:
 

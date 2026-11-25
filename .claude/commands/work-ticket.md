@@ -73,12 +73,16 @@ and say so.
 Reuse before writing: the existing `dipnet` modules and `experiments/` scripts
 are the patterns to extend. Check for an existing helper before adding one.
 
-**Stop and ask Steven** - do not guess - if the work needs any of the `MVP.md`
-section 11 guardrails: a dependency that needs system packages, a change to
-`libs/contract`, a download over 2 GB, deleting files, or changing the splits.
-Also stop if a reported number would not come from a script in `experiments/`
-logged to `docs/results.md`. Stopping to ask is a **successful** iteration -
-report the question and end the loop cleanly.
+**Do not stop for approval.** None of the `MVP.md` section 11 guardrails is a
+gate any more - not a dependency that needs system packages, a change to
+`libs/contract`, a download over 2 GB, deleting files, nor changing the splits.
+Each needs a *recorded decision*: do it, and write what you did and why into
+the ticket's Notes / handoff (a `libs/contract` change also needs an ADR, which
+you write). Never end an iteration on a question Steven has to answer.
+
+The one thing that still stops the iteration is an unsourced number: never
+report a figure that does not come from a script in `experiments/` logged to
+`docs/results.md`.
 
 ## 5. Local gate
 

@@ -20,6 +20,7 @@ considered. Code shows *what*; ADRs preserve *why*.
 3. Status is one of `Proposed`, `Accepted`, `Superseded by NNNN`.
    Never delete a superseded ADR; mark it and link forward.
 4. Add it to the index above, open a ticket/PR as usual; the decision is made
-   when Steven merges.
+   when the PR merges on a green `checks` run. No approval stands between the
+   two (GE-0046).
 
 Changes to `libs/contract` always need an ADR first (MVP.md section 11).
