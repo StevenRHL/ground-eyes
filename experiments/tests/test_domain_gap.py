@@ -33,10 +33,10 @@ REAL_BLOCKS = 3
 PAIR = 2
 
 
-def stats(gradient: float) -> StripStats:
+def stats(gradient: float, *, live_fraction: float = 0.51) -> StripStats:
     """One strip's statistics, with everything keyed off a single number."""
     return StripStats(
-        live_fraction=0.51,
+        live_fraction=live_fraction,
         gradient={50.0: gradient, 90.0: gradient * 2.0},
         contrast={4: gradient, 8: gradient / 2.0},
         run_length_mean=gradient * 10.0,
@@ -546,3 +546,113 @@ class TestRealClaimsUseRealSamplesOnly:
         # constant synthetic firing rate would flatten it.
         assert experiment.correlations(self.mixed())
         assert len(experiment.real_only(self.mixed())) == REAL_BLOCKS
+
+
+class TestTheControlNeverBecomesTheRecommendation:
+    """GE-0048: with a second well, the control became the top correlate.
+
+    GE-0035 measured `live fraction` at -0.07 against the firing rate over one
+    well and used that to certify the method: a control that correlated
+    strongly would mean the per-block relationships were block identity rather
+    than texture. Adding 58-32, whose wireline tool covers 66% of the wall
+    against 16A's 51%, put the control at the **top** of the correlation table.
+
+    The figure already excluded controls when choosing what to plot. The prose
+    did not, so the write-up named `live fraction` as the statistic that
+    predicts the firing rate - an instruction to tune `pad_gaps.pad_coverage`,
+    which is the one row that must never be one, and a different statistic
+    from the one the figure beside it plotted.
+    """
+
+    @staticmethod
+    def two_wells(*, control_predicts: bool) -> list[Any]:
+        """Blocks of two wells whose coverage differs, as the real populations do.
+
+        ``control_predicts`` makes the firing rate track the well rather than
+        the texture, which is what a pad-geometry confound looks like.
+        """
+        rows = [("real-fine-tune", 0.51), ("real-58-32", 0.66)]
+        samples = []
+        for index, (population, coverage) in enumerate(rows):
+            for step in range(4):
+                firing = (
+                    0.10 + index * 0.05 + step * 0.001 if control_predicts else 0.10 + step * 0.02
+                )
+                samples.append(
+                    experiment.Sample(
+                        population=population,
+                        stats=stats(0.80 + step * 0.01, live_fraction=coverage),
+                        responses={
+                            experiment.STORED: response(
+                                firing, threshold=0.93, dominant="conductive_fracture"
+                            )
+                        },
+                    )
+                )
+        return samples
+
+    def test_the_control_can_outrank_every_target(self) -> None:
+        # The premise of the rest of this class. If this stops being true the
+        # fixture no longer reproduces what two real wells did.
+        linked = experiment.correlations(self.two_wells(control_predicts=True))
+        control = abs(linked["live fraction"])
+        assert control > max(
+            abs(value) for name, value in linked.items() if name not in experiment.CONTROLS
+        )
+
+    def test_the_write_up_does_not_name_a_control_as_the_predictor(self) -> None:
+        body = experiment.note(
+            self.two_wells(control_predicts=True) + population_samples(),
+            experiment.targets(self.two_wells(control_predicts=True) + population_samples()),
+            checkpoint=None,
+        )
+        assert "strongest link is live fraction" not in body
+
+    def test_it_says_the_control_outranking_weakens_the_null(self) -> None:
+        samples = self.two_wells(control_predicts=True) + population_samples()
+        body = experiment.note(samples, experiment.targets(samples), checkpoint=None)
+        assert "control outranks every target" in body
+        assert "not texture" in body
+
+    def test_a_well_behaved_control_certifies_instead(self) -> None:
+        samples = self.two_wells(control_predicts=False) + population_samples()
+        body = experiment.note(samples, experiment.targets(samples), checkpoint=None)
+        assert "control certifies the comparison" in body
+        assert "control outranks every target" not in body
+
+
+class TestTheWriteUpCountsWhatItMeasured:
+    def test_the_sample_sentence_counts_every_fittable_block(self) -> None:
+        # It used to name the fine-tune blocks alone, which silently became
+        # wrong the moment 58-32 joined the fittable population.
+        samples = (
+            population("real-fine-tune", FINE_TUNE_GRADIENT, n=4)
+            + population("real-58-32", 0.9, n=3)
+            + population_samples()
+        )
+        body = experiment.note(samples, experiment.targets(samples), checkpoint=None)
+        assert "7 fittable real block(s)" in body
+
+    def test_the_coverage_aside_names_every_real_well(self) -> None:
+        # One well quoted as "the real deliverable" reads as a fact about real
+        # FMI and is a fact about one tool: 16A is 51%, 58-32 is 66%.
+        samples = (
+            population("real-fine-tune", FINE_TUNE_GRADIENT)
+            + self.with_coverage("real-58-32", 0.66)
+            + population_samples()
+        )
+        body = experiment.note(samples, experiment.targets(samples), checkpoint=None)
+        assert "51% on fine-tune" in body
+        assert "66% on 58-32" in body
+        assert "the real deliverable" not in body
+
+    @staticmethod
+    def with_coverage(population_name: str, coverage: float) -> list[Any]:
+        return [
+            experiment.Sample(
+                population=population_name,
+                stats=stats(0.9 + index * 0.01, live_fraction=coverage),
+                responses={},
+            )
+            for index in range(4)
+        ]
