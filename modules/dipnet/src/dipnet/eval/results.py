@@ -13,14 +13,17 @@ answers to the same question.
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import ClassVar, Final
 
 from dipnet.eval.report import MARKDOWN_DIVIDER, MARKDOWN_HEADER, RESULTS_PATH, EvalReport
 
 __all__ = [
     "RESULTS_PATH",
+    "RecordedRow",
     "ResultsSchemaError",
+    "read_result",
     "record_note",
     "record_result",
     "results_header",
@@ -63,6 +66,66 @@ def results_header() -> str:
 
 class ResultsSchemaError(ValueError):
     """The document on disk was written against a different set of columns."""
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedRow:
+    """One row of the summary table, read back out of ``docs/results.md``.
+
+    Mirrors :data:`dipnet.eval.report.MARKDOWN_HEADER` column for column. A
+    metric the run could not measure is recorded as ``n/a`` and read back as
+    ``None``, which is not the same as zero.
+    """
+
+    name: str
+    well: str
+    frame: str
+    tolerance_m: float
+    precision: float | None
+    recall: float | None
+    f1: float | None
+    orientation_within_10_deg: float | None
+    orientation_median_deg: float | None
+    orientation_p90_deg: float | None
+    type_accuracy: float | None
+    calibration_error: float | None
+    n_matched: int
+    n_expert: int
+
+    _COLUMNS: ClassVar[int] = 13
+
+    @classmethod
+    def parse(cls, row: str) -> RecordedRow:
+        """Read one pipe-delimited row written by ``as_markdown_row``."""
+        cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+        if len(cells) != cls._COLUMNS:
+            raise ResultsSchemaError(
+                f"a results row has {len(cells)} columns, not {cls._COLUMNS}: {row!r}. "
+                "The table was written against different columns than "
+                "`dipnet.eval.report.MARKDOWN_HEADER` now defines."
+            )
+        matched, _, expert = cells[12].partition("/")
+        return cls(
+            name=cells[0],
+            well=cells[1],
+            frame=cells[2],
+            tolerance_m=float(cells[3]),
+            precision=_optional(cells[4]),
+            recall=_optional(cells[5]),
+            f1=_optional(cells[6]),
+            orientation_within_10_deg=_optional(cells[7]),
+            orientation_median_deg=_optional(cells[8]),
+            orientation_p90_deg=_optional(cells[9]),
+            type_accuracy=_optional(cells[10]),
+            calibration_error=_optional(cells[11]),
+            n_matched=int(matched.strip()),
+            n_expert=int(expert.strip()),
+        )
+
+
+def _optional(cell: str) -> float | None:
+    """``n/a`` means the run could not measure it, which is not zero."""
+    return None if cell == "n/a" else float(cell)
 
 
 def _split(text: str) -> tuple[list[str], list[str], list[str]]:
@@ -148,3 +211,28 @@ def record_note(name: str, body: str, *, path: Path = RESULTS_PATH) -> Path:
     stamp = dt.datetime.now(tz=dt.UTC).date().isoformat()
     section = [f"### {name}", "", body.rstrip(), "", f"_Run {stamp}._"]
     return _write(path, head, rows, [*_without_section(detail, name), "", *section])
+
+
+def read_result(name: str, *, path: Path = RESULTS_PATH) -> RecordedRow:
+    """The summary row this run recorded, parsed back out of the document.
+
+    The inverse of :meth:`EvalReport.as_markdown_row`, so a document that
+    quotes a score can read it from the generated table instead of copying it.
+    A copied number cannot be kept in step: GE-0039 found the program proposal
+    quoting five figures that were each true once, four of which had drifted to
+    *understate* the baseline.
+
+    Raises :class:`KeyError` if no row is keyed by ``name`` - which is the
+    useful failure, because it means the quoting document would otherwise
+    invent a number that no run produced (MVP.md section 11).
+    """
+    _, rows, _ = _split(path.read_text(encoding="utf-8"))
+    prefix = f"| {name} |"
+    for row in rows:
+        if row.startswith(prefix):
+            return RecordedRow.parse(row)
+    recorded = ", ".join(sorted(row.split("|")[1].strip() for row in rows)) or "nothing yet"
+    raise KeyError(
+        f"docs/results.md records no run called {name!r}. It holds: {recorded}. "
+        "Run the experiment that records it rather than quoting a number by hand."
+    )
