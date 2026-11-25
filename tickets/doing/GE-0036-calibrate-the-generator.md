@@ -17,38 +17,59 @@ statistics ask for, retrain on the result, and report what it buys on real
       with the fitted knobs and the statistic each answers to documented in
       `configs/synth.yaml` (ADR 0003 decisions 1 and 2: texture is fitted,
       physics is not)
-- [ ] The fit reads 58-32 and the 1800-1900 m fine-tune block only, asserted
+      **7 of 8. `gradient p50` stays at +1.34 of the within-real spread and no
+      knob closes it - see decision 3 below. The documentation half is done.**
+- [x] The fit reads 58-32 and the 1800-1900 m fine-tune block only, asserted
       by a test, and every fitted value is reported with its split-half
       stability - shallow 50 m against deep 50 m, both directions (ADR 0003
       decisions 3 and 4)
 - [ ] Retrained at the committed recipe, seed 0, 24,000 steps, with held-out
       synthetic pixel F1, pick F1 and orientation all reported, so a realism
       gain bought with a synthetic loss is visible instead of hidden
+      **NOT MET, and deliberately so: `12-generator-probe` came back no-go.
+      See decision 6.**
 - [ ] Real 16A re-scored through `experiments/05_first_real_eval.py`:
       precision, recall and F1 at the headline tolerance, **the per-block
       masked-pixel fraction**, and whether the fitter still saturates its
       40-feature ceiling
-- [ ] `01-hough-synthetic` re-run on the new generator, or the synthetic
+      **NOT MET: there is no retrained model to score, and experiment 5 still
+      has no `model_predictor`. The probe measured the per-block masked
+      fraction on both 1,500-step members instead, which is what decided the
+      retrain.**
+- [x] `01-hough-synthetic` re-run on the new generator, or the synthetic
       comparison declared void in `docs/results.md` (ADR 0003 decision 6)
 - [ ] Experiment 3: each artefact group switched off in turn and scored on real
       16A, so the row says which parts of realism close the gap rather than
       assuming all of them help
+      **NOT MET: gated on the probe, which declined it. An ablation of which
+      artefacts close the gap is not worth an hour of GPU when the fit it would
+      ablate is measured to widen the gap. See decision 6.**
 - [ ] Moved here verbatim from GE-0041, which measured the ceiling but left
       the generator alone so these rows are regenerated once rather than twice
       (ADR 0003 decision 6):
-  - [ ] `bed_boundary` given its own thickness and contrast ranges - the
+  - [x] `bed_boundary` given its own thickness and contrast ranges - the
         bed-like ones already in `configs/synth.yaml` under `background` - or
         removed from `features.class_weights` with the reason recorded
   - [ ] Type accuracy on held-out synthetic re-measured per class, so the change
         is shown to have fixed the class it targets rather than the average
+        **NOT MET: needs a trained model. The *ceiling* per class is
+        re-measured in `10-type-identifiability` (0.884, no unlearnable
+        class); what is missing is a model measured against it.**
   - [ ] The cost to the other three classes reported
-  - [ ] `libs/contract` keeps all four classes either way; this is about what the
+        **Partially: the ceiling's per-class recall is reported for all three
+        drawn classes. The cost to a trained model's per-class accuracy needs
+        the retrain.**
+  - [x] `libs/contract` keeps all four classes either way; this is about what the
         *generator draws*, not about the contract (a change there needs an ADR)
-- [ ] Experiment 10 re-run on the new generator, so the 0.771 identifiability
+- [x] Experiment 10 re-run on the new generator, so the 0.771 identifiability
       ceiling GE-0041 recorded is restated for the generator that now exists
 - [ ] Rows and figures in `docs/results.md`; the ablation read by
       `geo-advisor` for geological sense
-- [ ] `uv run pytest`, `ruff`, `mypy` green
+      **Rows and figures done: `11-generator-fit`, `10-type-identifiability`,
+      `01-hough-synthetic`, `05-*-real`, `12-generator-probe` and
+      `figures/generator-probe.png`. The `geo-advisor` read is not done,
+      because there is no ablation to read.**
+- [x] `uv run pytest`, `ruff`, `mypy` green
 
 ## Notes / handoff
 Second ticket of the sim-to-real program (ADR 0003), and the one that needs a
@@ -220,3 +241,72 @@ cannot tell. Experiment 10's section says so for the two `07-*` rows;
 prose head, which is hand-written, and it has a lifetime - the retrain removes
 it - so it must not go into `results_header()`, which only ever writes a fresh
 document.
+
+**6. The retrain and the ablation do not run, because the probe says the fit
+made the network worse on real rock.** `12-generator-probe` trained two
+1,500-step runs differing in nothing but the generator - fingerprints
+`a9f9c01d` and `f3da5caa`, both verified off the checkpoints they wrote - and
+scored both across experiment 8's whole threshold grid on the 47 fine-tune
+blocks.
+
+The primary metric was fixed in advance as the per-block masked-pixel fraction,
+on this ticket's own note that "F1 can move for reasons that have nothing to do
+with the gap, density cannot". Both generators draw class masks at **exactly
+3.79%** of live pixels - asserted by a test, and true because dropping
+`bed_boundary` changed which label a feature carries and not where features
+are - so a density difference is attributable to the texture fit rather than to
+the labels.
+
+| threshold | by-eye model | fitted model | trained to produce |
+|---|---|---|---|
+| 0.5 | 15.01% | **45.81%** | 3.79% |
+| 0.8 | 6.59% | **17.91%** | 3.79% |
+| 0.93 | 2.98% | **5.64%** | 3.79% |
+
+The fitted generator's model marks **more** of the real image at all eleven
+swept thresholds, and by more than the paired block-to-block spread at three.
+Both models' own operating points - 0.91 and 0.88, swept on their own held-out
+synthetic - fall inside that separated region, so this is not an artefact of
+reading the curve somewhere irrelevant. Density is taken from
+`prediction.mask_at`, before the fitter runs, so the 40-feature saturation at
+loose thresholds does not contaminate it.
+
+**This is a result about the approach, not just about four knobs.** ADR 0003
+decision 1 fits texture on the premise that matching measured statistics
+narrows the sim-to-real gap. This is the first direct test of that premise on a
+network on real rock rather than on an image, and the premise failed: matching
+the statistics made the network *less* selective on real granite, not more.
+
+The mechanism to suspect is the largest correction the fit made.
+`background.fractal_amplitude` went 0.25 to 1.6, x6.4, which is what closed
+`contrast 8px` from +2.77 to -0.18 - and a network trained on backgrounds
+carrying six times the variance has every reason to fire on textured rock,
+which is what real granite is. `gradient p50`, stuck at +1.34 because no knob
+closes it, is why the search had to do it that way: a sum of bilinearly
+upsampled octaves has no correlated fine detail, so the only route to
+fine-scale contrast was raising coarse amplitude. The statistic was matched;
+what the statistic stands for was not.
+
+**What this does not license.** It does not say the fitted generator is worse
+overall. Held-out synthetic pixel F1 was 0.617 for the by-eye member and 0.433
+for the fitted one, but each member validates on *its own* generator's strips,
+so those are not a like-for-like comparison - the fitted strips are a harder
+task, which is also what `01-hough-synthetic` showed when the classical
+baseline fell from 0.731 to 0.646 on them. And it does not vindicate the by-eye
+values, which were never measured against anything. It says the measured ones
+are not better *by this test*, which is the only test that has been run.
+
+**So.** No 24,000-step retrain, no seven-member ablation, and the three
+criteria they would have satisfied are marked NOT MET above rather than
+quietly dropped. The GPU goes to GE-0020's pretraining. Replacing the noise
+model - correlated fine-scale texture instead of bilinearly upsampled octaves -
+is the change this points at, and it is an ADR rather than another knob; this
+row is the evidence for opening one.
+
+**One methodological note for whoever opens that ADR.** The probe is cheap and
+it worked: 17 minutes of training decided 3.5 hours of GPU, and it caught a
+regression that the planned sequence - retrain, then ablate, then report -
+would have discovered only after spending all of it. Whatever replaces the
+noise model should be probed the same way before it is trusted, and
+`experiments/12_generator_probe.py` is reusable for exactly that: two
+generators in, a density curve and a verdict out.
