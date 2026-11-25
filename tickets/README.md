@@ -21,7 +21,7 @@ Backlog folders have no order in them, so this is where the order lives. As of
 | ~~-~~ | ~~**GE-0039** refresh the proposal's numbers~~ | done (#43): figures read from `docs/results.md` at build time, and the one flattering figure was a 5 m window read as the whole well |
 | ~~-~~ | ~~**GE-0047** name the checkpoint a run writes~~ | done (#46): `--checkpoint-name`, so a dozen comparison runs stop overwriting one file |
 | ~~-~~ | ~~**GE-0048** unlabelled 58-32, domain gap on two wells~~ | the targets survived a second well and grew; the control collapsed from first place to ninth |
-| ~~-~~ | ~~**GE-0036** fit the generator~~ | done: the fit landed and **the probe says it made the network worse on real rock**. No retrain, no ablation - see below |
+| ~~-~~ | ~~**GE-0036** fit the generator~~ | done (#48): the fit landed and **the probe says it made the network worse on real rock**. No retrain, no ablation - see below |
 | 1 | **GE-0020** pretrain on real FMI | now the only live lever on the sim-to-real gap, and it was always the other half of the pair |
 | 2 | **GE-0049** correlated noise model | the generator's own next move, opened by GE-0036's negative. An ADR before it is a run, and it carries GE-0036's five unmet criteria |
 | 3 | **GE-0034** retrain the ensemble | run once, on whichever recipe wins, rather than twice. Still waiting for a recipe worth it |
