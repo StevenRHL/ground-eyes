@@ -40,6 +40,7 @@ if TYPE_CHECKING:  # pragma: no cover - imported for types only
     from dipnet.io.dlis import FmiImage
 
 __all__ = [
+    "flatten",
     "DEFAULT_CONFIG_PATH",
     "DomainConfig",
     "StripStats",
@@ -129,6 +130,23 @@ class StripStats:
     """Slope of log power against log frequency down depth. Fractal texture is a
     power law, and `fractal_lacunarity` and `fractal_gain` set its exponent, so
     this statistic maps onto a knob rather than onto a feeling."""
+
+
+def flatten(stats: StripStats) -> dict[str, float]:
+    """The statistics as one flat mapping, keyed as the tables report them.
+
+    The shared vocabulary between the measurement, the ranked table and the
+    generator fit: `experiments/09_domain_gap.py` names its rows from these
+    keys and :mod:`dipnet.synth.fit` names its objective from them, so a
+    statistic cannot be called one thing in the report and another in the fit.
+    """
+    flat = {f"gradient p{percentile:g}": value for percentile, value in stats.gradient.items()}
+    flat.update({f"contrast {window}px": value for window, value in stats.contrast.items()})
+    flat["run length"] = stats.run_length_mean
+    flat["column gain"] = stats.column_gain_std
+    flat["spectrum slope"] = stats.depth_spectrum_slope
+    flat["live fraction"] = stats.live_fraction
+    return flat
 
 
 def live_mask(image: FmiImage) -> BoolArray:

@@ -44,7 +44,12 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from dipnet.eval.domain import DomainConfig, StripStats, measure  # noqa: E402
+from dipnet.eval.domain import (  # noqa: E402
+    DomainConfig,
+    StripStats,
+    flatten,
+    measure,
+)
 from dipnet.eval.results import record_note  # noqa: E402
 from dipnet.eval.splits import (  # noqa: E402
     DepthBlock,
@@ -213,17 +218,6 @@ observation and not an instruction.
 def real_only(samples: Sequence[Sample]) -> list[Sample]:
     """The samples made of real rock, for any claim that is about real rock."""
     return [sample for sample in samples if sample.population in REAL_POPULATIONS]
-
-
-def flatten(stats: StripStats) -> dict[str, float]:
-    """The statistics as one flat mapping, in the order the table reports them."""
-    flat = {f"gradient p{percentile:g}": value for percentile, value in stats.gradient.items()}
-    flat.update({f"contrast {window}px": value for window, value in stats.contrast.items()})
-    flat["run length"] = stats.run_length_mean
-    flat["column gain"] = stats.column_gain_std
-    flat["spectrum slope"] = stats.depth_spectrum_slope
-    flat["live fraction"] = stats.live_fraction
-    return flat
 
 
 def respond(
