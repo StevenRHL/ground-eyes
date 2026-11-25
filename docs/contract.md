@@ -5,7 +5,7 @@
 
 Every Ground Eyes module communicates with the others **only** through records
 of this shape, defined in `libs/contract` (`ge_contract`). The schema comes
-from MVP.md section 5; changing it requires an ADR and Steven's approval.
+from MVP.md section 5; changing it requires an ADR, which is the whole gate.
 
 Discrete quantities (`dip_pick`) carry a typed `value` and a `confidence`.
 Continuous quantities (for example `fracture_intensity_per_m`) fill

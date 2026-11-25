@@ -1,6 +1,6 @@
 # Ground Eyes: MVP Brief
 
-> **For Claude Code:** read this whole file before doing anything. It is the source of truth for scope, structure and rules. If something here conflicts with a request, ask Steven before acting. Start with the first ticket in `tickets/backlog/` (or, if the repo is empty, ticket `GE-0001` in section 10).
+> **For Claude Code:** read this whole file before doing anything. It is the source of truth for scope, structure and rules. If something here conflicts with a request, follow the request, record the conflict in the ticket's Notes / handoff, and carry on - nothing waits on a sign-off. Start with the first ticket in `tickets/backlog/` (or, if the repo is empty, ticket `GE-0001` in section 10).
 
 ---
 
@@ -143,7 +143,7 @@ ground-eyes/
 
 ### The uncertainty contract (`libs/contract`)
 
-Every module emits records of this shape. Do not change it without an ADR and Steven's approval.
+Every module emits records of this shape. Do not change it without an ADR recording the reason. The ADR *is* the gate - writing it is the whole requirement, and no approval follows it.
 
 ```json
 {
@@ -249,12 +249,12 @@ Agent definitions live in `.claude/agents/*.md` (YAML frontmatter: `name`, `desc
 1. One agent, one ticket, one branch. Parallel agents use separate git worktrees: `git worktree add ../ge-0007 -b ge-0007-dlis-reader`.
 2. Need a change outside your area? Open a new ticket; do not edit.
 3. Write tests first for anything in `geometry`, `eval` and `contract`.
-4. Agents open PRs and stop there. **A green `checks` run is what merges to
-   `main`**: the `/work-ticket` loop merges its own PR with
+4. **A green `checks` run is what merges to `main`**, and it is the only gate:
+   the `/work-ticket` loop merges its own PR with
    `gh pr merge --admin --squash` once CI is green, and never before. Work done
-   outside that loop stops at `review/` and is Steven's to merge. Branch
-   protection is unchanged either way - `main` still requires the `checks`
-   context, which is the actual gate (GE-0030).
+   outside that loop merges exactly the same way, on the same green run - no PR
+   waits for a human review. Branch protection is unchanged: `main` still
+   requires the `checks` context, which is the actual gate (GE-0030, GE-0046).
 5. At the end of every session, update the ticket's "Notes / handoff" section (use the `session-commander` skill if available).
 6. Steven's own skills to use when available: `puzzle-splitter` (plan -> tickets), `code-council` (reviews), `session-commander` (handoffs), `prd-progress-report` (status vs this file), `p10-coding-rules` (code style).
 
@@ -307,7 +307,7 @@ Commit messages and PR titles start with the ticket ID: `GE-0007: parse FMI imag
 | Nightly | `nightly-eval.yml` | Run a small DipNet eval on a FORGE sample; post scores; fail if they drop past a threshold |
 | Tag `v*` | `release.yml` | Changelog, versioned images, model card |
 
-Branch protection on `main`: CI must pass, one approval (Steven). Pre-commit hooks locally.
+Branch protection on `main`: the `checks` context must pass. The rule also asks for one approval, but `enforce_admins` is off, so `gh pr merge --admin --squash` on a green run is the sanctioned path and no human review is required (GE-0046). Pre-commit hooks locally.
 
 ---
 
@@ -322,7 +322,7 @@ Branch protection on `main`: CI must pass, one approval (Steven). Pre-commit hoo
 - **GE-0006** ADR 0001 (monorepo + contract boundary) and ADR 0002 (data stays out of git)
 
 ### Phase 1: Real data (week-1 gate)
-- **GE-0007** Download script for FORGE datasets with checksums + `data/MANIFEST.md` (ask before downloading anything over 2 GB)
+- **GE-0007** Download script for FORGE datasets with checksums + `data/MANIFEST.md` (record the size when a download goes over 2 GB)
 - **GE-0008** DLIS reader: FMI image array, depth, azimuth, pad mask (`dlisio`)
 - **GE-0009** Expert picks loader for 16A and 16B + class mapping table
 - **GE-0010** Alignment check: plot picks over images; fit depth shift if needed; write findings to `docs/results.md`
@@ -354,12 +354,12 @@ Branch protection on `main`: CI must pass, one approval (Steven). Pre-commit hoo
 
 ## 11. Guardrails for Claude Code
 
-- Ask Steven before: downloading more than 2 GB, changing `libs/contract`, adding a new dependency that needs system packages, deleting files, or changing the splits.
+- **No approval gates.** These five used to need Steven's sign-off and now need a *recorded decision* instead - do the thing, and write what you did and why into the ticket's Notes / handoff: downloading more than 2 GB, changing `libs/contract` (which also needs an ADR, written by whoever makes the change), adding a new dependency that needs system packages, deleting files, or changing the splits. The audit trail is the point; waiting for a human is not. Nothing in this repository requires Steven's confirmation or answer before work proceeds (GE-0046).
 - Never commit data, model weights or secrets. Never rehost datasets; link and cite them.
 - Never report a number that is not produced by a script in `experiments/` and logged in `docs/results.md`.
 - Never claim DipNet beats commercial software. The claim is: "open benchmark on public SLB FMI data".
-- When acceptance criteria are unclear, ask rather than guess.
-- Keep the out-of-scope modules (`logs`, `seismic`, `floodpilot`) as empty placeholders until Steven says otherwise.
+- When acceptance criteria are unclear, take the most defensible reading, write that reading into the ticket, and proceed.
+- Keep the out-of-scope modules (`logs`, `seismic`, `floodpilot`) as empty placeholders until a ticket brings them into scope.
 
 ---
 

@@ -22,7 +22,7 @@ Backlog folders have no order in them, so this is where the order lives. As of
 | - | **GE-0021** cross-well on 16B | blocked on locating a 16B image product, which may not exist publicly |
 | - | **GE-0037** assert the label inventory | independent of the above; protects a document rather than a number |
 | - | **GE-0038** fitter gates on a real mask | opened by GE-0033; best run *after* a better mask exists, not before |
-| - | **GE-0039** refresh the proposal's numbers | outward-facing and currently contradicts `docs/results.md`; needs Steven's answer first |
+| - | **GE-0039** refresh the proposal's numbers | outward-facing and currently contradicts `docs/results.md`; **ready** - GE-0046 removed the question it was parked on |
 | - | **GE-0040** byte-reproducible fixtures | the fix is already written in `7160b67`; a cherry-pick, not a design job |
 | 4b | **GE-0041** bed_boundary is unidentifiable | opened by GE-0035; bounds every type number, so it comes **before** GE-0034 |
 
@@ -56,8 +56,9 @@ backlog/  ->  doing/  ->  review/  ->  done/
 - **review/** — the branch has an open PR and CI is running on it.
 - **done/** — the PR is merged. The `/work-ticket` loop merges its own PR once
   the `checks` run is green (`gh pr merge --admin --squash`) and then moves the
-  ticket here. A PR opened by hand stops at **review/** for Steven. Either way
-  the gate is the same green `checks` run; nothing merges without it.
+  ticket here. A PR opened by hand merges the same way, on the same green run.
+  The gate is CI, not a person: nothing merges without a green `checks` run, and
+  nothing waits on an approval (GE-0046).
 
 ## Naming
 
@@ -102,6 +103,6 @@ It exits non-zero with one message per problem. Keep it passing.
 3. Tick acceptance criteria as you meet them; never delete or reword them to fit.
 4. Before opening the PR: update "Notes / handoff" (what was done, what is
    left, gotchas) and `git mv` the ticket to `review/`.
-5. Once the PR is merged, the ticket moves to `done/`. The `/work-ticket` loop
-   does this itself after merging on green; otherwise it happens after Steven
-   merges.
+5. Once the PR is merged, the ticket moves to `done/`. Whoever merges on green
+   does this in the same pass - the `/work-ticket` loop and a hand-opened PR
+   alike.

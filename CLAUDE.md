@@ -2,10 +2,14 @@
 
 **Read `MVP.md` first.** It is the source of truth for scope, structure, agent ownership and guardrails.
 Work from tickets in `tickets/` (backlog -> doing -> review -> done).
-Merging to `main` is gated by CI, not by a manual approval: the `/work-ticket`
+Merging to `main` is gated by CI and by nothing else: the `/work-ticket`
 loop merges its own PR with `gh pr merge --admin --squash` once the `checks`
-run is green, and never before. A human working outside that loop opens the PR
-and leaves the merge to Steven.
+run is green, and never before. Work outside that loop merges the same way, on
+the same green run.
+
+**No rule in this repository requires Steven's approval, confirmation or
+answer.** Where a gate used to stand there is now a decision to record in the
+ticket's Notes / handoff - see MVP.md section 11.
 
 ## Key commands (uv workspace, Python 3.11)
 

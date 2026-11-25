@@ -31,7 +31,7 @@ Risks to manage:
    module imports another module's internals — ever. The API, worker and
    viewer also speak only the contract shape.
 3. The contract is frozen behind process: changing `libs/contract` requires an
-   ADR and Steven's approval (MVP.md section 11).
+   ADR, which is the entire gate - no approval follows it (MVP.md section 11).
 4. Agent ownership boundaries (MVP.md section 7) map onto folders, so parallel
    work happens in disjoint subtrees with the contract as the only shared
    surface.

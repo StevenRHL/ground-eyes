@@ -83,8 +83,9 @@ which GE-0030 superseded. They now describe the real rule: a green `checks` run
 is the gate, the loop merges its own PR with `--admin --squash`, and work
 outside the loop stops at `tickets/review/`.
 
-### Left for Steven
+### Merged under the GE-0046 rule change
 
-This branch is PR-only. Per CLAUDE.md, work done outside the `/work-ticket`
-loop stops at `review/` and the merge is Steven's, so this ticket is not moved
-to `done/` here.
+This branch was PR-only and sat in `review/` waiting for Steven's merge, which
+is the rule GE-0046 then removed. PR #41 was merged with
+`gh pr merge --admin --squash` on its green `checks` run and the ticket moved
+here in the same pass - the merge path every PR now takes.

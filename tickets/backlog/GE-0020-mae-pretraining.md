@@ -15,7 +15,8 @@ worth on top of it.
 ## Acceptance criteria
 - [ ] The 58-32 required files downloaded and their checksums recorded
       (`SchlumbergerData.zip`, 268 MB, and the dip LAS - both inside the 2 GB
-      guardrail; the optional 2.14 GB archive needs Steven's go-ahead first)
+      guardrail; the optional 2.14 GB archive needs no go-ahead since GE-0046 -
+      fetch it with `--yes` and record its size in the notes)
 - [ ] An unlabelled real-strip loader: 58-32 DLIS to normalised strips plus pad
       mask, through the existing `dipnet.io.dlis` and `dipnet.model.data`
       path, so a pretraining strip and a training strip are the same object

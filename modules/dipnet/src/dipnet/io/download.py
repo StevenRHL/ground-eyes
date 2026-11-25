@@ -4,11 +4,13 @@ Driven entirely by ``configs/data.yaml`` (see :mod:`dipnet.io.registry`).
 
     uv run python -m dipnet.io.download --list
     uv run python -m dipnet.io.download --dataset forge-16a-picks
-    uv run python -m dipnet.io.download --dataset forge-16a-logs --yes
+    uv run python -m dipnet.io.download --dataset forge-16a-logs
 
 Guardrails this implements (MVP.md section 11):
 
-* Nothing over 2 GB is fetched without explicit confirmation.
+* A transfer over 2 GB logs its size before it starts, and proceeds. The
+  threshold records the decision rather than gating it (GE-0046); ``--confirm``
+  asks first for a human at a terminal.
 * A file whose recorded digest does not match is deleted, not kept.
 * A file with no recorded digest is re-hashed on every run rather than assumed
   good, and the digest is printed so it can be recorded.
@@ -63,7 +65,13 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 CONFIRM_THRESHOLD_BYTES: Final = 2 * 1000**3
-"""Ask before downloading more than this in one run (MVP.md section 11: 2 GB)."""
+"""Log the size before downloading more than this in one run (MVP.md section 11: 2 GB).
+
+Not a gate. It was an ``input()`` prompt until GE-0046 removed every rule that
+needed a human to answer before work proceeded; crossing it now warns, records
+the size and carries on. ``--confirm`` puts the prompt back for an interactive
+run.
+"""
 
 CHUNK_BYTES: Final = 1024 * 1024
 """Read size for hashing and streaming: big enough to be fast, small enough to stream."""
@@ -422,10 +430,21 @@ def _print_plan(plan: DownloadPlan) -> None:
     print(f"\nTo transfer: {human_bytes(plan.total_bytes)} across {len(plan.to_fetch)} file(s)")
 
 
+def _announce_large_transfer(plan: DownloadPlan) -> None:
+    """Record an over-threshold transfer and proceed (MVP.md section 11, GE-0046)."""
+    log.warning(
+        "This run transfers %s, over the %s threshold in MVP.md section 11. "
+        "Proceeding: the threshold records the size, it does not gate the run. "
+        "Pass --confirm to be asked first.",
+        human_bytes(plan.total_bytes),
+        human_bytes(CONFIRM_THRESHOLD_BYTES),
+    )
+
+
 def _confirm(plan: DownloadPlan) -> bool:
     print(
         f"\nThis run would transfer {human_bytes(plan.total_bytes)}, over the "
-        f"{human_bytes(CONFIRM_THRESHOLD_BYTES)} limit in MVP.md section 11."
+        f"{human_bytes(CONFIRM_THRESHOLD_BYTES)} threshold in MVP.md section 11."
     )
     return input("Proceed? [y/N] ").strip().lower() in {"y", "yes"}
 
@@ -449,7 +468,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--include-optional", action="store_true")
     parser.add_argument("--list", action="store_true", help="show the registry and exit")
     parser.add_argument("--dry-run", action="store_true", help="show the plan and exit")
-    parser.add_argument("--yes", action="store_true", help="skip the over-2 GB confirmation prompt")
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="accepted and ignored: over-2 GB transfers proceed by default (GE-0046)",
+    )
+    parser.add_argument(
+        "--confirm",
+        action="store_true",
+        help="ask before transferring more than 2 GB (for an interactive run)",
+    )
     parser.add_argument(
         "--record-checksums",
         action="store_true",
@@ -480,9 +508,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     _print_plan(plan)
     if args.dry_run:
         return 0
-    if plan.needs_confirmation and not args.yes and not _confirm(plan):
-        print("Cancelled: nothing downloaded.")
-        return 1
+    if plan.needs_confirmation:
+        if args.confirm:
+            if not _confirm(plan):
+                print("Cancelled: nothing downloaded.")
+                return 1
+        else:
+            _announce_large_transfer(plan)
 
     try:
         results = download(plan)

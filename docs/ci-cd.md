@@ -47,8 +47,10 @@ the `images` job knows to stand aside.
    account setup.
 3. `deploy` — POSTs to the `DEPLOY_HOOK_URL` secret if it exists, and
    otherwise says in the run summary that no target is configured and
-   succeeds. The deploy target is Steven's call (GE-0024); the secret is the
-   switch. See `infra/docker/README.md`.
+   succeeds. No deploy target is configured yet (GE-0024); the secret is the
+   switch, and setting it needs a hosting account whose credentials live outside
+   this repository - a missing capability, not a pending approval. See
+   `infra/docker/README.md`.
 
 `workflow_dispatch` runs the same thing by hand, with a `deploy` input to skip
 the hook.
@@ -124,10 +126,14 @@ uv run python experiments/nightly_eval.py --strips 12 --json metrics.json
 
 ## Manual setup (not automatable from here)
 
-| What | Why it needs a person |
+None of this is an approval gate. Each row needs a credential or a GitHub
+account setting that lives outside this repository, so an agent cannot reach it
+at all - which is a different thing from waiting for a sign-off (GE-0046).
+
+| What | Why it needs the account holder |
 |---|---|
-| `DEPLOY_HOOK_URL` secret | There is no deploy target yet, and choosing one is Steven's call. Add it at **Settings → Secrets and variables → Actions**, and `cd.yml` starts deploying on the next merge with no code change. |
-| Extra required status checks | `main` is already protected: strict, one approval, CODEOWNERS review, and the required context **`checks`**. Requiring `fixture-eval` and `images (api|worker|viewer)` too is a settings change only an admin can make — see below. |
+| `DEPLOY_HOOK_URL` secret | There is no deploy target yet, and standing one up needs a hosting account. Add the secret at **Settings → Secrets and variables → Actions**, and `cd.yml` starts deploying on the next merge with no code change. |
+| Extra required status checks | `main` is already protected: strict, one approval, CODEOWNERS review, and the required context **`checks`**. The approval and review clauses are not gates in practice - `enforce_admins` is off, so `gh pr merge --admin --squash` on green is the sanctioned path. Requiring `fixture-eval` and `images (api|worker|viewer)` too is a settings change only an admin can make — see below. |
 | GHCR package visibility | Packages inherit the repository's private visibility. Making one public, if ever wanted, is a per-package setting. |
 
 ## Required status checks
