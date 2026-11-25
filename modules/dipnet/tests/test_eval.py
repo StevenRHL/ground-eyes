@@ -31,7 +31,12 @@ from dipnet.eval import (
 )
 from dipnet.eval.metrics import STRAIGHT_ANGLE_DEG, OrientationErrors
 from dipnet.eval.report import MARKDOWN_DIVIDER, MARKDOWN_HEADER
-from dipnet.eval.results import ResultsSchemaError, results_header
+from dipnet.eval.results import (
+    RecordedRow,
+    ResultsSchemaError,
+    read_result,
+    results_header,
+)
 from dipnet.io.picks import Pick
 from dipnet.io.registry import repo_root
 
@@ -731,3 +736,75 @@ class TestRecordNote:
         # would append a second copy instead of replacing the first.
         with pytest.raises(ValueError, match="name"):
             record_note("  ", "a finding", path=tmp_path / "results.md")
+
+
+class TestReadResult:
+    """Reading a recorded row back out, so a document can quote it (GE-0039)."""
+
+    def test_a_recorded_row_round_trips(self, tmp_path: Path) -> None:
+        """What `record_result` writes, `read_result` reads: the whole point."""
+        path = tmp_path / "results.md"
+        picks = [pick(100.0), pick(101.0)]
+        report = evaluate(picks, picks, config=EvalConfig.from_yaml(CONFIG_PATH), name="r1")
+        record_result(report, path=path)
+        row = read_result("r1", path=path)
+        assert row.name == "r1"
+        assert row.precision == pytest.approx(report.headline.precision, abs=5e-4)
+        assert row.recall == pytest.approx(report.headline.recall, abs=5e-4)
+        assert row.f1 == pytest.approx(report.headline.f1, abs=5e-4)
+        assert row.n_matched == report.headline.n_matched
+        assert row.n_expert == report.headline.n_expert
+        assert row.tolerance_m == pytest.approx(report.headline_tolerance_m)
+
+    def test_an_unmeasured_metric_reads_back_as_none_not_zero(self) -> None:
+        """`n/a` is "could not be measured"; zero is a measurement, and they differ."""
+        row = RecordedRow.parse(
+            "| r1 | synthetic | borehole | 0.2 | 0.613 | 0.906 | 0.731 "
+            "| n/a | n/a | n/a | n/a | n/a | 87 / 96 |"
+        )
+        assert row.orientation_within_10_deg is None
+        assert row.orientation_median_deg is None
+        assert row.type_accuracy is None
+        assert row.calibration_error is None
+        assert row.f1 == pytest.approx(0.731)
+
+    def test_a_row_from_a_different_table_is_refused(self) -> None:
+        """A detail table's row has different columns and is not this row."""
+        with pytest.raises(ResultsSchemaError, match="columns"):
+            RecordedRow.parse("| 0.1 | 0.563 | 0.833 | 0.672 | 80 / 96 |")
+
+    def test_an_unrecorded_run_raises_rather_than_inventing_a_number(self, tmp_path: Path) -> None:
+        """MVP.md section 11: a quoted figure has to come from a run."""
+        path = tmp_path / "results.md"
+        picks = [pick(100.0)]
+        report = evaluate(picks, picks, config=EvalConfig.from_yaml(CONFIG_PATH), name="r1")
+        record_result(report, path=path)
+        with pytest.raises(KeyError) as caught:
+            read_result("never-ran", path=path)
+        message = str(caught.value)
+        assert "never-ran" in message
+        assert "r1" in message, "the message should say what the document does hold"
+
+    def test_every_row_in_the_committed_document_parses(self) -> None:
+        """The reader is only useful if it reads the real file, not just fixtures."""
+        text = RESULTS_PATH.read_text(encoding="utf-8")
+        names = [
+            line.split("|")[1].strip()
+            for line in text.splitlines()
+            if line.startswith("| ")
+            and line.split("|")[1].strip() not in {"run", "quantity"}
+            and "---" not in line
+        ]
+        recorded = [name for name in names if read_candidate(name)]
+        assert recorded, "docs/results.md should hold at least one summary row"
+        for name in recorded:
+            assert read_result(name).name == name
+
+
+def read_candidate(name: str) -> bool:
+    """Whether a table cell names a summary row rather than a detail table's row."""
+    try:
+        read_result(name)
+    except (KeyError, ValueError):
+        return False
+    return True
