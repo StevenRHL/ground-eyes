@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ground Eyes — DipNet on public FORGE FMI</title>
+<meta name="description" content="An open benchmark: finding fractures on public SLB FMI borehole images from the Utah FORGE geothermal wells, with calibrated confidence.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>🪨</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="band">
+  <div class="wrap">
+    <p class="eyebrow">Ground Eyes · DipNet v1</p>
+    <h1>Fractures from borehole image pixels, with the uncertainty kept</h1>
+    <p class="lede">
+      DipNet finds planar features on <strong>SLB FMI borehole images</strong> and measures each one's
+      depth, dip, azimuth and type, with a confidence attached. It is trained on physics-based
+      synthetic images and tested on <strong>real public data from the US DOE Utah FORGE geothermal
+      wells</strong>, against expert fracture picks, on a well it never trained on.
+    </p>
+    <p class="claim">An open benchmark on public SLB FMI data.</p>
+  </div>
+</header>
+
+<main class="wrap">
+
+<section id="what" class="panel note">
+  <h2>What you are looking at</h2>
+  <p>
+    These are <strong>recorded runs</strong>, not live inference. Each window below was produced on a
+    laptop by one command and committed to the repository; this page serves the result as static
+    files. Nothing here interprets an uploaded log, because the model needs PyTorch and a
+    checkpoint that no free static host can run.
+  </p>
+  <pre class="cmd"><code>uv run python experiments/export_web_demo.py</code></pre>
+  <ul class="caveats">
+    <li>
+      <strong>Granite, not a sandstone reservoir.</strong> The FORGE wells are in crystalline
+      granite at a geothermal site. Nothing here should be read across to a sedimentary oil field,
+      and neither well contains a single bed-boundary pick.
+    </li>
+    <li>
+      <strong>The windows were chosen on the expert log, not on the model.</strong> Candidates were
+      restricted to depth blocks where a human logged at least one feature, then spread evenly
+      across those. Picking windows by the model's own score would flatter it.
+    </li>
+    <li>
+      <strong>Azimuth on this well is unresolved.</strong> Every reading of the 16A image's azimuth
+      reference was swept and none could be established, so the azimuth half of any orientation
+      error here carries an unmeasured rotation.
+    </li>
+    <li>
+      <strong>The numbers on this page are read from the repository at build time</strong>, out of
+      <code>docs/results.md</code>, which only a scripted experiment writes. None of them is typed
+      in by hand, and a test fails if they ever disagree.
+    </li>
+  </ul>
+</section>
+
+<section id="runs" class="panel">
+  <h2>Runs</h2>
+  <p class="sub">
+    Each run is one depth window. The strip shows the unrolled borehole wall — depth down, azimuth
+    across, white gaps where the tool's pads touched nothing — with every fitted sinusoid drawn over
+    it, coloured by confidence.
+  </p>
+  <div id="run-tabs" class="tabs" role="tablist" aria-label="Choose a run"></div>
+  <div id="run-meta" class="meta"></div>
+  <div id="run-figures" class="figures"></div>
+</section>
+
+<section id="gap" class="panel">
+  <h2>The sim-to-real gap</h2>
+  <p class="sub">
+    The project's central finding, and the reason the headline is what it is. The same weights are
+    excellent on the data they were trained on and poor on real granite.
+  </p>
+  <div id="gap-cards" class="cards"></div>
+  <p class="aside">
+    Real rock's median brightness gradient is several times the generator's, while its strongest
+    edges are no stronger — granite is textured <em>everywhere</em>, and a network taught to fire on
+    "an edge here" fires across the whole wall. Fitting the generator's texture statistics harder
+    was tried and made real-rock performance <em>worse</em>, which is why the next step is a
+    different noise model rather than more tuning.
+  </p>
+</section>
+
+<section id="results" class="panel">
+  <h2>Measured results</h2>
+  <p class="sub">
+    Every figure below is read from <code>docs/results.md</code>. Matching is one-to-one and
+    nearest-first at a depth tolerance <span id="tolerance"></span>, which was itself measured
+    rather than chosen.
+  </p>
+  <div class="scroll">
+    <table id="results-table">
+      <thead>
+        <tr>
+          <th scope="col">run</th><th scope="col">well</th>
+          <th scope="col">precision</th><th scope="col">recall</th><th scope="col">F1</th>
+          <th scope="col">orient. &lt;10°</th><th scope="col">type acc.</th>
+          <th scope="col">ECE</th><th scope="col">matched / expert</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <p class="aside">
+    <strong>Read the precision before the recall.</strong> On real 16A the model beats both
+    classical baselines on F1, but most of its picks match no published one, and a baseline that is
+    itself poor on this well is a low bar. Orientation on 16A sits at the isotropic null for every
+    method — the score randomly oriented planes get — because this image's azimuth reference could
+    not be recovered. That half of the problem is not addressable from the model side.
+  </p>
+</section>
+
+<section id="review" class="panel">
+  <h2>Review queue</h2>
+  <p class="sub">
+    Sorted by lowest confidence first: the claim is that a reviewer can spend their attention where
+    the model is least sure. Decisions are held in this browser only — nothing is uploaded — and the
+    download is the same JSON Lines shape the service writes, so a triage done here is usable for
+    fine-tuning.
+  </p>
+  <div class="queue-head">
+    <div id="queue-count" class="pill"></div>
+    <button id="download" type="button" class="button" disabled>Download decisions (.jsonl)</button>
+  </div>
+  <div class="scroll">
+    <table id="queue-table">
+      <thead>
+        <tr>
+          <th scope="col">depth (m MD)</th><th scope="col">dip</th><th scope="col">azimuth</th>
+          <th scope="col">type</th><th scope="col">confidence</th><th scope="col">decision</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+<section id="data" class="panel">
+  <h2>Data and citations</h2>
+  <p class="sub">
+    All data is real and public. Nothing is rehosted: these link to the original repositories, and
+    the images on this page are derived figures published under the source licence.
+  </p>
+  <ul class="cites">
+    <li>
+      <strong>Utah FORGE well 16A(78)-32</strong> — updated FMI fracture log and processed image.
+      The primary test set, and the well every real window above comes from.
+      <a href="https://www.osti.gov/dataexplorer/biblio/dataset/2339498">OSTI 2339498</a>
+    </li>
+    <li>
+      <strong>Utah FORGE well 58-32</strong> — SLB FMI DLIS and XML. Unlabelled real imagery.
+      <a href="https://gdr.openei.org/submissions/1076">GDR submission 1076</a>
+    </li>
+    <li>
+      <strong>Utah FORGE well 16B(78)-32</strong> — reinterpreted Thrubit FMI dip log, the intended
+      cross-well test set.
+      <a href="https://gdr.openei.org/submissions/1727">GDR submission 1727</a>
+    </li>
+  </ul>
+  <p class="licence">
+    Geothermal Data Repository content is <strong>CC BY 4.0</strong> unless noted. The strips on this
+    page are derived from the cited FORGE deliverables and carry that attribution. Funded by the
+    US Department of Energy; the data is the Utah FORGE project's, not this project's.
+  </p>
+</section>
+
+<section id="local" class="panel note">
+  <h2>Running the real thing</h2>
+  <p>
+    Live interpretation — uploading a DLIS, queueing a run, reviewing picks against a live API — is
+    the local stack, not this page. A FastAPI service, a background worker and a Streamlit viewer
+    come up together:
+  </p>
+  <pre class="cmd"><code>docker compose -f infra/compose.yaml up --build</code></pre>
+</section>
+
+</main>
+
+<footer class="band">
+  <div class="wrap">
+    <p>
+      Ground Eyes · DipNet v1 · <span id="footer-checkpoint"></span>
+    </p>
+    <p class="fine">
+      Built from synthetic training data and tested on public FORGE FMI. Never a claim to beat
+      commercial interpretation software.
+    </p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
