@@ -1,0 +1,169 @@
+{
+  "checkpoint": "dipnet-synthetic.pt",
+  "runs": [
+    {
+      "domain": "real",
+      "expert_count": 17,
+      "files": {
+        "picks": "run-16a-01/picks.json",
+        "rose": "run-16a-01/rose.svg",
+        "stereonet": "run-16a-01/stereonet.svg",
+        "strip": "run-16a-01/strip.png",
+        "tadpole": "run-16a-01/tadpole.svg"
+      },
+      "hole_diameter_m": 0.22214065176645909,
+      "id": "16a-01",
+      "md_start_m": 1681.069,
+      "md_stop_m": 1691.066,
+      "predicted_count": 29,
+      "queue_md_m": [
+        1682.323,
+        1682.945,
+        1686.857,
+        1682.486,
+        1685.236,
+        1682.775,
+        1686.589,
+        1684.542,
+        1685.069,
+        1683.204,
+        1681.517,
+        1682.09,
+        1683.843,
+        1685.659,
+        1682.649,
+        1684.742,
+        1682.414,
+        1686.721,
+        1682.993,
+        1686.809,
+        1682.446,
+        1683.091,
+        1686.44,
+        1686.838,
+        1682.47,
+        1684.651,
+        1685.734,
+        1685.229,
+        1683.134
+      ],
+      "threshold": 0.9995,
+      "well": "16A(78)-32"
+    },
+    {
+      "domain": "real",
+      "expert_count": 2,
+      "files": {
+        "picks": "run-16a-02/picks.json",
+        "rose": "run-16a-02/rose.svg",
+        "stereonet": "run-16a-02/stereonet.svg",
+        "strip": "run-16a-02/strip.png",
+        "tadpole": "run-16a-02/tadpole.svg"
+      },
+      "hole_diameter_m": 0.22670345900853478,
+      "id": "16a-02",
+      "md_start_m": 2181.07,
+      "md_stop_m": 2191.068,
+      "predicted_count": 3,
+      "queue_md_m": [
+        2181.192,
+        2181.926,
+        2181.772
+      ],
+      "threshold": 0.9995,
+      "well": "16A(78)-32"
+    },
+    {
+      "domain": "real",
+      "expert_count": 1,
+      "files": {
+        "picks": "run-16a-03/picks.json",
+        "rose": "run-16a-03/rose.svg",
+        "stereonet": "run-16a-03/stereonet.svg",
+        "strip": "run-16a-03/strip.png",
+        "tadpole": "run-16a-03/tadpole.svg"
+      },
+      "hole_diameter_m": 0.21945112365086875,
+      "id": "16a-03",
+      "md_start_m": 2551.069,
+      "md_stop_m": 2561.067,
+      "predicted_count": 0,
+      "queue_md_m": [],
+      "threshold": 0.9995,
+      "well": "16A(78)-32"
+    },
+    {
+      "domain": "real",
+      "expert_count": 2,
+      "files": {
+        "picks": "run-16a-04/picks.json",
+        "rose": "run-16a-04/rose.svg",
+        "stereonet": "run-16a-04/stereonet.svg",
+        "strip": "run-16a-04/strip.png",
+        "tadpole": "run-16a-04/tadpole.svg"
+      },
+      "hole_diameter_m": 0.22284052534103385,
+      "id": "16a-04",
+      "md_start_m": 2931.069,
+      "md_stop_m": 2941.066,
+      "predicted_count": 1,
+      "queue_md_m": [
+        2938.763
+      ],
+      "threshold": 0.9995,
+      "well": "16A(78)-32"
+    },
+    {
+      "domain": "real",
+      "expert_count": 1,
+      "files": {
+        "picks": "run-16a-05/picks.json",
+        "rose": "run-16a-05/rose.svg",
+        "stereonet": "run-16a-05/stereonet.svg",
+        "strip": "run-16a-05/strip.png",
+        "tadpole": "run-16a-05/tadpole.svg"
+      },
+      "hole_diameter_m": 0.2216911676247912,
+      "id": "16a-05",
+      "md_start_m": 3301.07,
+      "md_stop_m": 3311.068,
+      "predicted_count": 0,
+      "queue_md_m": [],
+      "threshold": 0.9995,
+      "well": "16A(78)-32"
+    },
+    {
+      "domain": "synthetic",
+      "expert_count": 10,
+      "files": {
+        "picks": "run-synthetic-01/picks.json",
+        "rose": "run-synthetic-01/rose.svg",
+        "stereonet": "run-synthetic-01/stereonet.svg",
+        "strip": "run-synthetic-01/strip.png",
+        "tadpole": "run-synthetic-01/tadpole.svg"
+      },
+      "hole_diameter_m": 0.2159,
+      "id": "synthetic-01",
+      "md_start_m": 2000.0,
+      "md_stop_m": 2001.294,
+      "predicted_count": 12,
+      "queue_md_m": [
+        2001.013,
+        2000.474,
+        2000.394,
+        2000.707,
+        2000.03,
+        2001.009,
+        2000.76,
+        2000.431,
+        2000.377,
+        2000.283,
+        2000.384,
+        2000.731
+      ],
+      "threshold": 0.93,
+      "well": "synthetic"
+    }
+  ],
+  "window_height_m": 10.0
+}

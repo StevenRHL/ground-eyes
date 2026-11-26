@@ -1,0 +1,424 @@
+{
+  "experts": [
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "synthetic-truth",
+      "value": {
+        "azimuth_deg": 266.8289848246445,
+        "dip_deg": 71.05662592963907,
+        "type": "conductive_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2000.7137571286019,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "synthetic-truth",
+      "value": {
+        "azimuth_deg": 20.594270505157617,
+        "dip_deg": 21.90865377969576,
+        "type": "conductive_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2001.012057688798,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "synthetic-truth",
+      "value": {
+        "azimuth_deg": 46.21154608486091,
+        "dip_deg": 0.623766578272355,
+        "type": "induced_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2000.0259391284999,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "synthetic-truth",
+      "value": {
+        "azimuth_deg": 120.11662915896243,
+        "dip_deg": 10.486079256048116,
+        "type": "conductive_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2000.3868262408778,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "synthetic-truth",
+      "value": {
+        "azimuth_deg": 174.4062676655857,
+        "dip_deg": 53.40907261773972,
+        "type": "resistive_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2001.0090782998914,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "synthetic-truth",
+      "value": {
+        "azimuth_deg": 162.84997756689322,
+        "dip_deg": 56.465885251600206,
+        "type": "conductive_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2000.7325481341936,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "synthetic-truth",
+      "value": {
+        "azimuth_deg": 34.21804305699476,
+        "dip_deg": 68.20258253844943,
+        "type": "conductive_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2000.758808295962,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "synthetic-truth",
+      "value": {
+        "azimuth_deg": 157.53348996730054,
+        "dip_deg": 50.07508726234969,
+        "type": "conductive_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2000.3676537648835,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "synthetic-truth",
+      "value": {
+        "azimuth_deg": 228.67418346809126,
+        "dip_deg": 89.19414477118777,
+        "type": "induced_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2000.3765542255373,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "synthetic-truth",
+      "value": {
+        "azimuth_deg": 225.7075489290778,
+        "dip_deg": 85.57139526281644,
+        "type": "induced_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2000.8947052149992,
+        "well": "synthetic"
+      }
+    }
+  ],
+  "records": [
+    {
+      "confidence": 0.13484299516908213,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 126.59857774846603,
+        "dip_deg": 1.7215265103898598,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2000.030156833438,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 0.16011644832605532,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 301.1933912127792,
+        "dip_deg": 55.567967725127474,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2000.2830975226623,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 0.1545132912602792,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 153.59536437447517,
+        "dip_deg": 12.295623225405755,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2000.3767109825899,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 0.16047819971870605,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 151.96611508652194,
+        "dip_deg": 53.91312862217094,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2000.3842549613598,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 0.10798385934572705,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 27.38059364906392,
+        "dip_deg": 31.13127556314788,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2000.393627097041,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 0.13945868945868944,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 179.42006505160745,
+        "dip_deg": 29.4530922503012,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2000.4312304595385,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 0.10593667546174143,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 94.5683356203541,
+        "dip_deg": 70.93242486300139,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2000.4742070383613,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 0.12581699346405228,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 268.080464898111,
+        "dip_deg": 70.15033213804013,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2000.7066195014093,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 0.16295289855072465,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 163.69534957953283,
+        "dip_deg": 55.88961598830051,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2000.7307393345984,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 0.13867383512544804,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 33.770299803186575,
+        "dip_deg": 67.53333902543045,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2000.7600325229175,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 0.1367248977022348,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 174.07430836756163,
+        "dip_deg": 53.47489048612281,
+        "type": "resistive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2001.0090783547348,
+        "well": "synthetic"
+      }
+    },
+    {
+      "confidence": 0.08205625606207566,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 18.864233572262318,
+        "dip_deg": 20.880715176100082,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2001.012747301352,
+        "well": "synthetic"
+      }
+    }
+  ]
+}
