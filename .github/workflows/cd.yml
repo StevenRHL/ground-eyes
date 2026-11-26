@@ -98,11 +98,16 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'push' || inputs.deploy }}
     steps:
-      # The deploy target is Steven's call (GE-0024). Until one is chosen this
-      # job is a no-op that says so, rather than a red X on every merge: the
-      # secret is the switch. Any host with a deploy webhook works - Render
-      # ("Deploy Hook"), Railway, Fly via a proxy - because all this does is
-      # POST to it and report the status.
+      # No deploy target is configured yet. That is a missing *capability*
+      # rather than a pending approval (GE-0024, GE-0046): standing one up
+      # needs a hosting account and its credentials, which exist outside this
+      # repository and cannot be created from inside it. Nothing here is
+      # waiting for anyone's permission.
+      #
+      # Until a target exists this job is a no-op that says so, rather than a
+      # red X on every merge: the secret is the switch. Any host with a deploy
+      # webhook works - Render ("Deploy Hook"), Railway, Fly via a proxy -
+      # because all this does is POST to it and report the status.
       - name: Is a deploy target configured?
         id: target
         env:
