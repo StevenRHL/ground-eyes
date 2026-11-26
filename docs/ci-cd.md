@@ -8,7 +8,7 @@ is published that has not passed exactly what a pull request passes.
 push to a branch ──► ci.yml        checks · fixture gate
 open a PR ─────────► ci.yml        checks · fixture gate · image builds
 merge to main ─────► cd.yml ──► ci.yml ──► push images to GHCR   (deploy hook: unused)
-             └─────► Vercel ──► serves apps/web/ as static files  (its own Git integration)
+             └─────► Vercel ──► ground-eyes.vercel.app  (apps/web/, its own Git integration)
 tag v* ────────────► release.yml ──► version check ──► ci.yml ──► images · wheels · release
 03:00 Sydney ──────► nightly-eval.yml   score the fixtures against configs/nightly.yaml
 ```
@@ -143,7 +143,7 @@ at all - which is a different thing from waiting for a sign-off (GE-0046).
 
 | What | Why it needs the account holder |
 |---|---|
-| The Vercel project, once | Signing in is an account action, not a repository one. vercel.com → **Continue with GitHub** → **Add New → Project** → import `StevenRHL/ground-eyes` → **Root Directory** `apps/web`, framework preset **Other** → Deploy. Free Hobby tier, no payment card, and it deploys from a private repository. Afterwards every push to `main` redeploys and every PR gets a preview URL, with **nothing added to this repository** — no token, no secret, no workflow step (ADR 0004). |
+| ~~The Vercel project, once~~ **done (GE-0055)** | The project is `steven-rhl/ground-eyes`, serving <https://ground-eyes.vercel.app> from **Root Directory** `apps/web` with no framework and no build command, connected to `StevenRHL/ground-eyes` with `main` as the production branch. Every push to `main` redeploys and every pull request gets a preview URL. Free Hobby tier, no payment card, and **nothing was added to this repository** but a `.gitignore` line for the CLI's `.vercel/` directory - no token, no secret, no workflow step (ADR 0004). Signing in was the one account action; it is spent. |
 | GHCR package visibility | Packages inherit the repository's private visibility. Making one public, if ever wanted, is a per-package setting. |
 
 `DEPLOY_HOOK_URL` used to sit in this table. It is no longer needed by anything:
