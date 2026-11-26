@@ -1,0 +1,24 @@
+{
+  "experts": [
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "forge-expert",
+      "value": {
+        "azimuth_deg": 352.2680200553346,
+        "dip_deg": 74.97797767584981,
+        "type": "conductive_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 3310.2006826080005,
+        "well": "16A(78)-32"
+      }
+    }
+  ],
+  "records": []
+}

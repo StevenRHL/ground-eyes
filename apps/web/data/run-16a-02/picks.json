@@ -1,0 +1,101 @@
+{
+  "experts": [
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "forge-expert",
+      "value": {
+        "azimuth_deg": 83.4955808636823,
+        "dip_deg": 73.14832862133494,
+        "type": "conductive_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2183.9682112586966,
+        "well": "16A(78)-32"
+      }
+    },
+    {
+      "confidence": 1.0,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "forge-expert",
+      "value": {
+        "azimuth_deg": 143.3475034018589,
+        "dip_deg": 74.7670654962142,
+        "type": "conductive_fracture"
+      },
+      "version": "1.0.0",
+      "where": {
+        "md_m": 2187.2595471403815,
+        "well": "16A(78)-32"
+      }
+    }
+  ],
+  "records": [
+    {
+      "confidence": 0.04632622398123717,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 49.43907538119599,
+        "dip_deg": 39.95591085526496,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2181.1923267087386,
+        "well": "16A(78)-32"
+      }
+    },
+    {
+      "confidence": 0.04845001741553465,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 152.7780582737767,
+        "dip_deg": 78.2797901166008,
+        "type": "resistive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2181.7719409030265,
+        "well": "16A(78)-32"
+      }
+    },
+    {
+      "confidence": 0.04831327717609306,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 253.92718506258143,
+        "dip_deg": 65.35593270581104,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2181.9263334116035,
+        "well": "16A(78)-32"
+      }
+    }
+  ]
+}
