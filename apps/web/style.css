@@ -1,0 +1,392 @@
+/* Ground Eyes public demo (GE-0054).
+
+   One stylesheet, no framework, no build step - Vercel serves this as-is.
+   Light palette on :root, dark redefined only under prefers-color-scheme, so
+   every colour has a definition outside a media query. */
+
+:root {
+  --bg: #fbfaf8;
+  --surface: #ffffff;
+  --surface-2: #f4f1ec;
+  --ink: #1b1a17;
+  --ink-soft: #5c574e;
+  --rule: #e3ddd3;
+  --accent: #9a4a16;
+  --accent-soft: #f3e4d8;
+  --good: #2f6b3c;
+  --warn: #8a6d12;
+  --shadow: 0 1px 2px rgb(27 26 23 / 6%), 0 8px 24px rgb(27 26 23 / 4%);
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15140f;
+    --surface: #1d1b16;
+    --surface-2: #26231c;
+    --ink: #f0ebe2;
+    --ink-soft: #a9a294;
+    --rule: #332f26;
+    --accent: #e08c4e;
+    --accent-soft: #3a2a19;
+    --good: #7fbe8c;
+    --warn: #d8b64a;
+    --shadow: none;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 17px;
+  line-height: 1.6;
+  -webkit-text-size-adjust: 100%;
+}
+
+.wrap {
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+
+.band {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--rule);
+  padding: 3rem 0 2.5rem;
+}
+
+footer.band {
+  border-bottom: 0;
+  border-top: 1px solid var(--rule);
+  margin-top: 3rem;
+  padding: 2rem 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.eyebrow {
+  margin: 0 0 0.5rem;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.7rem, 4.5vw, 2.6rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.35rem;
+  letter-spacing: -0.01em;
+}
+
+.lede { margin: 0 0 1rem; max-width: 46rem; }
+
+.claim {
+  margin: 0;
+  display: inline-block;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.panel {
+  margin: 2.5rem 0;
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+
+.panel.note { background: var(--surface-2); }
+
+.sub, .aside {
+  color: var(--ink-soft);
+  max-width: 48rem;
+}
+
+.sub { margin: 0 0 1.25rem; }
+
+.aside {
+  margin: 1.25rem 0 0;
+  font-size: 0.95rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: var(--surface-2);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+
+/* Inline code only. Without the `:not(pre)` this also matched the code inside
+   `pre.cmd` and beat `pre.cmd code` on specificity - two classes to one - so
+   the command block rendered dark text on a dark background. */
+.panel.note :not(pre) > code { background: var(--surface); }
+
+pre.cmd {
+  margin: 1rem 0 0;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: 8px;
+}
+
+pre.cmd code { background: none; color: inherit; font-size: 0.85rem; }
+
+.caveats { margin: 1.25rem 0 0; padding-left: 1.1rem; }
+.caveats li { margin-bottom: 0.6rem; }
+
+/* Run tabs ---------------------------------------------------------------- */
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.tab {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.tab:hover { border-color: var(--accent); color: var(--ink); }
+
+.tab[aria-selected="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.pill {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  color: var(--ink-soft);
+}
+
+.panel.note .pill, .queue-head .pill { background: var(--surface-2); }
+
+/* Figures ----------------------------------------------------------------- */
+
+.figures {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+
+@media (min-width: 52rem) {
+  .figures {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .figures .strip { grid-row: span 2; }
+}
+
+figure {
+  margin: 0;
+  padding: 0.75rem;
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  background: #fff; /* the plots are drawn on white; keep them legible in dark mode */
+}
+
+figcaption {
+  margin-top: 0.6rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.plots {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+
+/* Cards ------------------------------------------------------------------- */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 1rem;
+}
+
+.card {
+  padding: 1rem;
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.card h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+
+.card .big {
+  font-family: var(--mono);
+  font-size: 1.9rem;
+  line-height: 1.1;
+  display: block;
+}
+
+.card .big.good { color: var(--good); }
+.card .big.warn { color: var(--warn); }
+.card p { margin: 0.35rem 0 0; font-size: 0.85rem; color: var(--ink-soft); }
+
+/* Tables ------------------------------------------------------------------ */
+
+.scroll { overflow-x: auto; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  min-width: 34rem;
+}
+
+th, td {
+  text-align: right;
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--rule);
+  white-space: nowrap;
+}
+
+th:first-child, td:first-child { text-align: left; }
+
+thead th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+tbody tr:hover { background: var(--surface-2); }
+
+td.num { font-family: var(--mono); }
+td.na { color: var(--ink-soft); }
+
+tr.is-real td:first-child { border-left: 3px solid var(--accent); }
+
+/* Review queue ------------------------------------------------------------ */
+
+.queue-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.button {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.choices { display: inline-flex; gap: 0.3rem; }
+
+.choice {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.choice:hover { border-color: var(--accent); }
+.choice[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+/* Citations --------------------------------------------------------------- */
+
+.cites { margin: 0; padding-left: 1.1rem; }
+.cites li { margin-bottom: 0.7rem; }
+
+a { color: var(--accent); }
+a:hover { text-decoration-thickness: 2px; }
+
+.licence, .fine {
+  margin: 1.25rem 0 0;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.fine { margin-top: 0.4rem; }
+
+.error {
+  padding: 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.error code { background: var(--surface); }
