@@ -23,8 +23,10 @@ the written rule, so `--admin` stops being load-bearing.
       that is not required is not a gate
 - [x] `enforce_admins` stays false, `allow_force_pushes` and `allow_deletions`
       stay false, `strict` stays true
-- [ ] A PR merges green **without** `--admin`, proving the rule and the
-      configuration now agree
+- [x] A PR merges green **without** `--admin`, proving the rule and the
+      configuration now agree - **PR #53**, squash-merged with
+      `gh pr merge 53 --squash --delete-branch` on a green `checks` and
+      `fixture-eval` run
 - [x] `.claude/commands/work-ticket.md` step 7 updated in the same change: it
       currently tells the loop that "`--admin` is required: `main` asks for
       the `checks` context and one approval", which stops being true the
@@ -151,11 +153,13 @@ now says plainly that it is decorative, so nobody reads it as an active gate.
 
 ### What is left
 
-- **The proof merge is the fifth criterion and it is this PR.** It is the one
-  thing that cannot be ticked before the fact: the ticket file is committed
-  while the PR is still open. It is ticked in the follow-up "move ticket to
-  done" commit, with the merge recorded there.
-- Nothing else. `ruff`, `mypy`, `pytest` and `validate_tickets.py` green.
+- **Nothing.** The proof merge is done: **PR #53** squash-merged with
+  `gh pr merge 53 --squash --delete-branch` - no `--admin`, exit 0, on a green
+  `checks` and `fixture-eval` run. That was the one criterion that could not be
+  ticked before the fact, because the ticket file is committed while the PR is
+  still open, so it is ticked in this commit instead.
+- `ruff`, `ruff format`, `mypy` (118 files), `pytest` (1,210 passed),
+  `validate_tickets.py` and `experiments/nightly_eval.py` all green.
 
 ### Gotchas for the next person
 
@@ -171,3 +175,18 @@ now says plainly that it is decorative, so nobody reads it as an active gate.
   and `required_conversation_resolution` back to `true`. The pre-change object
   is in the ticket body, and `--admin` would become necessary again the moment
   it is.
+
+### One thing this ticket does **not** make absolute
+
+`enforce_admins` stays false, which the fourth criterion asks for and which
+this ticket kept. It has a consequence worth stating plainly rather than
+leaving for someone to discover: an admin pushing **directly** to `main` still
+bypasses the required contexts, and the `/work-ticket` loop does exactly that
+for its "move ticket to done" commit - including this one. So the sentence "CI
+is the only gate" is now true of every *pull request*, which is where all code
+arrives, and is still not true of a direct admin push.
+
+Closing that would mean `enforce_admins: true`, which would also stop the
+loop's own ticket-move commits and force each one through a PR and a full CI
+run. That is a real trade and not this ticket's call to make - the fourth
+criterion settled it the other way. Recorded here so the limit is known.
