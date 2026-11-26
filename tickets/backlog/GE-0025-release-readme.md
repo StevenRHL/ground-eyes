@@ -14,8 +14,23 @@ Ship the MVP: a README a hiring manager can read in two minutes.
 - [ ] README with results table pulled from `docs/results.md`, limitations, and the granite-not-sedimentary caveat
 - [ ] Citations for every dataset
 - [ ] One command reproduces every reported number
+- [ ] The live demo URL at the top of the README, with one line saying it
+      replays recorded runs and that live interpretation is the local stack
 - [ ] 2-minute demo video link
 - [ ] `v0.1.0` tag created and pushed, which is what triggers `release.yml`
 
 ## Notes / handoff
 Claim is "open benchmark on public SLB FMI data", never "beats commercial software".
+
+**There is a public URL to link now** (ADR 0004, GE-0053, GE-0054): a free
+static site on Vercel showing the four pictures over real FORGE rock, the
+sim-to-real gap, and the numbers read from `docs/results.md`. Link it high -
+it is the thing a reviewer will actually open - but keep the one-line caveat,
+because the page replays recorded runs and cannot interpret an uploaded DLIS.
+
+**The demo video is the one item in the whole definition of done that needs a
+person.** Recording and narrating two minutes of screen is not something the
+agent loop can do. Everything else in this ticket - the results table, the
+citations, the reproduction command, the tag - can be done without Steven. The
+live URL reduces what the video has to carry, but MVP.md section 2 asks for
+both, so neither substitutes for the other.

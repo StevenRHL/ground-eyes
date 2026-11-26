@@ -7,7 +7,8 @@ is published that has not passed exactly what a pull request passes.
 ```
 push to a branch ──► ci.yml        checks · fixture gate
 open a PR ─────────► ci.yml        checks · fixture gate · image builds
-merge to main ─────► cd.yml ──► ci.yml ──► push images to GHCR ──► deploy hook
+merge to main ─────► cd.yml ──► ci.yml ──► push images to GHCR   (deploy hook: unused)
+             └─────► Vercel ──► serves apps/web/ as static files  (its own Git integration)
 tag v* ────────────► release.yml ──► version check ──► ci.yml ──► images · wheels · release
 03:00 Sydney ──────► nightly-eval.yml   score the fixtures against configs/nightly.yaml
 ```
@@ -45,15 +46,25 @@ the `images` job knows to stand aside.
    test is against what was published rather than a local build.
    Authentication is the repository's own `GITHUB_TOKEN` — no secret, no
    account setup.
-3. `deploy` — POSTs to the `DEPLOY_HOOK_URL` secret if it exists, and
-   otherwise says in the run summary that no target is configured and
-   succeeds. No deploy target is configured yet (GE-0024); the secret is the
-   switch, and setting it needs a hosting account whose credentials live outside
-   this repository - a missing capability, not a pending approval. See
-   `infra/docker/README.md`.
+3. `deploy` — **unused by design, not unfinished.** The public demo is static
+   files served by Vercel from `apps/web/`, deployed by Vercel's own Git
+   integration rather than from CI, so there is no secret to set and nothing
+   for this job to do (ADR 0004). It POSTs to `DEPLOY_HOOK_URL` if that secret
+   ever exists and otherwise says in the run summary where the site comes from,
+   and succeeds. The hook is kept as the route for a container host should one
+   be wanted; see `infra/docker/README.md`.
 
 `workflow_dispatch` runs the same thing by hand, with a `deploy` input to skip
 the hook.
+
+**Why the stack is not hosted as containers.** Three structural reasons, none
+of them tunable: `apps/viewer` is Streamlit and needs a process that stays
+alive; `ge_worker.jobs.JobStore` is in memory, so `POST /interpret` and
+`GET /picks/{run_id}` cannot land in different processes; and `ge-api` reaches
+`torch` through `ge-worker` → `dipnet`, which is about 596 MB against a
+serverless bundle cap near 250 MB. ADR 0004 has the full reasoning and the
+alternatives, including the one to revisit if adding a third-party account ever
+becomes acceptable.
 
 ## `release.yml` — tag `v*`
 
@@ -132,8 +143,13 @@ at all - which is a different thing from waiting for a sign-off (GE-0046).
 
 | What | Why it needs the account holder |
 |---|---|
-| `DEPLOY_HOOK_URL` secret | There is no deploy target yet, and standing one up needs a hosting account. Add the secret at **Settings → Secrets and variables → Actions**, and `cd.yml` starts deploying on the next merge with no code change. |
+| The Vercel project, once | Signing in is an account action, not a repository one. vercel.com → **Continue with GitHub** → **Add New → Project** → import `StevenRHL/ground-eyes` → **Root Directory** `apps/web`, framework preset **Other** → Deploy. Free Hobby tier, no payment card, and it deploys from a private repository. Afterwards every push to `main` redeploys and every PR gets a preview URL, with **nothing added to this repository** — no token, no secret, no workflow step (ADR 0004). |
 | GHCR package visibility | Packages inherit the repository's private visibility. Making one public, if ever wanted, is a per-package setting. |
+
+`DEPLOY_HOOK_URL` used to sit in this table. It is no longer needed by anything:
+the public demo is static files on Vercel, not a hosted container. The secret
+still turns `cd.yml`'s deploy job on should a container host ever be wanted —
+see `infra/docker/README.md` — but nothing is waiting for it.
 
 ## Required status checks
 

@@ -48,10 +48,28 @@ docker pull ghcr.io/stevenrhl/ground-eyes/api:latest
 | `v0.1.0`, `0.1.0`, `latest` | `release.yml`, on a release tag |
 | `v0.1.0-rc.1` only | `release.yml`, on a prerelease tag: neither `0.1.0` nor `latest` moves |
 
-## Turning the deploy on
+## These images are for the local stack
 
-`cd.yml`'s deploy job is a no-op that explains itself until a single secret
-exists:
+They are what `infra/compose.yaml` pulls, and what CI builds and smoke-tests on
+every pull request. They are **not** how the public demo is served.
+
+The public demo is static files — `apps/web/`, generated on the laptop by
+`experiments/export_web_demo.py` and served by Vercel for free, deployed by
+Vercel's own Git integration rather than by `cd.yml`. **ADR 0004** records why
+the stack is not hosted as containers: the viewer is Streamlit and needs a
+process that stays alive, `ge_worker.jobs.JobStore` is in memory, and `torch` is
+about 596 MB against a serverless bundle cap near 250 MB. None of that is a
+configuration problem.
+
+So there is no hosting account, no credential and no secret anywhere in this
+repository, and `docker compose up` remains the way to run the real thing —
+which is what definition-of-done line 8 asks for.
+
+## Turning a container deploy on, if one is ever wanted
+
+Kept deliberately: `cd.yml`'s deploy job still works and is a no-op that
+explains itself until a single secret exists. Removing a working capability to
+express a preference is a worse trade than this paragraph.
 
 1. Create the service on whichever host (Render, Railway, Fly) and get its
    deploy webhook — on Render this is **Settings → Deploy Hook**.
@@ -63,3 +81,7 @@ exists:
 Nothing else changes. If the chosen host needs a CLI rather than a webhook
 (Fly's `flyctl deploy`), replace the single `curl` step — the job already runs
 after the images exist and is gated on the same secret.
+
+Note that this route needs a decision ADR 0004 did not make: model weights are
+gitignored (ADR 0002), so a hosted API would serve `model_available: false`
+until there is somewhere for a checkpoint to live.

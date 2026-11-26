@@ -98,16 +98,21 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'push' || inputs.deploy }}
     steps:
-      # No deploy target is configured yet. That is a missing *capability*
-      # rather than a pending approval (GE-0024, GE-0046): standing one up
-      # needs a hosting account and its credentials, which exist outside this
-      # repository and cannot be created from inside it. Nothing here is
-      # waiting for anyone's permission.
+      # The public demo is NOT deployed from here, and that is the design
+      # rather than a gap (ADR 0004). Vercel serves `apps/web/` as static files
+      # through its own Git integration: it redeploys on every push to `main`
+      # and gives every pull request a preview URL, with no secret, no token
+      # and no step in this workflow. Nothing to switch on.
       #
-      # Until a target exists this job is a no-op that says so, rather than a
-      # red X on every merge: the secret is the switch. Any host with a deploy
-      # webhook works - Render ("Deploy Hook"), Railway, Fly via a proxy -
-      # because all this does is POST to it and report the status.
+      # Why the stack is not hosted as containers at all: the viewer is
+      # Streamlit and needs a process that stays alive, `JobStore` is in
+      # memory, and `torch` is ~596 MB against a serverless cap near 250 MB.
+      # ADR 0004 has the detail.
+      #
+      # The hook below is kept, unused, as the route for a container host if
+      # one is ever wanted - a working capability is not worth deleting to
+      # express a preference. Absent the secret this job is a no-op that says
+      # where the site comes from, rather than a red X on every merge.
       - name: Is a deploy target configured?
         id: target
         env:
@@ -118,11 +123,17 @@ jobs:
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
             {
-              echo "### Deploy skipped"
+              echo "### No container deploy, by design"
               echo
-              echo "No \`DEPLOY_HOOK_URL\` secret is set, so there is nothing to deploy to."
-              echo "The images for this commit are published to GHCR and can be pulled by hand."
-              echo "Add the secret to turn this job on: see \`infra/docker/README.md\`."
+              echo "The public demo is static files served by Vercel from \`apps/web/\`,"
+              echo "deployed by Vercel's own Git integration rather than from CI — so there"
+              echo "is no secret to set and nothing for this job to do (ADR 0004)."
+              echo
+              echo "The images for this commit are published to GHCR and are what"
+              echo "\`infra/compose.yaml\` pulls for the local stack."
+              echo
+              echo "If a container host is ever wanted, setting \`DEPLOY_HOOK_URL\` turns"
+              echo "this job on: see \`infra/docker/README.md\`."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
