@@ -34,14 +34,57 @@ min_azimuth_span_deg: 120.0
 # taken. At 88 degrees the amplitude is 3.1 m, nearly five times the height of
 # the strip it is fitted in, so the fit is extrapolating a long way from
 # 120 degrees of azimuth span. That freedom is harmless against the exact mask
-# used here and is exactly what would misfire on a real, noisy predicted mask -
-# which cannot be tested until there is a model to produce one (GE-0016).
-# Revisit this value then, with a real mask, rather than on the simulator.
+# used here and was expected to misfire on a real, noisy predicted mask.
+#
+# GE-0038 did that revisit, on the mask `models/dipnet-synthetic.pt` produces
+# over the 47 reserved fine-tune blocks of 16A at the real-domain threshold
+# (`13-fitter-gates` in `docs/results.md`). The prediction is neither confirmed
+# nor refuted, and the reason is more useful than either: at **every** feature
+# cap swept, 85 and 88 return the same features a block and the same precision,
+# recall and F1. No candidate with a dip between the two survives
+# `min_azimuth_span_deg` on that mask, so the misfire cannot happen because
+# nothing reaches the ceiling at all - the value is simply not load-bearing on
+# real 16A at this operating point.
+#
+# So 85 stays, as the conservative reading of a measurement that does not
+# separate them. The two remain separable on synthetic, where the mask is exact
+# and features really do reach 85 degrees, which is why this is not evidence
+# for raising it. Re-measure on a mask dense enough to reach the ceiling -
+# GE-0049 or GE-0020 may produce one.
 max_dip_deg: 85.0
 
-# Most features read off one strip, and RANSAC samples per feature. The
-# iteration count is what makes the fit reproducible rather than approximate:
-# with the seed below, the same mask always gives the same picks.
+# Features a strip may report, and RANSAC samples per feature.
+#
+# 40 was asserted, not measured, until GE-0038 swept it from 5 to 200 on a real
+# predicted mask over the reserved fine-tune block (`13-fitter-gates`). Three
+# things came out of that, in the order they matter:
+#
+# 1. **A real 2 m block of 16A holds 3.2 fitted features** at the real-domain
+#    threshold. That is what an unconstrained fitter reports, and it is the
+#    number this value never had behind it.
+# 2. **Binding stops at 20.** Below that a cap discards candidates the fitter
+#    found - a cap of 5 returns 2.3 features a block and costs recall 0.528 to
+#    0.415 - and at 20 or above every setting returns identical candidates.
+# 3. **The cap cannot be chosen on score.** F1 moves 0.004 across the whole
+#    sweep, against 0.010 for one more matched pick and a 0.117 disagreement
+#    between the two halves of the block it would be fitted on. Picking a
+#    winner from that would be fitting noise (ADR 0003 decision 4).
+#
+# 40 therefore stays: it costs the fitter nothing, every non-binding cap is
+# measurement-identical, and the headroom matters for the thinner masks GE-0049
+# and GE-0020 are meant to produce, where a tighter ceiling could start binding
+# with nothing to notice it. Do not read this as a *fitted* value - it is a
+# ceiling measured to be out of the way, which is what a ceiling should be.
+#
+# Two caveats travel with it. GE-0033's finding that the fitter sat on this cap
+# in every block still stands for the thresholds it swept (0.50 to 0.98, where
+# the mask is dense); it does not stand at the 0.9995 a real run now reads,
+# where the mask is 0.66% of live pixels. And this cap was swept at a threshold
+# that was itself swept with the cap pinned here, so the two were each chosen
+# under the other and want re-fitting jointly, not one at a time.
+#
+# The iteration count is what makes the fit reproducible rather than
+# approximate: with the seed below, the same mask always gives the same picks.
 max_features: 40
 iterations: 400
 seed: 0

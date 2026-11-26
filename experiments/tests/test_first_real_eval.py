@@ -187,9 +187,9 @@ class TestGate:
             "edge-ransac": make_report("edge-ransac", [pick_at(2001.0)], expert),
         }
 
-    def test_the_gate_is_reported_as_not_assessable(self) -> None:
+    def test_the_gate_is_not_assessable_without_a_model(self) -> None:
         reports = self.reports()
-        text = experiment._gate_text(reports["hough"], reports["edge-ransac"])
+        text = experiment._gate_text(reports["hough"], reports["edge-ransac"], None)
         assert "not assessable" in text
         assert "neither passed nor failed" in text
 
@@ -197,14 +197,55 @@ class TestGate:
         # edge-ransac is a fitter on an edge map. If it ever reads as "the
         # model beat Hough", a missing result has become a reported one.
         reports = self.reports()
-        text = experiment._gate_text(reports["hough"], reports["edge-ransac"])
+        text = experiment._gate_text(reports["hough"], reports["edge-ransac"], None)
         assert "not a learned predictor" in text
-        assert "Neither number is the gate" in text
+        assert "turn a missing result into a reported one" in text
 
-    def test_the_comparison_table_names_both_predictors(self) -> None:
-        table = experiment._comparison_table(self.reports())
+    def test_a_model_row_reports_the_two_halves_separately(self) -> None:
+        # MVP.md section 10 gates Phase 4 on pick F1 *and* orientation error.
+        # Averaging them into one verdict would let a pick-F1 win carry an
+        # orientation half that GE-0026 established cannot be assessed on 16A.
+        reports = self.reports()
+        expert = [pick_at(2000.5), pick_at(2001.0)]
+        model = make_report("model", [pick_at(2000.5), pick_at(2001.0)], expert)
+
+        text = experiment._gate_text(reports["hough"], reports["edge-ransac"], model)
+
+        assert "pick half" in text
+        assert "orientation half" in text
+        assert "beats" in text
+        # The claim the row must never make on its own numbers.
+        assert "not a claim that DipNet works" in text
+        # And edge-ransac still stays out of the gate either way.
+        assert "not a learned predictor" in text
+        assert "Neither is the gate" in text
+
+    def test_an_orientation_at_chance_cannot_clear_its_half_of_the_gate(self) -> None:
+        # Planted picks carry no orientation signal, so both rows sit at the
+        # isotropic null - the state GE-0026 left 16A in permanently.
+        reports = self.reports()
+        expert = [pick_at(2000.5), pick_at(2001.0)]
+        model = make_report("model", [pick_at(2000.5), pick_at(2001.0)], expert)
+
+        assert experiment._at_chance(model) == (
+            abs(model.orientation.median_deg - experiment.ISOTROPIC_MEDIAN_DEG)
+            < experiment.CHANCE_MARGIN_DEG
+        )
+        if experiment._at_chance(model) and experiment._at_chance(reports["hough"]):
+            text = experiment._gate_text(reports["hough"], reports["edge-ransac"], model)
+            assert "cannot be cleared on 16A" in text
+            assert "GE-0021" in text
+
+    def test_the_comparison_table_names_every_predictor(self) -> None:
+        reports = self.reports()
+        expert = [pick_at(2000.5), pick_at(2001.0)]
+        reports["model"] = make_report("model", [pick_at(2000.5)], expert)
+
+        table = experiment._comparison_table(reports)
+
         assert "`hough`" in table
         assert "`edge-ransac`" in table
+        assert "`model`" in table
 
 
 class TestScoredRange:
@@ -263,3 +304,148 @@ class TestRealRun:
         )
         with pytest.raises(ValueError, match="excludes no range"):
             _ = without.excluded
+
+
+CARRIED_THRESHOLD = 0.93
+"""What a GE-0031 checkpoint stores: swept against held-out *synthetic* strips."""
+
+REAL_THRESHOLD = 0.9995
+"""What `configs/predict.yaml` fits on real rock. Deliberately different above."""
+
+
+class StubPrediction:
+    """A forward pass's output, with the planted trace as its probabilities.
+
+    Built rather than run: the point of these tests is which threshold the mask
+    is cut at and whether the fitter is handed the class mask it expects, and a
+    real network would make both harder to see rather than easier.
+    """
+
+    def __init__(self, image: FmiImage) -> None:
+        predicted = sinusoid_depth_m(PLANTED, image.azimuth_deg, HOLE_D_M)
+        on_trace = np.abs(image.depth_m[:, None] - predicted[None, :]) <= TRACE_HALF_WIDTH_M
+        # Just above the real-domain cut on the trace, just below it off it, so
+        # a mask cut anywhere in between separates them and a mask cut at the
+        # carried threshold would mark the whole strip.
+        self.probabilities = np.where(on_trace, 0.99999, 0.95)
+        self.live = np.ones_like(self.probabilities, dtype=bool)
+        self.cut_at: list[float] = []
+
+    def mask_at(self, threshold: float) -> Any:
+        self.cut_at.append(threshold)
+        marked = self.probabilities >= threshold
+        return np.where(marked, 2, 0).astype(np.int16)
+
+
+class TestTheModelPredictor:
+    def stub(self, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+        """Replace the forward pass, keeping the prediction each strip produced."""
+        seen: dict[str, Any] = {}
+
+        def fake_predict(network: Any, image: FmiImage) -> StubPrediction:
+            prediction = StubPrediction(image)
+            seen["prediction"] = prediction
+            return prediction
+
+        monkeypatch.setattr(experiment, "predict", fake_predict)
+        return seen
+
+    def test_it_cuts_the_mask_at_the_threshold_it_was_given(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # GE-0033: reading a checkpoint at its carried synthetic threshold on
+        # real rock scored pick F1 0.054 against 0.273 at the real-domain one.
+        # The two differ here, so which one reached the mask is visible.
+        seen = self.stub(monkeypatch)
+        predict = experiment.model_predictor(None, FitConfig.from_yaml(), threshold=REAL_THRESHOLD)
+
+        predict(planted_image(diameter_m=HOLE_D_M), WELL)
+
+        assert seen["prediction"].cut_at == [REAL_THRESHOLD]
+        assert CARRIED_THRESHOLD not in seen["prediction"].cut_at
+
+    def test_it_fits_the_planted_trace_through_the_fitter(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.stub(monkeypatch)
+        predict = experiment.model_predictor(None, FitConfig.from_yaml(), threshold=REAL_THRESHOLD)
+
+        picks = predict(planted_image(diameter_m=HOLE_D_M), WELL)
+
+        assert picks, "a trace drawn on purpose should be fitted"
+        assert min(abs(pick.md_m - PLANTED.z0_m) for pick in picks) < DEPTH_TOLERANCE_M
+        assert {pick.well for pick in picks} == {WELL}
+
+
+class TestWhichThresholdARealRunReads:
+    def test_the_stored_real_domain_value_beats_the_checkpoints_own(self) -> None:
+        threshold, source = experiment.real_domain_threshold(CARRIED_THRESHOLD)
+
+        assert threshold == REAL_THRESHOLD
+        assert threshold != CARRIED_THRESHOLD
+        assert "configs/predict.yaml" in source
+
+    def test_it_falls_back_to_the_checkpoints_own_when_none_is_stored(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # `configs/predict.yaml` stores `null` for a domain it has not fitted,
+        # and a run must then say it used the checkpoint's value rather than
+        # silently inventing one.
+        monkeypatch.setattr(
+            experiment.Thresholds,
+            "for_domain",
+            lambda self, domain: None,  # noqa: ARG005
+        )
+
+        threshold, source = experiment.real_domain_threshold(CARRIED_THRESHOLD)
+
+        assert threshold == CARRIED_THRESHOLD
+        assert "checkpoint" in source
+
+
+class TestTheModelRowIsOptional:
+    def test_run_blocks_reports_how_many_blocks_it_read(self) -> None:
+        # The divisor for features-per-block, which is what GE-0038 is about:
+        # a block with no live samples is skipped and must not be counted.
+        image = planted_image(diameter_m=HOLE_D_M)
+        survey = caliper_survey(image)
+        blocks = (BLOCK,)
+
+        found, read = experiment.run_blocks(
+            image,
+            survey,
+            blocks,
+            {
+                "edge-ransac": experiment.edge_ransac_predictor(
+                    BaselineConfig.from_yaml(), FitConfig.from_yaml()
+                )
+            },
+            WELL,
+        )
+
+        assert read == len(blocks)
+        assert set(found) == {"edge-ransac"}
+
+    def test_a_run_without_a_model_says_the_gap_is_not_measured(self) -> None:
+        # `models/` is gitignored, so this is the state of a fresh clone: the
+        # write-up must not claim a sim-to-real number it does not have.
+        run = TestRealRun().run()
+        reports = {name: make_report(name, [], run.expert) for name in ("hough", "edge-ransac")}
+        without = experiment.RealRun(
+            split=run.split,
+            blocks=run.blocks,
+            blocks_available=run.blocks_available,
+            block_height_m=run.block_height_m,
+            image=run.image,
+            survey=run.survey,
+            expert=run.expert,
+            found=run.found,
+            reports=reports,
+            model=None,
+        )
+
+        body = experiment.note(without)
+
+        assert "not measured" in body
+        with pytest.raises(ValueError, match="no checkpoint was scored"):
+            experiment.model_note(without)
