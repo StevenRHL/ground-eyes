@@ -133,27 +133,61 @@ at all - which is a different thing from waiting for a sign-off (GE-0046).
 | What | Why it needs the account holder |
 |---|---|
 | `DEPLOY_HOOK_URL` secret | There is no deploy target yet, and standing one up needs a hosting account. Add the secret at **Settings → Secrets and variables → Actions**, and `cd.yml` starts deploying on the next merge with no code change. |
-| Extra required status checks | `main` is already protected: strict, one approval, CODEOWNERS review, and the required context **`checks`**. The approval and review clauses are not gates in practice - `enforce_admins` is off, so `gh pr merge --admin --squash` on green is the sanctioned path. Requiring `fixture-eval` and `images (api|worker|viewer)` too is a settings change only an admin can make — see below. |
 | GHCR package visibility | Packages inherit the repository's private visibility. Making one public, if ever wanted, is a per-package setting. |
 
 ## Required status checks
 
 A job's check-run name is what branch protection matches, by string. `main`
-requires the context `checks`, which is why no job in `ci.yml` overrides its
-name with `name:` — a prettier display string would rename the check run and
-leave the branch rule waiting forever for a context nobody reports.
+requires the contexts **`checks`** and **`fixture-eval`**, which is why no job
+in `ci.yml` overrides its name with `name:` — a prettier display string would
+rename the check run and leave the branch rule waiting forever for a context
+nobody reports.
 
-The other jobs are reported but not required. To require them as well:
+`fixture-eval` joined the required set in GE-0050. It caught a real regression
+in GE-0036 that `checks` did not, and a gate that is not required is not a
+gate.
+
+The three `images` jobs are reported but **deliberately not required**. They
+run only on `pull_request` — private-repo Actions minutes are finite — so a
+push-only run never reports them, and requiring a context that is sometimes
+absent is how a branch rule ends up waiting forever. They are what makes
+`docker run` part of the PR gate; they are not what makes a merge legal.
+
+The full current rule, which is idempotent and is how GE-0050 set it:
 
 ```bash
-gh api -X PATCH /repos/StevenRHL/ground-eyes/branches/main/protection/required_status_checks \
-  -f strict=true \
-  -f 'contexts[]=checks' -f 'contexts[]=fixture-eval' \
-  -f 'contexts[]=images (api)' -f 'contexts[]=images (worker)' \
-  -f 'contexts[]=images (viewer)'
+gh api -X PUT repos/StevenRHL/ground-eyes/branches/main/protection --input - <<'JSON'
+{
+  "required_status_checks": {"strict": true, "contexts": ["checks", "fixture-eval"]},
+  "enforce_admins": false,
+  "required_pull_request_reviews": null,
+  "restrictions": null,
+  "required_linear_history": false,
+  "allow_force_pushes": false,
+  "allow_deletions": false,
+  "block_creations": false,
+  "required_conversation_resolution": false
+}
+JSON
 ```
 
-Every one of those runs on `pull_request`, so each reports on every PR.
+**No approval clause, on purpose.** `@StevenRHL` is the only contributor and
+GitHub does not let an author approve their own pull request, so the old
+`required_approving_review_count: 1` with `.github/CODEOWNERS` set to
+`* @StevenRHL` could never be satisfied — and every merge therefore went
+through `gh pr merge --admin`, which bypasses *all* protection including the
+required contexts. Removing the review inverted that: `--admin` is no longer
+needed, so the contexts are enforced instead of waived. Merge with
+`gh pr merge --squash`.
+
+`.github/CODEOWNERS` is left in place as a statement of ownership; with
+`require_code_owner_reviews` gone it no longer gates anything.
+
+**A ruleset guards the branch itself.** Separately from the above, the
+"main protection" ruleset blocks `deletion` and `non_fast_forward` on the
+default branch with an empty `bypass_actors` list — so `main` cannot be deleted
+or force-pushed by anyone, admins included. Read it with
+`gh api repos/StevenRHL/ground-eyes/rulesets`.
 
 ## Notes
 

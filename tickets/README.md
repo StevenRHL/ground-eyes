@@ -126,10 +126,11 @@ backlog/  ->  doing/  ->  review/  ->  done/
   Move the ticket here in the first commit on the ticket's branch.
 - **review/** — the branch has an open PR and CI is running on it.
 - **done/** — the PR is merged. The `/work-ticket` loop merges its own PR once
-  the `checks` run is green (`gh pr merge --admin --squash`) and then moves the
-  ticket here. A PR opened by hand merges the same way, on the same green run.
-  The gate is CI, not a person: nothing merges without a green `checks` run, and
-  nothing waits on an approval (GE-0046).
+  the required `checks` and `fixture-eval` runs are green
+  (`gh pr merge --squash`, no `--admin`) and then moves the ticket here. A PR
+  opened by hand merges the same way, on the same green run. The gate is CI,
+  not a person: nothing merges without a green run, and nothing waits on an
+  approval (GE-0046, GE-0050).
 
 ## Naming
 
