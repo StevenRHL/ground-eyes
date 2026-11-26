@@ -27,13 +27,13 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 import numpy as np
 import pytest
 from ge_contract import DipPickValue, UncertaintyRecord, Where
 from ge_viewer import plots
 from ge_viewer.app import sorted_for_review
-from ge_viewer.client import ApiError, GroundEyesClient, Strip, Verdict
+from ge_viewer.client import TRANSPORT_ERROR, ApiError, GroundEyesClient, Strip, Verdict
 from matplotlib import image as mpimage
 from matplotlib.patches import Rectangle
 
@@ -71,16 +71,16 @@ def tiny_png() -> bytes:
     return sink.getvalue()
 
 
-def stub(routes: dict[str, Any], *, status: int = 200) -> httpx.Client:
+def stub(routes: dict[str, Any], *, status: int = 200) -> httpx2.Client:
     """A client answering from a path-to-body map."""
 
-    def handle(request: httpx.Request) -> httpx.Response:
+    def handle(request: httpx2.Request) -> httpx2.Response:
         body = routes.get(request.url.path)
         if body is None:
-            return httpx.Response(404, json={"detail": f"no route {request.url.path}"})
-        return httpx.Response(status, json=body)
+            return httpx2.Response(404, json={"detail": f"no route {request.url.path}"})
+        return httpx2.Response(status, json=body)
 
-    return httpx.Client(transport=httpx.MockTransport(handle), base_url="http://testserver")
+    return httpx2.Client(transport=httpx2.MockTransport(handle), base_url="http://testserver")
 
 
 class TestReviewOrdering:
@@ -257,13 +257,13 @@ class TestClient:
             client.picks("missing")
 
     def test_a_service_that_is_not_there_is_an_api_error(self) -> None:
-        def refuse(request: httpx.Request) -> httpx.Response:
-            raise httpx.ConnectError("nothing listening")
+        def refuse(request: httpx2.Request) -> httpx2.Response:
+            raise httpx2.ConnectError("nothing listening")
 
         with (
             GroundEyesClient(
-                http=httpx.Client(
-                    transport=httpx.MockTransport(refuse), base_url="http://testserver"
+                http=httpx2.Client(
+                    transport=httpx2.MockTransport(refuse), base_url="http://testserver"
                 )
             ) as client,
             pytest.raises(ApiError, match="could not reach"),
@@ -284,15 +284,68 @@ class TestClient:
     def test_experts_are_filtered_by_the_interval_it_asks_for(self) -> None:
         seen: dict[str, str] = {}
 
-        def handle(request: httpx.Request) -> httpx.Response:
+        def handle(request: httpx2.Request) -> httpx2.Response:
             seen.update(dict(request.url.params))
-            return httpx.Response(200, json={"records": []})
+            return httpx2.Response(200, json={"records": []})
 
-        probe = httpx.Client(transport=httpx.MockTransport(handle), base_url="http://testserver")
+        probe = httpx2.Client(transport=httpx2.MockTransport(handle), base_url="http://testserver")
         with GroundEyesClient(http=probe) as client:
             client.experts(WELL, md_start_m=100.0)
         # Only what was given: a None bound must not become "None" in the query.
         assert seen == {"md_start_m": "100.0"}
+
+
+class TestTheHttpStackIsOneLibrary:
+    """The viewer and Starlette's ``TestClient`` must be the same library (GE-0051).
+
+    ``starlette.testclient`` imports ``httpx2`` when it can and falls back to
+    ``httpx`` with a deprecation warning, and under ``TYPE_CHECKING`` it
+    imports ``httpx2`` unconditionally. So merely *installing* ``httpx2``
+    anywhere in the environment turns every ``TestClient`` into an
+    ``httpx2.Client``. Had ``ge_viewer.client`` stayed on ``httpx``, it would
+    then catch ``httpx.HTTPError`` while the client injected into it raised
+    ``httpx2.HTTPError`` - unrelated classes, so an unreachable service would
+    raise straight past ``ApiError`` and out of the viewer.
+
+    The reason that needs its own test is that nothing else can see it. The
+    mismatch appears only when the transport fails, and every other client
+    test here uses a stub that answers; the one test that does make the
+    transport refuse
+    (``TestClient.test_a_service_that_is_not_there_is_an_api_error``) builds
+    its own client rather than taking Starlette's. So the happy path stays
+    green either way, and the first thing to notice would have been a viewer
+    in front of a dead API.
+    """
+
+    def test_the_test_client_is_an_instance_of_the_library_the_viewer_catches(self) -> None:
+        """Both ends of the invariant, so neither can move alone.
+
+        Checking only that the ``TestClient`` is an ``httpx2.Client`` would
+        pass even if ``ge_viewer.client`` went back to ``httpx``, because this
+        file's own import would still be ``httpx2``. So the viewer's end is
+        asserted too, through ``TRANSPORT_ERROR`` - the name its ``except``
+        clauses are actually bound to. Move either side to a different library
+        and one of these two lines fails, immediately and on an import rather
+        than on some later timeout against a dead service.
+        """
+        from fastapi import FastAPI  # noqa: PLC0415
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        # Starlette's end of the deal: the client it hands over.
+        assert isinstance(TestClient(FastAPI()), httpx2.Client)
+        # The viewer's end: the error class its `except` clauses are bound to.
+        assert TRANSPORT_ERROR is httpx2.HTTPError
+
+    def test_the_caught_base_class_covers_a_refusal(self) -> None:
+        """A refused connection, not just a bad status, has to reach ``ApiError``.
+
+        ``ge_viewer.client`` catches ``HTTPError``; what a dead service
+        actually raises is ``ConnectError``. This pins the relationship
+        between the two, so an upstream reshuffle of that hierarchy cannot
+        quietly stop the viewer from turning an unreachable API into an
+        ``ApiError``.
+        """
+        assert issubclass(httpx2.ConnectError, httpx2.HTTPError)
 
 
 class TestAgainstTheRealApi:
