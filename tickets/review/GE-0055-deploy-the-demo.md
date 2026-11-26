@@ -99,6 +99,13 @@ repeated here.
 - **The canonical domain is not an alias on the first CLI deploy.** `vercel
   inspect` showed no aliases while `GET /v9/projects/{id}/domains` already had
   `ground-eyes.vercel.app` verified. Ask the domains endpoint, not `inspect`.
+- **Preview deployments are not public, production is.** The Git integration
+  gave this ticket's own pull request a preview at
+  `ground-eyes-git-ge-0055-deploy-the-demo-steven-rhl.vercel.app`, and it answers
+  **302** to an unauthenticated request - Vercel's deployment protection is on by
+  default for previews. `ground-eyes.vercel.app` answers 200 with no credentials.
+  That is the right way round (a preview is a draft), but do not hand a preview
+  URL to anyone outside the account expecting them to see it.
 - The CLI token lives in
   `~/Library/Application Support/com.vercel.cli/auth.json`. It is on the laptop
   only and nothing in this repository reads it.
