@@ -20,17 +20,30 @@ import base64
 from dataclasses import dataclass
 from typing import Any, Final
 
-import httpx
+import httpx2
 from ge_contract import UncertaintyRecord
 
 __all__ = [
     "DEFAULT_BASE_URL",
     "DEFAULT_TIMEOUT_S",
+    "TRANSPORT_ERROR",
     "ApiError",
     "GroundEyesClient",
     "Strip",
     "Verdict",
 ]
+
+TRANSPORT_ERROR: Final = httpx2.HTTPError
+"""What an unreachable service raises, and what this module turns into `ApiError`.
+
+Bound to a name instead of written into each ``except`` clause so that one
+thing is both *used* by the code and *assertable* by a test. The clauses below
+catch this, and ``TestTheHttpStackIsOneLibrary`` checks it against the library
+``starlette.testclient`` builds its ``TestClient`` on - which is the pair that
+has to agree (GE-0051). Spelling the library into three separate ``except``
+clauses would leave nothing for a test to hold on to, and the mismatch it
+guards against is invisible on every happy path.
+"""
 
 DEFAULT_BASE_URL: Final = "http://localhost:8000"
 DEFAULT_TIMEOUT_S: Final = 30.0
@@ -100,20 +113,29 @@ class GroundEyesClient:
         base_url: str = DEFAULT_BASE_URL,
         *,
         timeout_s: float = DEFAULT_TIMEOUT_S,
-        http: httpx.Client | None = None,
+        http: httpx2.Client | None = None,
     ) -> None:
         """Talk to the service at ``base_url``.
 
         ``http`` replaces the client this would otherwise build. It is the seam
-        the tests use: FastAPI's ``TestClient`` is itself an ``httpx.Client``
+        the tests use: FastAPI's ``TestClient`` is itself an ``httpx2.Client``
         bound to an app, so passing one here runs the viewer against the real
         routes in process - which is the only way to catch a field renamed on
         one side of the wire.
+
+        That seam is also why this module must stay on the **same** HTTP
+        library ``starlette.testclient`` picks (GE-0051). Starlette imports
+        ``httpx2`` when it can and falls back to ``httpx`` with a deprecation
+        warning, so an environment holding both hands this class a client
+        whose ``HTTPError`` is a *different* class from the one caught below -
+        and an unreachable service then raises past ``ApiError`` instead of
+        becoming one. Every happy-path test still passes; only a viewer facing
+        a dead API notices. ``TestTheHttpStackIsOneLibrary`` pins it.
         """
         self._http = (
             http
             if http is not None
-            else httpx.Client(base_url=base_url.rstrip("/"), timeout=timeout_s)
+            else httpx2.Client(base_url=base_url.rstrip("/"), timeout=timeout_s)
         )
 
     def close(self) -> None:
@@ -129,7 +151,7 @@ class GroundEyesClient:
         given = {key: value for key, value in params.items() if value is not None}
         try:
             response = self._http.get(path, params=given)
-        except httpx.HTTPError as error:
+        except TRANSPORT_ERROR as error:
             raise ApiError(
                 f"could not reach the service at {self._http.base_url}: {error}"
             ) from error
@@ -156,7 +178,7 @@ class GroundEyesClient:
             response = self._http.post(
                 "/interpret", json={k: v for k, v in payload.items() if v is not None}
             )
-        except httpx.HTTPError as error:
+        except TRANSPORT_ERROR as error:
             raise ApiError(f"could not reach the service: {error}") from error
         return str(_body(response, "/interpret")["run_id"])
 
@@ -188,12 +210,12 @@ class GroundEyesClient:
         payload = verdict.as_payload()
         try:
             response = self._http.post("/review", json=payload)
-        except httpx.HTTPError as error:
+        except TRANSPORT_ERROR as error:
             raise ApiError(f"could not reach the service: {error}") from error
         return _body(response, "/review")
 
 
-def _body(response: httpx.Response, path: str) -> dict[str, Any]:
+def _body(response: httpx2.Response, path: str) -> dict[str, Any]:
     if response.is_success:
         parsed: dict[str, Any] = response.json()
         return parsed

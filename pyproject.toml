@@ -18,8 +18,12 @@ dev = [
     "pytest>=8",
     "hypothesis>=6",
     "pre-commit>=3",
-    # Starlette's TestClient is an httpx client, so the endpoint tests need it.
-    "httpx>=0.27",
+    # Starlette's TestClient is an httpx2 client, so the endpoint tests need
+    # it. It must stay the *same* library `apps/viewer` depends on: a
+    # TestClient is injected straight into `GroundEyesClient`, and a client
+    # raising `httpx2.HTTPError` into code catching `httpx.HTTPError` fails
+    # only against a dead API, which no happy-path test sees (GE-0051).
+    "httpx2>=2.16",
     "types-pyyaml>=6.0.12.20261113",
     "types-openpyxl>=3.1.5.20261017",
     # experiments/build_proposal.py renders the program proposal (GE-0039).
