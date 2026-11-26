@@ -8,11 +8,19 @@ repos:
         entry: uv run ruff check --fix
         language: system
         types: [python]
+      # Markdown as well as Python, because `ruff format` formats fenced
+      # ```python blocks inside .md and CI runs `ruff format --check .` over
+      # the whole tree. With `types: [python]` this hook reported "no files to
+      # check" for a markdown-only commit and CI then failed on it - which is
+      # how GE-0036 landed a results.md whose generated code block was spaced
+      # two columns off. A local gate that is narrower than the remote one
+      # sends people to the Actions log to learn what a pre-commit hook could
+      # have told them.
       - id: ruff-format
         name: ruff format
         entry: uv run ruff format
         language: system
-        types: [python]
+        types_or: [python, markdown]
       - id: validate-tickets
         name: validate tickets
         entry: uv run python tickets/validate_tickets.py
