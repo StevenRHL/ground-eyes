@@ -32,6 +32,13 @@ multirun/
 mlruns/
 wandb/
 
+# Vercel CLI state (GE-0055)
+#
+# `vercel link` writes apps/web/.vercel/project.json, which names the project
+# and the account. The site is deployed by Vercel's own Git integration, so
+# nothing in this repository needs it (ADR 0004).
+.vercel/
+
 # Secrets
 .env
 .env.*

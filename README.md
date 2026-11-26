@@ -5,6 +5,11 @@
 
 From borehole image pixels to a field decision, carrying uncertainty the whole way.
 
+**Live demo: <https://ground-eyes.vercel.app>** - the fitted sinusoids, tadpole plot,
+stereonet and rose over real FORGE rock, with the measured numbers beside them.
+It replays runs recorded on a laptop and committed to this repository; live
+interpretation of an uploaded log is the local stack (ADR 0004).
+
 The MVP is **DipNet**: fracture and bedding picks on public SLB FMI data from the US DOE Utah FORGE wells.
 Note: the FORGE wells are in crystalline granite (a geothermal site), not a sedimentary oil reservoir.
 
