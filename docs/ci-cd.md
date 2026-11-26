@@ -35,7 +35,10 @@ the `images` job knows to stand aside.
   and uploads `nightly-metrics.json`.
 - **`images`** — builds all three targets of `infra/docker/Dockerfile` and runs
   each built image. Build only, nothing is pushed. On pull requests only:
-  private-repo Actions minutes are finite.
+  private-repo Actions minutes are finite. Since GE-0024 the `CMD`s are real
+  servers, so the smoke test passes an explicit `python -c 'import …'` command
+  rather than running the image bare — which would block until the job timed
+  out. The matrix carries the module name for that reason.
 
 ## `cd.yml` — merge to `main`
 
@@ -43,7 +46,9 @@ the `images` job knows to stand aside.
 2. `images` — builds and pushes `api`, `worker` and `viewer` to GHCR as
    `ghcr.io/stevenrhl/ground-eyes/<target>` tagged `latest`, `main` and
    `sha-<full sha>`, then pulls the pushed digest and runs it, so the smoke
-   test is against what was published rather than a local build.
+   test is against what was published rather than a local build. As in
+   `ci.yml`, the smoke test names the module to import: the images run servers
+   now.
    Authentication is the repository's own `GITHUB_TOKEN` — no secret, no
    account setup.
 3. `deploy` — **unused by design, not unfinished.** The public demo is static

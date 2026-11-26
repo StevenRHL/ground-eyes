@@ -10,7 +10,17 @@ dependencies = [
     # FastAPI needs this to parse the multipart form that `POST
     # /interpret/upload` accepts a DLIS file through.
     "python-multipart>=0.0.9",
+    # The ASGI server the `ge-api` script and the api image run (GE-0024).
+    # Plain, not `[standard]`: uvloop and httptools buy throughput this service
+    # cannot use - `JobQueue` interprets one image at a time because a 16A read
+    # is gigabytes - and cost two compiled wheels in the image. uvicorn is
+    # already in the lock as a streamlit dependency, so this resolves to the
+    # same version and downloads nothing new.
+    "uvicorn>=0.30",
 ]
+
+[project.scripts]
+ge-api = "ge_api.server:main"
 
 [build-system]
 requires = ["hatchling"]

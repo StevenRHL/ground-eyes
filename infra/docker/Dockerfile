@@ -36,29 +36,47 @@ RUN useradd --create-home --uid 10001 ground
 COPY . .
 
 # One stage per deployable. `--package` installs just that member and its
-# dependencies, so the api image does not carry dipnet's numpy/matplotlib
-# stack and the worker image does not carry the viewer's.
+# dependencies, so the worker image does not carry the viewer's streamlit and
+# the viewer does not carry torch. The api image *does* carry torch: it reaches
+# it through ge-worker -> dipnet, which is also why ADR 0004 rules out a
+# serverless host for it.
 #
-# The CMDs are placeholders because the packages are still placeholders
-# (MVP.md section 10: the service arrives with GE-0022, the viewer with
-# GE-0023). Each one imports its package and exits 0, which is a real check
-# that the image is installed correctly - and it is what `docker compose up`
-# runs today. Replace them with `uvicorn ge_api.app:app --host 0.0.0.0` and
-# `streamlit run ...` as those tickets land; nothing else here has to change.
+# The CMDs are the real servers as of GE-0024. Two consequences worth knowing
+# before editing them:
+#
+#   * `docker run --rm <image>` no longer exits - it starts a server. The smoke
+#     tests in ci.yml and cd.yml therefore pass an explicit `python -c import`
+#     command, which still checks what they were checking. There is no
+#     ENTRYPOINT, so a trailing command replaces the CMD cleanly.
+#   * the api writes reviews under /app/outputs, which is root-owned while the
+#     process is uid 10001, so that directory is created and chowned below.
 
 FROM base AS api
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --package ge-api
+# ge_worker.reviews writes to a path relative to the working directory, so a
+# review lands in /app/outputs. Without this the first POST /review raises
+# PermissionError: /app belongs to root and the server does not.
+RUN mkdir -p /app/outputs/reviews && chown -R ground:ground /app/outputs
 EXPOSE 8000
 USER ground
-CMD ["python", "-c", "import ge_api; print('ge-api image ok; the FastAPI app lands with GE-0022')"]
+CMD ["ge-api"]
 
 FROM base AS worker
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --package ge-worker
+# One batch interpretation, then exit - not a queue consumer. JobQueue runs in
+# the api's own process (ge_worker.jobs), so `Exited (0)` here is the job
+# finishing. See the module docstring of ge_worker/__main__.py.
+RUN mkdir -p /app/outputs/worker && chown -R ground:ground /app/outputs
 USER ground
-CMD ["python", "-c", "import ge_worker; print('ge-worker image ok; the job runner lands with GE-0022')"]
+CMD ["python", "-m", "ge_worker"]
 
 FROM base AS viewer
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --package ge-viewer
 EXPOSE 8501
 USER ground
-CMD ["python", "-c", "import ge_viewer; print('ge-viewer image ok; the Streamlit app lands with GE-0023')"]
+# Streamlit writes config and metrics under $HOME, and matplotlib a font cache;
+# both are writable for uid 10001 because useradd created /home/ground.
+ENV MPLCONFIGDIR=/home/ground/.cache/matplotlib \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+CMD ["streamlit", "run", "/app/apps/viewer/src/ge_viewer/app.py", \
+     "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]

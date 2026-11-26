@@ -19,15 +19,18 @@ is why there is so little of it.
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
 from typing import Final
 
 import streamlit as st
 from ge_contract import UncertaintyRecord
 
 from ge_viewer import plots
-from ge_viewer.client import ApiError, GroundEyesClient, Strip, Verdict
+from ge_viewer.client import DEFAULT_BASE_URL, ApiError, GroundEyesClient, Strip, Verdict
 
 DEFAULT_WELL: Final = "16A(78)-32"
+API_URL_ENV: Final = "GE_API_URL"
 DECISIONS: Final = ("accept", "edit", "reject")
 QUEUE_SIZE: Final = 25
 """Picks shown in the review queue at once. A reviewer works a screen at a time."""
@@ -58,12 +61,26 @@ def _strip_panel(strip: Strip, picks: list[UncertaintyRecord]) -> None:
     )
 
 
+def api_base_url(environ: Mapping[str, str]) -> str:
+    """Where the API is, from the environment, falling back to the local default.
+
+    ``infra/compose.yaml`` sets ``GE_API_URL`` to ``http://api:8000``: inside the
+    compose network the service is a hostname, and a viewer that only knew
+    ``localhost`` would work on the laptop and nowhere else - which is the bug
+    this module's own docstring warns about (GE-0024).
+
+    It supplies the sidebar's *default*, not its value. A reviewer can still
+    point the viewer somewhere else, and Streamlit keeps what they typed.
+    """
+    return environ.get(API_URL_ENV, "").strip() or DEFAULT_BASE_URL
+
+
 def main() -> None:  # pragma: no cover - the Streamlit glue
     st.set_page_config(page_title="Ground Eyes", layout="wide")
     st.title("Ground Eyes")
     st.caption("Fracture and bedding picks on borehole images, with uncertainty.")
 
-    base_url = st.sidebar.text_input("API", value="http://localhost:8000")
+    base_url = st.sidebar.text_input("API", value=api_base_url(os.environ))
     client = _client(base_url)
 
     try:

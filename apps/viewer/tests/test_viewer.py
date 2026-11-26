@@ -32,8 +32,15 @@ import numpy as np
 import pytest
 from ge_contract import DipPickValue, UncertaintyRecord, Where
 from ge_viewer import plots
-from ge_viewer.app import sorted_for_review
-from ge_viewer.client import TRANSPORT_ERROR, ApiError, GroundEyesClient, Strip, Verdict
+from ge_viewer.app import api_base_url, sorted_for_review
+from ge_viewer.client import (
+    DEFAULT_BASE_URL,
+    TRANSPORT_ERROR,
+    ApiError,
+    GroundEyesClient,
+    Strip,
+    Verdict,
+)
 from matplotlib import image as mpimage
 from matplotlib.patches import Rectangle
 
@@ -444,3 +451,32 @@ class TestAgainstTheRealApi:
         assert client.picks(run_id)[0] == "done"
         assert client.strip(run_id).png
         assert client.experts(WELL) is not None
+
+
+class TestApiUrlDefault:
+    """Where the sidebar's API box starts (GE-0024).
+
+    `infra/compose.yaml` sets `GE_API_URL`, and before this the viewer ignored
+    it and defaulted to localhost - which inside the compose network is the
+    viewer's own container. The variable supplies the *default* only; a
+    reviewer can still type somewhere else and Streamlit keeps what they typed.
+    """
+
+    def test_an_unset_variable_falls_back_to_the_local_default(self) -> None:
+        assert api_base_url({}) == DEFAULT_BASE_URL
+
+    def test_a_blank_variable_falls_back_too(self) -> None:
+        assert api_base_url({"GE_API_URL": "   "}) == DEFAULT_BASE_URL
+
+    def test_the_variable_is_used_when_set(self) -> None:
+        assert api_base_url({"GE_API_URL": "http://api:8000"}) == "http://api:8000"
+
+    def test_surrounding_whitespace_is_stripped(self) -> None:
+        assert api_base_url({"GE_API_URL": " http://api:8000 "}) == "http://api:8000"
+
+    def test_it_reads_the_mapping_it_is_given_and_not_the_process(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GE_API_URL", "http://wrong:1")
+
+        assert api_base_url({}) == DEFAULT_BASE_URL

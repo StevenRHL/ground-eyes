@@ -10,6 +10,11 @@
 .hypothesis
 data
 outputs
+# Weights, so a local build and CI's build are the same image. ADR 0002 keeps
+# `models/` out of git, so a runner's context never has one - and a laptop's
+# does, 170 MB of it. They reach a container at runtime through the read-only
+# mount in infra/compose.yaml instead (GE-0024).
+models
 experiments/outputs
 notebooks
 docs/figures
