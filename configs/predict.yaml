@@ -17,13 +17,24 @@ synthetic: null
 
 # Fitted on real rock, and read with two caveats that matter.
 #
-# It is extreme because it is **confounded with the fitter's cap**. Until the
-# mask thins below about 1% of live pixels the fitter returns its
-# `max_features` ceiling of 40 features in every block, so for most of the
-# range the threshold changes which 40 candidates survive and not how many, and
-# F1 sits flat at 0.054 from 0.50 all the way to 0.98. The value below is
-# therefore as much a statement about `configs/fit.yaml` as about granite, and
-# GE-0038 exists to remove that confound.
+# It was recorded as **confounded with the fitter's cap**, and GE-0038 has now
+# bounded where that is true. Until the mask thins below about 1% of live
+# pixels the fitter returns its `max_features` ceiling of 40 features in every
+# block, so over that part of the range the threshold changes which 40
+# candidates survive and not how many, and F1 sits flat at 0.054 from 0.50 all
+# the way to 0.98. That much stands.
+#
+# What GE-0038 adds is that the confound does **not** reach this value.
+# Sweeping the cap from 5 to 200 at the threshold below, over the same blocks,
+# the fitter reports 3.2 features a block at every cap of 20 or more - it is
+# nowhere near the ceiling here, so this value is a statement about granite
+# after all (`13-fitter-gates` in `docs/results.md`).
+#
+# The entanglement runs the other way instead, and is worth stating plainly:
+# this threshold was swept with the cap pinned at 40, and the cap was then
+# swept at this threshold. Neither is independently optimal, and the reason the
+# cap stops binding is partly that the threshold was pushed out until it did.
+# They want re-fitting jointly rather than one at a time.
 #
 # And it is fitted on 53 expert picks in 100 m. It is the best value on the
 # shallow half of that block (F1 0.200) and within 0.002 of the best on the
@@ -34,7 +45,13 @@ synthetic: null
 # 0.103, so treat it as the right order of magnitude rather than four
 # significant figures.
 #
-# Re-fit it after GE-0038 (uncap the fitter), GE-0036 (fit the generator's
-# texture) or GE-0020 (pretrain on real FMI). Any of the three changes the mask
-# this value was chosen for.
+# Not re-fitted by GE-0038, and deliberately so: that ticket's premise was
+# that uncapping the fitter would change the mask this value was chosen for,
+# and it measured that there was nothing to uncap at this threshold. A re-fit
+# would have returned the same sweep over the same masks.
+#
+# Re-fit it after GE-0049 (replace the generator's noise model) or GE-0020
+# (pretrain on real FMI). Either changes the mask this value was chosen for,
+# and both should re-fit the cap in `configs/fit.yaml` in the same run - see
+# the entanglement note above.
 real: 0.9995

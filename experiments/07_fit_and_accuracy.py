@@ -334,7 +334,9 @@ def width_robustness(path: Path, *, batches: int) -> SegmentationScore:
     return score_pixels(read.network.to(device), held, threshold=read.threshold, device=device)
 
 
-def fitter_ceiling(*, strips: int) -> EvalReport:
+def fitter_ceiling(
+    *, strips: int, fit: FitConfig | None = None, name: str = "fitter-ceiling"
+) -> EvalReport:
     """Score the fitter on the generator's *exact* mask, over the same strips.
 
     The number that says where the remaining error lives. The fitter and the
@@ -343,9 +345,15 @@ def fitter_ceiling(*, strips: int) -> EvalReport:
     mask removes the network from the chain entirely: what comes back is the
     best any mask could do through this `configs/fit.yaml`, and the difference
     between it and the model's row is the network's share.
+
+    ``fit`` takes a config other than the committed one, which is what
+    `experiments/13_fitter_gates.py` needs: GE-0038 chooses gates against a real
+    predicted mask, and a real-data gain bought by loosening one has to show its
+    cost on the data whose labels are exact. ``name`` keeps each variant's
+    report distinguishable when several are scored in one run.
     """
     synth = SynthConfig.from_yaml()
-    fit_config = FitConfig.from_yaml()
+    fit_config = fit if fit is not None else FitConfig.from_yaml()
     well = "synthetic"
     predicted: list[Pick] = []
     expected: list[Pick] = []
@@ -363,7 +371,7 @@ def fitter_ceiling(*, strips: int) -> EvalReport:
         predicted,
         expected,
         config=EvalConfig.from_yaml(),
-        name="fitter-ceiling",
+        name=name,
         frame=BOREHOLE_FRAME,
     )
 
