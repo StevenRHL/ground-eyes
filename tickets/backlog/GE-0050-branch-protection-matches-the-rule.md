@@ -25,6 +25,11 @@ the written rule, so `--admin` stops being load-bearing.
       stay false, `strict` stays true
 - [ ] A PR merges green **without** `--admin`, proving the rule and the
       configuration now agree
+- [ ] `.claude/commands/work-ticket.md` step 7 updated in the same change: it
+      currently tells the loop that "`--admin` is required: `main` asks for
+      the `checks` context and one approval", which stops being true the
+      moment this ticket lands. A loop reading a stale instruction keeps
+      bypassing a gate that no longer needs bypassing.
 
 ## Notes / handoff
 **Steven has to run this one.** Changing repository settings is outside what
