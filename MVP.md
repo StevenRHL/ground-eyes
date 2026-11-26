@@ -249,12 +249,13 @@ Agent definitions live in `.claude/agents/*.md` (YAML frontmatter: `name`, `desc
 1. One agent, one ticket, one branch. Parallel agents use separate git worktrees: `git worktree add ../ge-0007 -b ge-0007-dlis-reader`.
 2. Need a change outside your area? Open a new ticket; do not edit.
 3. Write tests first for anything in `geometry`, `eval` and `contract`.
-4. **A green `checks` run is what merges to `main`**, and it is the only gate:
-   the `/work-ticket` loop merges its own PR with
-   `gh pr merge --admin --squash` once CI is green, and never before. Work done
-   outside that loop merges exactly the same way, on the same green run - no PR
-   waits for a human review. Branch protection is unchanged: `main` still
-   requires the `checks` context, which is the actual gate (GE-0030, GE-0046).
+4. **A green CI run is what merges to `main`**, and it is the only gate:
+   the `/work-ticket` loop merges its own PR with `gh pr merge --squash` once
+   CI is green, and never before. Work done outside that loop merges exactly
+   the same way, on the same green run - no PR waits for a human review.
+   Branch protection now *matches* that rule rather than contradicting it:
+   `main` requires the `checks` and `fixture-eval` contexts and nothing else,
+   so `--admin` is no longer used (GE-0030, GE-0046, GE-0050).
 5. At the end of every session, update the ticket's "Notes / handoff" section (use the `session-commander` skill if available).
 6. Steven's own skills to use when available: `puzzle-splitter` (plan -> tickets), `code-council` (reviews), `session-commander` (handoffs), `prd-progress-report` (status vs this file), `p10-coding-rules` (code style).
 
@@ -307,7 +308,7 @@ Commit messages and PR titles start with the ticket ID: `GE-0007: parse FMI imag
 | Nightly | `nightly-eval.yml` | Run a small DipNet eval on a FORGE sample; post scores; fail if they drop past a threshold |
 | Tag `v*` | `release.yml` | Changelog, versioned images, model card |
 
-Branch protection on `main`: the `checks` context must pass. The rule also asks for one approval, but `enforce_admins` is off, so `gh pr merge --admin --squash` on a green run is the sanctioned path and no human review is required (GE-0046). Pre-commit hooks locally.
+Branch protection on `main`: the `checks` and `fixture-eval` contexts must pass and `strict` is on. Nothing else is required - no approval, no code-owner review, no conversation resolution. GE-0050 removed those: `@StevenRHL` is the sole contributor and GitHub does not let an author approve their own PR, so `required_approving_review_count: 1` was a condition that could never be met, and every merge went through `gh pr merge --admin`, which bypassed the required contexts along with the review. So the sanctioned path is now `gh pr merge --squash` on a green run, `--admin` is not used, and the contexts are enforced for real instead of waived alongside the review they were bundled with. A separate ruleset ("main protection") blocks deletion and force-pushes of `main` and **nobody can bypass it**, admins included. Pre-commit hooks locally.
 
 ---
 

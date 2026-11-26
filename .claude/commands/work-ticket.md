@@ -120,14 +120,19 @@ gh pr checks --watch --interval 30
 One Bash call, 600 s timeout - CI runs comfortably inside that. If it exceeds
 the timeout, use `ScheduleWakeup` with ~300 s rather than polling tightly.
 
-- **Green** - `gh pr merge --admin --squash --delete-branch`, then:
+- **Green** - `gh pr merge --squash --delete-branch`, then:
   ```bash
   git switch main && git pull --ff-only
   git mv tickets/review/GE-XXXX-*.md tickets/done/
   git commit -m "GE-XXXX: move ticket to done" && git push
   ```
-  (`--admin` is required: `main` asks for the `checks` context and one
-  approval, and `enforce_admins` is off, so this is the sanctioned path.)
+  (**No `--admin`.** `main` requires the `checks` and `fixture-eval` contexts
+  and nothing else, so a green run is what merges - GE-0050 removed the review
+  requirement that made the flag necessary. `--admin` bypassed *every*
+  requirement including those contexts, so reaching for it now waives the only
+  gate this repository has. If a merge is refused, read the reason instead:
+  `strict` is still on, so a branch behind `main` is the usual one - pull,
+  push, and let the run go green again.)
 - **Red** - read the failing job's log, fix on the branch, push again. After
   **two** failed attempts, stop and report rather than grinding.
 
