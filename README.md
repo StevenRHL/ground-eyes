@@ -34,7 +34,7 @@ uv run python experiments/nightly_eval.py     # the fixture scoring gate
 | Trigger | Workflow | Does |
 |---|---|---|
 | push, pull request | `ci.yml` | lint, types, tests, ticket check, the fixture scoring gate, and the three image builds |
-| merge to `main` | `cd.yml` | the gate again, then publish images to GHCR, then deploy if a target is configured |
+| merge to `main` | `cd.yml` | the gate again, then publish images to GHCR for the local stack. The public demo is served separately by Vercel from `apps/web/`, with no secret and no deploy step (ADR 0004) |
 | 03:00 Sydney | `nightly-eval.yml` | score the committed fixtures against `configs/nightly.yaml`; fail and raise an issue on a regression |
 | tag `v*` | `release.yml` | tag-vs-version check, wheels, versioned images, changelog, GitHub release |
 

@@ -133,6 +133,7 @@ ground-eyes/
     worker/                     # background jobs (inference on long wells)
   apps/
     viewer/                     # Streamlit for MVP; React later
+    web/                        # static public demo, served by Vercel (ADR 0004)
   configs/                      # Hydra or plain YAML: data, splits, train, eval
   experiments/                  # one script per experiment, writes figures + docs/results.md
   notebooks/                    # exploration only; nothing imports from here
@@ -227,6 +228,7 @@ cause of the orientation problem, which remains open.
 - FastAPI: `POST /interpret` (DLIS upload or FORGE interval -> picks), `GET /picks/{run_id}`, `POST /review` (accept / edit / reject, saved for later fine-tuning), `GET /health`
 - Viewer: image strip with sinusoids coloured by confidence, tadpole plot, stereonet + rose diagram vs expert, "review queue" sorted by lowest confidence
 - All API outputs use the contract schema
+- Public demo (`apps/web/`): the same four pictures and the same contract records, pre-rendered by `experiments/export_web_demo.py` and served as static files by Vercel for free (ADR 0004). It replays **recorded** runs and says so; live interpretation needs the local stack, because `torch` is far too large for a serverless function and the Streamlit viewer needs a process that stays alive
 
 ---
 
@@ -304,7 +306,7 @@ Commit messages and PR titles start with the ticket ID: `GE-0007: parse FMI imag
 | Trigger | Workflow | Does |
 |---|---|---|
 | Push / PR | `ci.yml` | ruff, type check, pytest (changed modules), ticket frontmatter check, Docker build check |
-| Merge to `main` | `cd.yml` | Build and push images to GitHub Container Registry; deploy API/worker (Render, Railway or Fly.io) and viewer |
+| Merge to `main` | `cd.yml` | Build and push images to GitHub Container Registry, which `infra/compose.yaml` and CI pull. The public demo is **not** deployed from here: Vercel serves `apps/web/` through its own Git integration, with no secret and no deploy step (ADR 0004) |
 | Nightly | `nightly-eval.yml` | Run a small DipNet eval on a FORGE sample; post scores; fail if they drop past a threshold |
 | Tag `v*` | `release.yml` | Changelog, versioned images, model card |
 
