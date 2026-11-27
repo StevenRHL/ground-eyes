@@ -107,3 +107,91 @@ trip over it.
 reverting them would be as unmeasured as choosing them by eye was. What
 GE-0036 established is that this *model* of texture cannot be fitted into
 realism, not that these four values are wrong within it.
+
+---
+
+## CLOSED as superseded, 2026-11-28. The criteria above are NOT met.
+
+They are left unticked deliberately: MVP.md section 2 says a missed target is
+reported with its reason and never quietly changed. Nothing here was delivered.
+What changed is that **the premise was measured and is false.**
+
+### The premise, and the measurement that refutes it
+
+This ticket's case was that the generator's background - a sum of bilinearly
+upsampled octaves - *cannot* reach real granite's fine-scale texture, so the
+noise model had to be replaced and that needed an ADR. The evidence was
+GE-0036's fit closing 7 of 8 statistics and leaving the median depth gradient
+stuck at **+1.34** of the within-real spread: real 0.090 against the
+generator's 0.018.
+
+GE-0058 found why, and it was not the noise model. The generator was emitting
+its signed contrast field where `FmiImage.image` is documented as resistivity,
+so `dipnet.model.data.normalise`'s `log10(clip(values, 1e-3, None))` pinned
+**64.8%** of live synthetic pixels to the floor - 99.1% of one strip - against
+**0.000%** on real 16A. Most of every strip was a constant, and a constant has
+no gradient.
+
+With the emission fixed and **the octave model and all four fitted knobs
+untouched**, `09-domain-gap` re-measures as:
+
+| statistic | real | synthetic | standardised | was (clipped) |
+|---|---|---|---|---|
+| gradient p50 | 0.090 | **0.194** | **-1.93** | +1.28 |
+| contrast 8px | 0.448 | 0.458 | **-0.15** | +2.77 |
+| contrast 16px | 0.596 | 0.637 | **-0.43** | +2.27 |
+| spectrum slope | -1.573 | -2.008 | +0.90 | -0.47 |
+
+The sum of bilinearly upsampled octaves does not merely reach real granite's
+median depth gradient. It **overshoots it by more than a factor of two**, and
+it closes GE-0048's two largest ranked targets - `contrast 8px` at +2.77 and
+`contrast 16px` at +2.27 - with no fitting at all. The pixel-scale detail was
+always being generated; the clip was destroying it before any statistic could
+see it.
+
+So "this model of texture cannot be fitted into realism" is refuted. It was a
+careful inference from GE-0036's measurements, and those measurements were
+taken through a defect nobody had found yet.
+
+### What was built on this branch, and what became of it
+
+`ge-0049-correlated-noise-model` (commits `c72b086`, `8ed4f3f`, pushed, never
+merged) carries a working spectral-synthesis replacement for the octave sum and
+**ADR 0005**, which argues the case above. That ADR was never merged and must
+not be: its central prediction - that a single power law would bring
+`gradient p50` inside the within-real spread - was measured as **wrong on its
+own branch before GE-0058 was found**, because a single power law ties the
+median gradient and the depth spectrum slope to one exponent while real granite
+breaks from -1.374 in-band to -0.793 above it.
+
+The branch stays pushed as a record and is abandoned. Nothing in it is wanted
+now; if a noise-model change is ever needed again, the honest starting point is
+the broken-power-law measurement in its session notes, not its ADR.
+
+### What is actually needed instead - GE-0062
+
+The knobs, not the model. `configs/synth.yaml`'s four fitted texture values
+were chosen to match statistics measured through 65% clipping, and
+`background.fractal_amplitude` in particular was driven to **1.6**, a x6.4
+correction, to force fine-scale contrast past a clip that was suppressing it.
+With the clip gone that compensation is still in the file, which is exactly why
+`gradient p50` now overshoots. `docs/results.md` marks `11-generator-fit`
+accordingly; GE-0058 deliberately did not re-fit, because a re-fit is a
+generator change and needs the probe gate.
+
+GE-0062 carries that re-fit. It is a much smaller job than this ticket and it
+has a measured target.
+
+### What stays true from this ticket, and should not be lost
+
+- The octave model's **structure** is still as described: five grids carrying
+  64.4/23.2/8.3/3.0/1.1% of the variance, with the only pixel-scale term being
+  the finest grid at the strip's own shape, and therefore uncorrelated. That
+  measurement stands. What is refuted is the *consequence* drawn from it.
+- `configs/nightly.yaml`'s synthetic floors are still not coupled to the
+  generator that produced them. GE-0059 made `synth_fingerprint` cover the
+  generator's code as well as its config, which is the prerequisite; wiring it
+  into the gate is still unticketed and is now named in GE-0062.
+- The probe is still the right gate before any retrain, and it is cheaper and
+  better than when this ticket was written: GE-0060 made its arms declarable
+  and GE-0061 made its decision rule target-aware.
