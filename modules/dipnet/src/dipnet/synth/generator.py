@@ -122,6 +122,16 @@ class SyntheticStrip:
         ]
 
 
+_RESISTIVITY_DECADE_OFFSET: Final = 2.0
+"""Decades added to the contrast field before it becomes resistivity (GE-0058).
+
+Two, so a typical strip sits around 10**2 - the order of real 16A's median,
+which is 110 to 180 in [1, 255] - and the most negative field value a default
+config reaches stays clear of `normalise`'s 1e-3 floor. The network cannot see
+this value: standardisation removes it. A test pins the margin.
+"""
+
+
 def _uniform(rng: np.random.Generator, bounds: tuple[float, float]) -> float:
     low, high = bounds
     return float(rng.uniform(low, high)) if high > low else float(low)
@@ -432,6 +442,29 @@ def generate(config: SynthConfig, *, seed: int) -> SyntheticStrip:
     _apply_breakouts(image, rng, config, azimuth_axis)
     mask = _pad_mask(rng, config)
     _apply_button_noise(image, mask, rng, config)
+
+    # Everything above built a *contrast* field, centred on zero: bed levels in
+    # [-1, 1], with features, breakouts and button noise added as signed
+    # contrast on top. `FmiImage.image` is documented as resistivity, and the
+    # one path both real and synthetic strips take into the network
+    # (`dipnet.model.data.normalise`) is `log10(clip(values, 1e-3, None))`.
+    # Emitting the field directly pinned every non-positive pixel to the log
+    # floor - 64.8% of live pixels on average and up to 99.1% of one strip, so
+    # most of a strip reached the network as a single constant, against 0.000%
+    # on real 16A whose values sit in [1, 255] (GE-0058).
+    #
+    # Exponentiating is the inverse of that log, so the network sees the
+    # contrast the generator drew. Adding noise in field space before this is
+    # the physically right order too: button gain and texture are
+    # multiplicative on resistivity, which is additive in a log.
+    #
+    # **The offset takes no knob, deliberately.** `normalise` standardises each
+    # strip by its own live pixels, so any `a * 10**(k * field)` reaches the
+    # network identically: a and k cancel. It is not free of *all* purpose
+    # though - it buys headroom above the clip, and it puts synthetic values on
+    # the same order as a real deliverable so anything that reads raw values,
+    # the viewer included, is not looking at a different scale.
+    image = np.power(10.0, image + _RESISTIVITY_DECADE_OFFSET)
 
     # Pad gaps carry no measurement and therefore no label.
     image[~mask] = np.nan
