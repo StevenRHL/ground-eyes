@@ -91,7 +91,7 @@ strict = true
 # unchecked meant the one script nobody runs by hand was also the one script
 # the type checker never saw. Each package carries a py.typed marker so the
 # scripts can see the workspace's own types rather than treating them as Any.
-files = ["libs", "modules", "services", "apps", "tickets", "experiments"]
+files = ["libs", "modules", "services", "apps", "tickets", "experiments", "infra"]
 mypy_path = ["tickets"]
 
 [[tool.mypy.overrides]]
@@ -110,5 +110,10 @@ testpaths = [
     "apps/viewer/tests",
     "tickets/tests",
     "experiments/tests",
+    # The image and compose files are read, not run: GE-0024's criteria are
+    # statements about them ("no placeholder CMD", "the healthcheck is on"),
+    # and a static test is the only kind that can hold those without a Docker
+    # daemon - which no CI runner job outside `images` has.
+    "infra/tests",
 ]
 addopts = "--import-mode=importlib"

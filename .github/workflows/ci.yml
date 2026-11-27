@@ -111,7 +111,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [api, worker, viewer]
+        # `module` is what the smoke test imports. The CMDs are servers as of
+        # GE-0024, so `docker run` with no command would block until this job
+        # timed out; the check those steps were making - a built image can
+        # import its own package - is made directly instead.
+        include:
+          - target: api
+            module: ge_api.server
+          - target: worker
+            module: ge_worker
+          - target: viewer
+            module: ge_viewer.app
     steps:
       - uses: actions/checkout@v4
 
@@ -130,5 +140,9 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
 
       # A built image that cannot import its own package is not a built image.
+      # The CMD is a server now, so the command is given explicitly.
       - name: Smoke test ${{ matrix.target }}
-        run: docker run --rm ground-eyes/${{ matrix.target }}:ci
+        run: |
+          docker run --rm ground-eyes/${{ matrix.target }}:ci \
+            python -c 'import importlib, sys; importlib.import_module(sys.argv[1]); print(sys.argv[1], "ok")' \
+            ${{ matrix.module }}

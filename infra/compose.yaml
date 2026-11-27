@@ -1,12 +1,21 @@
-# The whole stack, locally (GE-0027):
+# The whole stack, locally (GE-0027, finished by GE-0024):
 #
 #   docker compose -f infra/compose.yaml up --build
 #
-# All three images build from infra/docker/Dockerfile, one target each, with
-# the repo root as the build context. Today each container runs its image's
-# placeholder check and exits 0, because the service, worker and viewer are
-# still empty packages (GE-0022, GE-0023). The ports, names and wiring are
-# here so those tickets only have to replace a `command`.
+# api on :8000, viewer on :8501, and a worker that runs one batch
+# interpretation and exits. All three build from infra/docker/Dockerfile, one
+# target each, with the repo root as the build context.
+#
+# Two things to expect the first time:
+#
+#   * `worker` shows `Exited (0)` in `docker compose ps`. That is the job
+#     finishing. JobQueue lives in the api's own process (ge_worker.jobs), so a
+#     second container cannot consume that queue; what this one does instead is
+#     the batch run in ge_worker/__main__.py.
+#   * with no checkpoint on the host, the api starts, `/health` reports
+#     `model_available: false`, and every run fails with a reason. That is the
+#     designed behaviour (GE-0022), not a broken stack - ADR 0002 keeps weights
+#     out of git, so a fresh clone has none.
 name: ground-eyes
 
 services:
@@ -20,12 +29,52 @@ services:
       - "8000:8000"
     environment:
       GE_LOG_LEVEL: ${GE_LOG_LEVEL:-info}
-    # GE-0022 replaces this with the server, and uncomments the healthcheck
-    # against the /health endpoint from MVP.md section 6.7.
-    # healthcheck:
-    #   test: ["CMD", "python", "-c", "import urllib.request;
-    #          urllib.request.urlopen('http://localhost:8000/health')"]
-    #   interval: 10s
+      # Where the weights are *in the container*; the mount below puts the
+      # host's gitignored models/ at /models, so this is a filename and not a
+      # path on anyone's laptop. Set it empty to run the stack with no model.
+      GROUND_EYES_CHECKPOINT: ${GROUND_EYES_CHECKPOINT:-/models/dipnet-synthetic.pt}
+      # configs/predict.yaml's `real`. A synthetic-trained checkpoint carries
+      # 0.93, swept against synthetic strips; GE-0033 measured that value on
+      # real granite at pick F1 0.054 against 0.273 here. The service cannot
+      # know which domain its image is, so the operator says.
+      GE_ON_FEATURE_THRESHOLD: ${GE_ON_FEATURE_THRESHOLD:-0.9995}
+      # The committed 3226-3231 m window of real 16A, which is in the image.
+      # `forge` instead reads the archive, which is not (data/ is dockerignored
+      # and gitignored), so it needs a mount of its own.
+      GE_IMAGE_SOURCE: ${GE_IMAGE_SOURCE:-fixture}
+    volumes:
+      # ADR 0002: weights never enter git, and .dockerignore keeps them out of
+      # the image, so they arrive at runtime - read-only, from the directory
+      # dipnet.model.train writes to. Docker creates an empty directory here if
+      # models/ does not exist, which lands on the no-checkpoint path above.
+      - ../models:/models:ro
+      # Reviews are human judgements about real wells and should outlive the
+      # container. A named volume rather than a bind mount: /app/outputs is
+      # owned by uid 10001 in the image (see the Dockerfile), and a bind mount
+      # would inherit the host's ownership and break on Linux.
+      - outputs:/app/outputs
+    healthcheck:
+      # python:3.11-slim carries neither curl nor wget, and installing one to
+      # ask a Python service whether it is up would be a strange trade. urlopen
+      # raises on a refused connection and on any non-2xx, so a bare call is
+      # the whole check. 127.0.0.1 rather than localhost, because localhost can
+      # resolve to ::1 first and uvicorn on 0.0.0.0 is listening on IPv4.
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen("http://127.0.0.1:8000/health", timeout=3)
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # Generous because starting is not cheap: uvicorn imports fastapi, then
+      # the checkpoint load pulls in torch. Failures inside the start period do
+      # not count against `retries`, and a success inside it marks the
+      # container healthy at once, so this costs nothing when the model is fast.
+      start_period: 90s
+    # An interpretation runs on a pool thread and the pool is joined at exit, so
+    # stopping during a run waits for it rather than killing it mid-fit.
+    stop_grace_period: 60s
 
   worker:
     build:
@@ -34,8 +83,23 @@ services:
     image: ground-eyes/worker:dev
     environment:
       GE_LOG_LEVEL: ${GE_LOG_LEVEL:-info}
+      GROUND_EYES_CHECKPOINT: ${GROUND_EYES_CHECKPOINT:-/models/dipnet-synthetic.pt}
+      GE_ON_FEATURE_THRESHOLD: ${GE_ON_FEATURE_THRESHOLD:-0.9995}
+      GE_IMAGE_SOURCE: ${GE_IMAGE_SOURCE:-fixture}
+      GE_WORKER_WELL: ${GE_WORKER_WELL:-16A(78)-32}
+      # Unset by default: a batch run is something you ask for. With no
+      # interval the container logs that and exits 0.
+      GE_WORKER_MD_START_M: ${GE_WORKER_MD_START_M:-}
+      GE_WORKER_MD_STOP_M: ${GE_WORKER_MD_STOP_M:-}
+      GE_WORKER_OUT: /app/outputs/worker/records.jsonl
+    volumes:
+      - ../models:/models:ro
+      - outputs:/app/outputs
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    # One shot. Without this, a stack restart would re-run the batch.
+    restart: "no"
 
   viewer:
     build:
@@ -45,6 +109,26 @@ services:
     ports:
       - "8501:8501"
     environment:
+      # Read by ge_viewer.app.api_base_url as the sidebar's default (GE-0024).
+      # Inside this network the api is a hostname; a viewer that only knew
+      # localhost would talk to itself.
       GE_API_URL: http://api:8000
     depends_on:
-      - api
+      # Load-bearing, not tidiness: the viewer calls /health as its first act
+      # and shows an error page if it fails, and Streamlit will not retry until
+      # someone reloads. Waiting for healthy is what makes `up` work first time.
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen("http://127.0.0.1:8501/_stcore/health", timeout=3)
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  outputs:

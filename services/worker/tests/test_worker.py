@@ -28,6 +28,8 @@ from dipnet.model.train import TrainConfig, load_checkpoint, train
 from dipnet.model.unet import ModelConfig
 from dipnet.synth import SynthConfig
 from ge_contract import DipPickValue, UncertaintyRecord, Where
+from ge_worker.__main__ import main as batch_main
+from ge_worker.__main__ import settings_from_env as batch_settings_from_env
 from ge_worker.interpret import (
     InterpretRequest,
     discard_upload,
@@ -479,3 +481,45 @@ class TestSegmenterOnARealCheckpoint:
         for record in records:
             assert isinstance(record, UncertaintyRecord)
             assert record.where.well == WELL
+
+
+class TestTheBatchRunner:
+    """`python -m ge_worker`, the one job that genuinely runs out of process.
+
+    The container reports `Exited (0)` when it finishes, so the thing to pin is
+    that the two *quiet* exits mean different things: no interval configured is
+    success and no checkpoint configured is failure. A batch that silently did
+    nothing because its weights were missing would look identical to one with
+    nothing to do.
+    """
+
+    def test_no_interval_is_not_a_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        for name in ("GE_WORKER_MD_START_M", "GE_WORKER_MD_STOP_M"):
+            monkeypatch.delenv(name, raising=False)
+
+        assert batch_main() == 0
+
+    def test_an_interval_with_no_checkpoint_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("GE_WORKER_MD_START_M", "3227.0")
+        monkeypatch.setenv("GE_WORKER_MD_STOP_M", "3229.0")
+        monkeypatch.delenv("GROUND_EYES_CHECKPOINT", raising=False)
+
+        assert batch_main() == 1
+
+    def test_the_settings_come_off_the_mapping(self) -> None:
+        settings = batch_settings_from_env(
+            {
+                "GROUND_EYES_CHECKPOINT": "/models/dipnet-synthetic.pt",
+                "GE_ON_FEATURE_THRESHOLD": "0.9995",
+                "GE_IMAGE_SOURCE": "fixture",
+                "GE_WORKER_MD_START_M": "3227.0",
+                "GE_WORKER_MD_STOP_M": "3229.0",
+            }
+        )
+
+        assert settings.has_interval
+        assert settings.threshold == pytest.approx(0.9995)
+        assert settings.image_source == "fixture"
+
+    def test_a_blank_checkpoint_is_no_checkpoint(self) -> None:
+        assert batch_settings_from_env({"GROUND_EYES_CHECKPOINT": ""}).checkpoint is None

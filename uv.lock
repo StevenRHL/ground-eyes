@@ -356,6 +356,7 @@ dependencies = [
     { name = "ge-contract" },
     { name = "ge-worker" },
     { name = "python-multipart" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata]
@@ -364,6 +365,7 @@ requires-dist = [
     { name = "ge-contract", editable = "libs/contract" },
     { name = "ge-worker", editable = "services/worker" },
     { name = "python-multipart", specifier = ">=0.0.9" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
 
 [[package]]

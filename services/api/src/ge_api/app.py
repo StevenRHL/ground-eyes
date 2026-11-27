@@ -133,18 +133,25 @@ def default_services(
     checkpoint: Path | None = None,
     review_path: Path = DEFAULT_REVIEW_PATH,
     inline: bool = False,
+    threshold: float | None = None,
 ) -> Services:
     """The wiring a deployed service uses.
 
     A missing or unreadable checkpoint leaves ``segmenter`` as ``None`` rather
     than raising: the service should start, report itself honestly through
     ``/health``, and refuse individual runs with a reason.
+
+    ``threshold`` of ``None`` serves the checkpoint at whatever value it
+    recorded, which for a synthetic-trained checkpoint is a value swept against
+    synthetic strips. `configs/predict.yaml` records what that costs on real
+    granite, so a deployment reading real FMI should say which operating point
+    it means rather than inherit one measured somewhere else (GE-0033).
     """
     store = JobStore()
     segmenter: Segmenter | None = None
     if checkpoint is not None:
         try:
-            segmenter = segmenter_from(checkpoint)
+            segmenter = segmenter_from(checkpoint, threshold=threshold)
         except (FileNotFoundError, ValueError) as error:
             log.warning("no model loaded: %s", error)
     return Services(
