@@ -69,23 +69,49 @@ class StripConfig:
 
 @dataclass(frozen=True, slots=True)
 class BackgroundConfig:
-    """Layered beds plus fractal texture."""
+    """Layered beds plus one power-law texture field (ADR 0005).
+
+    The three ``texture_*`` settings replaced four ``fractal_*`` ones. The old
+    model summed bilinearly upsampled octaves, which put 98.9% of its variance
+    into ramps interpolated from grids as coarse as 32x11 and left exactly one
+    pixel-scale term carrying 1.1% - and that one was uncorrelated. So
+    fine-scale contrast was only reachable by raising coarse amplitude, which
+    is what drove GE-0036's x6.4 correction and made the network fire on real
+    textured rock. A power law has correlated detail at every scale, and
+    separates how much texture there is from how it is distributed across
+    scales.
+    """
 
     enabled: bool = True
     bed_thickness_m: Range = (0.05, 0.4)
     bed_contrast: Range = (0.05, 0.35)
-    fractal_octaves: int = 5
-    fractal_amplitude: float = 0.25
-    fractal_lacunarity: float = 2.0
-    fractal_gain: float = 0.5
+    # The field's standard deviation, directly: it is normalised to unit
+    # variance before this scales it. Under the octave sum the equivalent knob
+    # scaled an un-normalised sum, so its fitted 1.6 does not carry over.
+    texture_amplitude: float = 0.25
+    # Exponent of the power spectrum, `P(k) ~ k**-beta`. Larger is redder:
+    # more of the variance at coarse scales, less fine detail. This is what
+    # `gradient p50` and the depth spectrum slope answer to, and the whole
+    # reason for the new model is that it is a knob at all.
+    texture_beta: float = 2.5
+    # How much faster the envelope falls along depth than along azimuth.
+    # Above 1 smooths depth relative to azimuth; 1 is isotropic in samples.
+    # Not in samples-per-metre: the two axes are sampled differently (2.54 mm
+    # in depth against about 3.77 mm per column at 8.5 in), so an isotropic
+    # *field* is not an isotropic *array* and the fit decides which is wanted.
+    texture_anisotropy: float = 1.0
 
     def __post_init__(self) -> None:
         _check_range("bed_thickness_m", self.bed_thickness_m)
         _check_range("bed_contrast", self.bed_contrast)
         if self.bed_thickness_m[0] <= 0.0:
             raise ValueError("bed thickness must be positive")
-        if self.fractal_octaves < 1:
-            raise ValueError("need at least one fractal octave")
+        if self.texture_amplitude < 0.0:
+            raise ValueError("texture amplitude must not be negative")
+        if self.texture_beta < 0.0:
+            raise ValueError("texture beta must not be negative")
+        if self.texture_anisotropy <= 0.0:
+            raise ValueError("texture anisotropy must be positive")
 
 
 @dataclass(frozen=True, slots=True)

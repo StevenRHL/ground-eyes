@@ -12,6 +12,7 @@ considered. Code shows *what*; ADRs preserve *why*.
 | [0002](0002-data-out-of-git.md) | Raw data and model weights stay out of git | Accepted |
 | [0003](0003-calibrate-the-generator.md) | The generator is fitted to real FMI, not just physically plausible | Proposed |
 | [0004](0004-static-vercel-demo.md) | The public demo is static files on Vercel, not a hosted service | Accepted |
+| [0005](0005-correlated-noise-model.md) | The generator's background texture is one power-law field, not a sum of upsampled octaves | Proposed |
 
 ## Adding an ADR
 

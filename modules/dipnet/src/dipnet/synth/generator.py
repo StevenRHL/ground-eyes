@@ -132,72 +132,74 @@ def _integers(rng: np.random.Generator, bounds: tuple[int, int]) -> int:
     return int(rng.integers(low, high + 1)) if high > low else int(low)
 
 
-def _bilinear_upsample(coarse: FloatArray, shape: tuple[int, int]) -> FloatArray:
-    """Resize a coarse grid to ``shape``, interpolating rather than repeating.
-
-    Azimuth wraps, so the column axis is interpolated circularly: a seam at
-    0/360 degrees would be a feature the model could learn that no real hole
-    has. Nearest-neighbour upsampling was tried first and produced visible
-    rectangular blocks - texture a network would happily latch onto.
-    """
-    rows, columns = shape
-    grid_rows, grid_columns = coarse.shape
-
-    row_positions = np.linspace(0.0, grid_rows - 1, rows)
-    row_low = np.floor(row_positions).astype(int)
-    row_high = np.minimum(row_low + 1, grid_rows - 1)
-    row_fraction = (row_positions - row_low)[:, None]
-
-    column_positions = np.linspace(0.0, grid_columns, columns, endpoint=False)
-    column_low = np.floor(column_positions).astype(int) % grid_columns
-    column_high = (column_low + 1) % grid_columns
-    column_fraction = (column_positions - np.floor(column_positions))[None, :]
-
-    top = (
-        coarse[np.ix_(row_low, column_low)] * (1.0 - column_fraction)
-        + coarse[np.ix_(row_low, column_high)] * column_fraction
-    )
-    bottom = (
-        coarse[np.ix_(row_high, column_low)] * (1.0 - column_fraction)
-        + coarse[np.ix_(row_high, column_high)] * column_fraction
-    )
-    return np.asarray(top * (1.0 - row_fraction) + bottom * row_fraction, dtype=np.float64)
-
-
-def _fractal_noise(
+def _power_law_field(
     rng: np.random.Generator,
     shape: tuple[int, int],
     *,
-    octaves: int,
-    lacunarity: float,
-    gain: float,
+    beta: float,
+    anisotropy: float,
 ) -> FloatArray:
-    """Sum of interpolated random grids: cheap 1/f texture, no dependency needed.
+    """A Gaussian field whose power spectrum is ``P(k) ~ k**-beta`` (ADR 0005).
 
-    Real rock texture has structure at every scale, so white noise reads as
-    obviously synthetic while a single smooth field reads as too clean.
+    Synthesised spectrally: the transform of white noise, shaped by a
+    power-law envelope and inverted. That buys three things the sum of
+    bilinearly upsampled octaves it replaced could not give at once.
+
+    **Correlated detail at the pixel scale.** The envelope is continuous in
+    ``k``, so there is structure at every representable scale. The octave sum
+    had five discrete grids and nothing below the finest - and the finest was
+    the strip's own shape, which makes it uncorrelated per-pixel noise
+    carrying about 1% of the variance. Real granite's median depth gradient is
+    0.090 against that model's fitted 0.018, and no setting of its knobs
+    closed the gap (GE-0036).
+
+    **Fine-scale contrast without coarse amplitude.** ``beta`` sets how the
+    variance is *distributed* across scales and the caller's amplitude sets
+    how much there is. Under the octave sum the only route to the pixel scale
+    ran through the coarse amplitude, so matching the gradient statistic meant
+    a x6.4 correction that made the network fire on textured rock.
+
+    **A seam-free azimuth axis for free.** The transform is periodic by
+    construction, so the wrap at 0/360 degrees needs no special case. The old
+    model interpolated the column axis circularly by hand for exactly this
+    reason: a seam is a feature the network would learn that no real hole has.
+
+    The field is normalised to unit standard deviation, so the amplitude the
+    caller applies *is* the field's standard deviation.
     """
     rows, columns = shape
-    total = np.zeros(shape, dtype=np.float64)
-    amplitude = 1.0
-    frequency = 1.0
-    norm = 0.0
-    for _ in range(octaves):
-        grid_rows = max(2, min(rows, int(rows * frequency / 16.0)))
-        grid_columns = max(2, min(columns, int(columns * frequency / 16.0)))
-        coarse = rng.normal(size=(grid_rows, grid_columns))
-        total += amplitude * _bilinear_upsample(coarse, shape)
-        norm += amplitude
-        amplitude *= gain
-        frequency *= lacunarity
-    return np.asarray(total / norm, dtype=np.float64)
+    # Cycles per sample on each axis. The full complex transform rather than
+    # `rfft2`: the field has to be real *and* periodic in azimuth, and
+    # `irfft2`'s implied Hermitian symmetry sits on the last axis - which is
+    # the azimuth axis here - so the two requirements would be tangled.
+    depth_k = np.fft.fftfreq(rows)[:, None] * anisotropy
+    azimuth_k = np.fft.fftfreq(columns)[None, :]
+    wavenumber = np.hypot(depth_k, azimuth_k)
+
+    # `k = 0` stays at zero, so the field has no mean. The beds carry the
+    # strip's level; a drifting DC term here would fight them for it.
+    #
+    # The envelope is symmetric under `k -> -k`, which is what keeps the
+    # transform Hermitian and the inverse real to floating-point precision.
+    envelope = np.zeros_like(wavenumber)
+    nonzero = wavenumber > 0.0
+    envelope[nonzero] = wavenumber[nonzero] ** (-0.5 * beta)
+
+    spectrum = np.fft.fft2(rng.normal(size=shape)) * envelope
+    field = np.real(np.fft.ifft2(spectrum))
+    deviation = float(field.std())
+    if deviation == 0.0:
+        # Reachable only with an envelope of all zeros, which needs a
+        # degenerate shape rather than a configurable value.
+        return np.zeros(shape, dtype=np.float64)
+    return np.asarray(field / deviation, dtype=np.float64)
 
 
 def _layered_background(
     rng: np.random.Generator,
     config: SynthConfig,
 ) -> tuple[FloatArray, list[tuple[float, float]]]:
-    """Beds of differing resistivity, plus fractal texture."""
+    """Beds of differing resistivity, plus one power-law texture field."""
     strip = config.strip
     background = config.background
     shape = (strip.depth_samples, strip.azimuth_samples)
@@ -218,12 +220,11 @@ def _layered_background(
         beds.append((strip.start_depth_m + depth, level))
         depth += thickness
 
-    image += background.fractal_amplitude * _fractal_noise(
+    image += background.texture_amplitude * _power_law_field(
         rng,
         shape,
-        octaves=background.fractal_octaves,
-        lacunarity=background.fractal_lacunarity,
-        gain=background.fractal_gain,
+        beta=background.texture_beta,
+        anisotropy=background.texture_anisotropy,
     )
     return image, beds
 

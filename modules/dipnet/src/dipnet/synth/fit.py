@@ -207,8 +207,9 @@ def apply_knobs(config: SynthConfig, values: Mapping[str, float]) -> SynthConfig
     Every level is rebuilt with :func:`dataclasses.replace`, so each nested
     config's ``__post_init__`` runs: a grid point that would make a nonsense
     generator raises here rather than quietly producing strips nobody would
-    recognise. ``fractal_octaves`` is an ``int`` in the config and a float in
-    the grid, so it is cast back on the way in.
+    recognise. An ``int`` in the config, such as
+    ``strip.depth_samples``, arrives as a float from the grid, so it is cast
+    back on the way in.
     """
     updated = config
     for path, value in values.items():

@@ -107,3 +107,111 @@ trip over it.
 reverting them would be as unmeasured as choosing them by eye was. What
 GE-0036 established is that this *model* of texture cannot be fitted into
 realism, not that these four values are wrong within it.
+
+---
+
+## Session notes, 2026-11-28 (in progress)
+
+**Every number in this section is a diagnostic from a throwaway script, not a
+result.** None of it may be quoted anywhere, least of all in `docs/results.md`,
+until it comes out of a script in `experiments/` (MVP.md section 11). It is
+written down because it changes the design, and the design is what the ADR
+commits to.
+
+### Done
+
+- **ADR 0005** written (`docs/adr/0005-correlated-noise-model.md`, Proposed) and
+  indexed. It carries the mechanism below and the prediction it is accountable
+  to.
+- **The octave model's defect is now pinned, not inferred.** At the committed
+  512x180 / `octaves: 5` / `lacunarity: 2.0` / `gain: 0.6`, the five octave
+  grids are 32x11, 64x22, 128x45, 256x90 and 512x180, carrying 64.4%, 23.2%,
+  8.3%, 3.0% and **1.1%** of the variance. The finest is the strip's own shape,
+  so its upsample is the identity and what it adds is **uncorrelated** noise.
+  98.9% of the variance is bilinear ramps from grids as coarse as 32x11, and
+  there is no knob that reaches the pixel scale alone - which is exactly why
+  the GE-0036 search had to take `fractal_amplitude` to x6.4.
+- **`_fractal_noise` and `_bilinear_upsample` removed**, replaced by
+  `_power_law_field` (spectral synthesis, `numpy.fft`, no new dependency).
+  `BackgroundConfig`'s four `fractal_*` knobs removed, replaced by
+  `texture_amplitude`, `texture_beta`, `texture_anisotropy`.
+  `configs/synth.yaml` updated and marked **unfitted**.
+- **The "before" probe arm is trained and on disk**:
+  `models/ge0049-probe-before.pt`, seed 0, 1,500 steps, trained on the
+  **committed octave generator before it was removed**. This is the only way to
+  probe a noise-*model* change through `12_generator_probe.py` without keeping
+  two texture models alive in the generator: train the old arm first, then
+  score with `--score-only`. `members()` still has to be re-pointed at it.
+
+### The finding that changes the design
+
+A **single** power law cannot match `gradient p50` and the depth spectrum slope
+at the same time. Swept over beta at two amplitudes, both statistics move
+together off one exponent:
+
+| `texture_beta` | gradient p50 | spectrum slope |
+|---|---|---|
+| 1.5 | 0.0712 | -0.684 |
+| 2.5 | 0.0170 | -1.288 |
+| 3.0 | 0.0092 | -1.509 |
+| 3.5 | 0.0072 | -1.496 |
+
+Real granite is **p50 0.090 with slope -1.573**. Where the slope arrives the
+gradient is 23x too small; where the gradient arrives the slope is a full point
+too flat. This is GE-0036's trade reappearing on a new axis, and it would have
+been found by the probe three hours later and more expensively.
+
+**Why it is not fatal: the real spectrum is not one power law either.** Fitted
+in two bands over 14 blocks of 16A's reserved fine-tune interval - the same
+interval ADR 0003 decision 3 allows - real granite gives:
+
+| band | real median slope | sd |
+|---|---|---|
+| in-band, wavelength 4-128 px (what `configs/domain.yaml` fits) | **-1.374** | 0.576 |
+| above-band, 2-4 px to Nyquist | **-0.793** | 0.454 |
+
+So real rock **breaks** about 0.58 shallower above the band that
+`spectrum_band_px: [4, 128]` measures. That is a knee, and a knee is
+representable. It is also why the single statistic could never catch this: the
+fitted band stops at k=128 while the gradient is weighted all the way to
+k=256, so the model was free in exactly the range nothing measured it.
+
+**But a knee alone does not close the gradient**, and this is the open
+question. A broken law with the knee at wavelength 4 px and a flat tail moved
+p50 only 0.0092 to 0.0133 at a slope of -1.45, because one octave
+(k 128 to 256) is too narrow to hold much variance. So something else is
+eating the fine-scale share of the variance, and the prime suspect is named in
+`configs/synth.yaml` itself: **the beds.** `normalised()` standardises each
+strip by its own live pixels, so large piecewise-constant bed steps inflate the
+denominator and crush the texture's relative gradient - and **neither real well
+contains a single bed-boundary pick** (`docs/pick-conventions.md`), so the beds
+are supplying variance that the real rock being matched does not have.
+
+### Next, in order
+
+1. Measure the bed contribution: `gradient p50` with `background` beds
+   suppressed and the texture field held, against the same real target. Cheap,
+   no training, and it decides whether the knee needs one parameter or three.
+2. Fold the two-band slope into `dipnet.eval.domain` as a **statistic**, so the
+   above-band region is measured rather than free, and amend ADR 0005 to a
+   broken power law with the measured knee. The ADR currently says "one power
+   law"; that is already known to be wrong and must not be merged as written.
+3. Finish the mechanical removal, which is **not done and leaves the suite
+   red**: `configs/synthfit.yaml` grids and `baseline`,
+   `experiments/09_domain_gap.py`'s knob attribution map (it names
+   `fractal_amplitude` for gradient p50 and `fractal_lacunarity`/`gain` for the
+   slope - under this model both are `texture_beta`), the `configs/domain.yaml`
+   and `dipnet.eval.domain` comments, and five test files
+   (`test_synth_fit.py`, `test_model.py`, `test_generator_probe.py`,
+   `test_domain_gap.py`, `test_calibrate_generator.py`).
+4. Re-fit with `experiments/11_calibrate_generator.py` and record split-half
+   stability per ADR 0003 decision 4.
+5. Re-point `members()` at `ge0049-probe-before.pt` / a new after arm, then
+   probe with `--score-only`. **Only then** is the retrain decided.
+
+### Gotcha for whoever picks this up
+
+`models/ge0049-probe-before.pt` cannot be regenerated once this branch merges -
+it is weights trained on a generator the branch deletes. It is gitignored
+(ADR 0002), so it exists on this laptop only. If it is lost, the "before" arm
+has to be trained from a checkout of `main` at or before `f65bb93`.

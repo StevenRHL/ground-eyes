@@ -25,48 +25,44 @@ background:
   # real well has a single bed-boundary pick).
   bed_thickness_m: [0.05, 0.4]
   bed_contrast: [0.05, 0.35]
-  # --- Fitted to real FMI (GE-0036, ADR 0003 decision 1) ----------------------
+  # --- The texture field (ADR 0005) ------------------------------------------
   #
-  # Fitted by `experiments/11_calibrate_generator.py` against 67 blocks of
-  # 16A's reserved 1800-1900 m fine-tune interval and the whole of well 58-32
-  # - never a 16A test depth (decision 3). Each value below names the
-  # statistic it answers to; the row is `11-generator-fit` in docs/results.md.
+  # **Not fitted yet, and marked so rather than left to look fitted.** These
+  # are the dataclass defaults. GE-0049 replaced the noise model, which voids
+  # the fit that chose the old knobs: `experiments/11_calibrate_generator.py`
+  # has to be re-run against the same 67 blocks of 16A's reserved 1800-1900 m
+  # fine-tune interval and the whole of well 58-32 - never a 16A test depth
+  # (ADR 0003 decision 3) - and every value here replaced with what it returns,
+  # each with the split-half stability ADR 0003 decision 4 requires.
   #
-  # Every knob below came back identical fitted on the shallow half and on the
-  # deep half of each well - 0% disagreement - so these are a property of the
-  # rock rather than of the 54 picks decision 4 warns about. The three
-  # background knobs have now returned the same values on three different
-  # feature mixes (by-eye, beds-drawn, beds-dropped), which is what makes them
-  # robust rather than lucky. `artefacts.button_noise.sigma` was offered to the
-  # same search and stabilised only on this generator; see the comment beside
-  # it, because that one needed a decision.
-  fractal_octaves: 5
-  # x6.4 from the 0.25 GE-0015 chose by eye, and the single largest correction
-  # in this file. Answers to contrast at 8 px, which GE-0048 ranked the largest
-  # real target at +2.77 of the within-real spread: fitted it lands at -0.18.
-  fractal_amplitude: 1.6
-  # Unchanged, and measured rather than left alone: the spectrum slope it sets
-  # with `fractal_gain` lands at -0.03 of the spread, the closest statistic in
-  # the table.
-  fractal_lacunarity: 2.0
-  # Answers to the depth power spectrum together with lacunarity above, and to
-  # run length. Both inside tolerance after the fit (-0.03 and +0.45).
-  fractal_gain: 0.6
+  # **What was here before, and why it is history rather than a regression.**
+  # The old model summed bilinearly upsampled octaves. Fitted, it held
+  # `fractal_amplitude: 1.6` (x6.4 over GE-0015's by-eye 0.25),
+  # `fractal_lacunarity: 2.0`, `fractal_gain: 0.6` and `fractal_octaves: 5`,
+  # and three independent fits on three different feature mixes agreed on them
+  # to 0%. That agreement was real. It was also the right answer inside a model
+  # that cannot represent the thing being fitted: 98.9% of its variance sat in
+  # ramps from grids as coarse as 32x11, and its only pixel-scale term was
+  # uncorrelated white noise carrying 1.1%. So the median depth gradient stayed
+  # at +1.34 of the within-real spread - real granite 0.090 against 0.018 - and
+  # the only route the search had to fine-scale contrast was coarse amplitude,
+  # which is what trained a network to fire on real textured rock.
   #
-  # **What the fit could not reach, which is the finding to carry.** The median
-  # depth gradient stays at +1.34 of the within-real spread - real granite is
-  # 0.090 against this generator's fitted 0.018. No setting of these knobs
-  # closes it: raising `fractal_amplitude` adds mostly coarse variance, which
-  # inflates the denominator `normalise` divides by and *suppresses* fine-scale
-  # gradient, and raising `button_noise.sigma` reaches the median only by
-  # overshooting gradient p90 threefold and flattening the spectrum. The search
-  # was offered that trade and refused it - it moved sigma *down*, to 0.02 (see
-  # the sigma comment below).
-  #
-  # Real rock carries correlated texture down to the pixel; a sum of
-  # bilinearly upsampled octaves plus white per-button noise can match this
-  # rock's contrast and its spectrum but not its median gradient. Closing it is
-  # a change to the noise *model*, which needs an ADR rather than a knob.
+  # Those values do not carry over even in spirit: `texture_amplitude` scales a
+  # field normalised to unit variance, where `fractal_amplitude` scaled an
+  # un-normalised sum, so the two are not the same quantity.
+
+  # The field's standard deviation.
+  texture_amplitude: 0.25
+  # `P(k) ~ k**-beta`. Larger is redder. This is the knob the old model did not
+  # have: it moves variance between fine and coarse scales without changing how
+  # much there is, so `gradient p50` and the depth spectrum slope (real:
+  # -1.573) are reachable without inflating coarse amplitude.
+  texture_beta: 2.5
+  # Above 1 smooths depth relative to azimuth. 1 is isotropic in samples, which
+  # is not isotropic in metres - depth samples at 2.54 mm, columns at about
+  # 3.77 mm - so the fit decides rather than this comment.
+  texture_anisotropy: 1.0
 
 features:
   count: [3, 10]
