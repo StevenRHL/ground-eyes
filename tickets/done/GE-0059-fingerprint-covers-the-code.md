@@ -106,8 +106,20 @@ arm rather than relying on the digest.
 
 `synth_fingerprint` now hashes `generator_code_digest()` alongside
 `repr(synth)`. The committed generator went `f3da5caa1ca82a98` ->
-`af8fd742ab6369cf`, and the by-eye baseline `a9f9c01d83fa38a7` ->
+`4df458f9f4230968`, and the by-eye baseline `a9f9c01d83fa38a7` ->
 `80b6fcadc779cd9a`.
+
+> **Corrected on 2026-11-28 (GE-0060).** This originally recorded the committed
+> generator's new digest as `af8fd742ab6369cf`. That was wrong: it was measured
+> from an intermediate implementation, before `source_digest` was rewritten to
+> exclude the line tables and to strip docstrings through the AST, and it was
+> never re-measured after that rewrite. The value above is what
+> `synth_fingerprint(SynthConfig.from_yaml())` actually returns, and it is the
+> one `docs/results.md`'s `12-emission-probe` row carries for its `after` arm.
+> The by-eye figure was measured after the rewrite and was already right, which
+> is why only one of the two moved. PR #61's description carries the same stale
+> string and cannot be edited retrospectively; this note is the correction of
+> record.
 
 **The obvious implementation does not work, and the reason is invisible from
 outside.** Marshalling the compiled module - which is what I wrote first -

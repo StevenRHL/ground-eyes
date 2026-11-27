@@ -13,6 +13,8 @@ the run it decides is a rule nobody has checked.
 from __future__ import annotations
 
 import importlib
+import json
+from pathlib import Path
 
 import pytest
 from dipnet.model.train import synth_fingerprint
@@ -355,4 +357,88 @@ class TestAMeasurementSurvivesTheProcess:
         path = tmp_path / "other.json"  # type: ignore[operator]
         path.write_text('{"run": "08-real-threshold"}', encoding="utf-8")
         with pytest.raises(ValueError, match="12-generator-probe"):
+            experiment.Measurement.read(path)
+
+
+class TestComparisonsAreDeclaredNotHardcoded:
+    """GE-0060 replaced a hardcoded pair with a registry.
+
+    The pair could express only the comparison it was written for, and GE-0058
+    needed a different one - so the next generator change would have meant
+    editing the script's internals again.
+    """
+
+    def test_both_comparisons_are_registered(self) -> None:
+        assert set(experiment.COMPARISONS) == {"ge0036", "ge0058"}
+
+    def test_each_comparison_has_its_own_row(self) -> None:
+        """Otherwise one would overwrite the other's row in docs/results.md."""
+        names = {key: builder().run_name for key, builder in experiment.COMPARISONS.items()}
+        assert len(set(names.values())) == len(names)
+        assert set(names.values()) <= experiment.KNOWN_RUN_NAMES
+
+    def test_each_comparison_has_its_own_measurement_file(self) -> None:
+        paths = {key: experiment.json_path(key) for key in experiment.COMPARISONS}
+        assert len(set(paths.values())) == len(paths)
+
+    def test_each_comparison_has_its_own_figure(self) -> None:
+        """A shared figure path leaves a row pointing at someone else's curves.
+
+        This happened: the first GE-0058 run overwrote GE-0036's figure, and the
+        row still read as if it were its own.
+        """
+        paths = {key: experiment.figure_path(key) for key in experiment.COMPARISONS}
+        assert len(set(paths.values())) == len(paths)
+        assert experiment.figure_path("ge0036") == experiment.FIGURE_PATH
+
+    def test_ge0036_is_still_the_default_and_still_trainable(self) -> None:
+        assert experiment.COMPARISONS["ge0036"]().trainable
+        assert experiment.COMPARISONS["ge0036"]().run_name == experiment.RUN_NAME
+
+
+class TestTheEmissionComparisonCannotLieAboutItself:
+    def test_it_is_not_trainable(self) -> None:
+        """Its before arm's generator code is deleted, so training is a wrong number."""
+        assert not experiment.COMPARISONS["ge0058"]().trainable
+
+    def test_training_it_is_refused(self) -> None:
+        refusal = experiment.refuse(experiment.COMPARISONS["ge0058"](), score_only=False)
+        assert refusal is not None
+        assert "--score-only" in refusal
+
+    def test_scoring_it_is_allowed(self) -> None:
+        assert experiment.refuse(experiment.COMPARISONS["ge0058"](), score_only=True) is None
+
+    def test_both_arms_share_the_generator_so_the_labels_never_moved(self) -> None:
+        """The attribution the whole probe rests on.
+
+        GE-0058 changed pixel *values*, not where features are, so both arms
+        carry the same config and therefore the same class masks. A density
+        difference on real rock is then attributable to the emission alone.
+        """
+        comparison = experiment.COMPARISONS["ge0058"]()
+        assert comparison.before.generator == comparison.after.generator
+
+    def test_the_before_arm_declares_a_fingerprint_no_generator_produces(self) -> None:
+        comparison = experiment.COMPARISONS["ge0058"]()
+        assert comparison.before.declared_fingerprint == experiment.CLIPPED_GENERATOR_FINGERPRINT
+        assert comparison.before.fingerprint != comparison.after.fingerprint
+        assert comparison.after.fingerprint == synth_fingerprint(SynthConfig.from_yaml())
+
+    def test_the_declared_fingerprint_is_not_recomputable(self) -> None:
+        """Which is the reason it is a literal rather than derived.
+
+        If this ever became computable again, the clipped generator would be
+        back in the code.
+        """
+        assert (
+            synth_fingerprint(SynthConfig.from_yaml()) != experiment.CLIPPED_GENERATOR_FINGERPRINT
+        )
+
+
+class TestASavedMeasurementNamesItsRow:
+    def test_an_unknown_run_name_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "other.json"
+        path.write_text(json.dumps({"run": "05-first-real-eval"}), encoding="utf-8")
+        with pytest.raises(ValueError, match="not one of"):
             experiment.Measurement.read(path)
