@@ -215,3 +215,47 @@ are supplying variance that the real rock being matched does not have.
 it is weights trained on a generator the branch deletes. It is gitignored
 (ADR 0002), so it exists on this laptop only. If it is lost, the "before" arm
 has to be trained from a checkout of `main` at or before `f65bb93`.
+
+### PARKED, 2026-11-28: a larger defect sits underneath this ticket
+
+Chasing the `gradient p50` gap found the reason it could not be closed, and it
+is not the noise model. **The generator violates `FmiImage`'s contract.** That
+field is documented as *"`(depth, azimuth)` resistivity"* - positive - and the
+generator's own module docstring promises "anything that consumes a real strip
+consumes a synthetic one unchanged". It emits the signed contrast field
+directly, centred near zero, so `dipnet.model.data.normalise` -
+`log10(clip(values, 1e-3, None))` - clips most of every synthetic strip to a
+single constant. Measured: **64.8%** of live synthetic pixels on average, from
+18.8% to **99.1%** per strip, against **0.000%** on six real 16A blocks whose
+values sit in [1, 255].
+
+That is ticket **GE-0058**, opened on its own branch, and it has to land first.
+Every statistic this ticket and GE-0036 were fitted against was measured
+through that clipping, so the texture targets themselves are suspect: there is
+no point fitting a spectrum on strips that are two-thirds flat.
+
+**What survives from this branch and is still true.** The octave model's
+structural diagnosis is about the field's spectrum and does not depend on the
+value scale: five grids carrying 64.4/23.2/8.3/3.0/1.1% of the variance, the
+only pixel-scale term being the finest grid at the strip's own shape and so
+uncorrelated. ADR 0005's mechanism section stands. What does **not** stand is
+its prediction, which was already wrong before GE-0058 turned up - a single
+power law ties `gradient p50` to the spectrum slope, and real granite breaks
+from -1.374 in-band to -0.793 above it.
+
+**And the bed hypothesis in the notes above is refuted**, so nobody repeats it:
+suppressing the beds moved `gradient p50` from 0.0092 to 0.0059 at beta 3.0 -
+*down* - and switching the features off too changed little. The beds were not
+eating the variance budget. The clipping was.
+
+**State of the branch: red and not to be merged as it stands.** The mechanical
+removal is unfinished (`configs/synthfit.yaml`, `09_domain_gap.py`'s attribution
+map, five test files), `configs/synth.yaml` holds unfitted values, and the
+probe has not run - so merging would commit a generator change without the gate
+this ticket's own criteria require. Pushed as a WIP branch with no PR.
+
+**Resume order, after GE-0058:** re-measure the domain gap on correctly scaled
+strips, then re-decide whether this ticket is still needed at all. It may not
+be: a texture target measured through 65% clipping is not evidence about
+texture. If it is, amend ADR 0005 to a broken power law with the knee measured
+rather than assumed, then finish the removal, fit, and probe.
