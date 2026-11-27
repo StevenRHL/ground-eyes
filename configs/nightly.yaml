@@ -156,15 +156,76 @@
 # `dipnet.model.train.synth_fingerprint` exists and would make the staleness
 # mechanical rather than remembered; wiring it into this gate is unticketed
 # work and is noted in GE-0049.
+# ---------------------------------------------------------------------------
+# Re-measured by GE-0058, which fixed a defect in what the generator *emits*
+# rather than changing a knob. **Every synthetic floor came down, and two were
+# removed. Read this before assuming the rule above was broken.**
+#
+# Again nothing in the pipeline moved: `dipnet.baseline.hough`, `dipnet.eval`
+# and this script are byte-identical across the change. What moved is the
+# population, and this time because it had been wrong. `FmiImage.image` is
+# documented as resistivity and `dipnet.model.data.normalise` takes its log10;
+# the generator was emitting its signed contrast field, centred on zero, so
+# `log10(clip(values, 1e-3, None))` pinned **64.8%** of live synthetic pixels
+# to the floor on average - 18.8% to 99.1% per strip - against **0.000%** on
+# six real 16A blocks. Most of every synthetic strip reached both this baseline
+# and the network as a single constant.
+#
+# So these bounds were measured on strips that were largely flat. A flat
+# background is trivially easy for an edge detector, which is why they were as
+# high as they were, and the drop below is the gate meeting the images it was
+# always supposed to be scoring.
+#
+# Measured 2026-11-28, Hough baseline, 6 synthetic strips at seed 0, borehole
+# frame, at the 0.2 m headline, on the committed generator with the emission
+# fixed:
+#   synthetic  f1 0.595  precision 0.478  recall 0.786  matched 33/42
+#              within 5/10/20 deg 0.000/0.030/0.121
+#              orientation median 63.1  P90 86.0
+#   fixture    unchanged, and it is the control - it is real FMI, no generator
+#              touches it, and all three of its floors still pass
+#
+# New floors:
+#   min_f1                       0.595 measured -> 0.55 floor (margin 0.045)
+#   min_recall                   0.786 -> 0.74  (0.046)
+#   min_orientation_within_20deg 0.121 -> 0.09  (4 matched picks -> 3)
+#
+# **`min_orientation_within_5deg` and `_within_10deg` are removed, not
+# lowered.** Within 5 degrees now measures exactly 0.000, and this file's own
+# rule for that case is already written above: "a floor at zero cannot fail, so
+# writing one would only look like protection. Add one the day a run measures
+# something above zero to protect." Within 10 degrees measures 0.030, which is
+# **one matched pick out of 33** - any floor under it fails the moment that one
+# pick moves, and the orientation note above rejects exactly this kind of bound
+# for exactly this reason. Keeping them would be decoration over a flaky gate.
+# `min_orientation_within_20deg` survives because 0.121 is four picks.
+#
+# **This is the honest reading of the drop, and it is not "the generator got
+# better".** What is measurable is that synthetic stopped being anomalously
+# easy: the baseline's synthetic F1 is now 0.595 against its *real* fixture F1
+# of 0.556, where it used to be 0.713 against the same 0.556. A classical
+# detector now finds synthetic granite about as hard as real granite, which is
+# what the synthetic route needs to be worth anything. Whether it makes a
+# trained network better on real 16A is a separate question this gate cannot
+# answer, and GE-0058 does not claim it.
+#
+# The orientation collapse is the same story and is worth naming: median 31.3
+# to 63.1 degrees, and the within-20 share 0.405 to 0.121. The baseline had
+# been recovering orientations off edges that stood against a constant. Real
+# 16A's fixture share has always been 0.000.
+#
+# **The gap named in the GE-0036 block is now the second thing to trip over
+# it**, and it still is not closed. Nothing couples these synthetic bounds to
+# the generator that produced them. GE-0049 carries the
+# `dipnet.model.train.synth_fingerprint` wiring; GE-0058 deliberately did not
+# grow it.
 runs:
   nightly-hough-synthetic:
-    # Re-measured by GE-0036 on generator `f3da5caa`; see the block above for
-    # why four of these came down and why `min_recall` did not.
-    min_f1: 0.60
-    min_recall: 0.85
-    min_orientation_within_5deg: 0.18
-    min_orientation_within_10deg: 0.25
-    min_orientation_within_20deg: 0.32
+    # Re-measured by GE-0058 with the generator's emission fixed; see the block
+    # above for why all three came down and why two floors were removed.
+    min_f1: 0.55
+    min_recall: 0.74
+    min_orientation_within_20deg: 0.09
   nightly-hough-fixture:
     min_f1: 0.52
     min_recall: 0.58

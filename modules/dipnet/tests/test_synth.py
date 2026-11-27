@@ -14,6 +14,11 @@ import numpy as np
 import pytest
 from dipnet.geometry import MAX_DIP_DEG, Plane, sinusoid_depth_m
 from dipnet.io.dlis import AzimuthReference
+
+# The private name deliberately: this test asserts a contract with the exact
+# floor `dipnet.model.data.normalise` clips at, so it has to read that value
+# rather than restate it and drift from it (GE-0058).
+from dipnet.model.data import _LOG_FLOOR as LOG_FLOOR
 from dipnet.synth import (
     BACKGROUND_CLASS,
     CLASS_INDEX,
@@ -220,7 +225,17 @@ class TestLabelsMatchTheImage:
         assert (strip.class_mask[row] != BACKGROUND_CLASS).all()
 
     def test_resistive_features_are_bright_and_conductive_ones_dark(self) -> None:
-        def mean_on_feature(feature_type: str) -> float:
+        """Against the surrounding rock, not against zero.
+
+        The image is resistivity and therefore strictly positive (GE-0058), so
+        "dark" cannot mean negative - it means below the background the feature
+        is cut into. Comparing the two populations also makes this independent
+        of the decade offset the generator applies, which is the property that
+        should be asserted: nothing about the contrast direction may depend on
+        where the scale happens to sit.
+        """
+
+        def contrast_against_background(feature_type: str) -> tuple[float, float]:
             config = small(
                 features=FeatureConfig(
                     count=(3, 3),
@@ -232,10 +247,34 @@ class TestLabelsMatchTheImage:
             )
             strip = generate(config, seed=SEED)
             on = strip.class_mask != BACKGROUND_CLASS
-            return float(strip.image.image[on].mean())
+            values = strip.image.image
+            return float(values[on].mean()), float(values[~on].mean())
 
-        assert mean_on_feature("resistive_fracture") > 0.0
-        assert mean_on_feature("conductive_fracture") < 0.0
+        resistive, resistive_background = contrast_against_background("resistive_fracture")
+        conductive, conductive_background = contrast_against_background("conductive_fracture")
+        assert resistive > resistive_background
+        assert conductive < conductive_background
+
+    def test_the_image_is_positive_everywhere_it_is_live(self) -> None:
+        """`FmiImage.image` is resistivity, and `normalise` takes its log10.
+
+        The contract between the generator and `dipnet.model.data.normalise`,
+        asserted rather than trusted: before GE-0058 the generator emitted its
+        signed contrast field, so `log10(clip(values, 1e-3, None))` pinned
+        64.8% of live pixels to the floor on average - 99.1% on one seed -
+        while real 16A clips 0.000%. A regression here is invisible in every
+        other test, because a constant input still trains.
+        """
+        for seed in range(8):
+            for config in (small(), small(artefacts=ArtefactConfig().all_disabled())):
+                strip = generate(config, seed=seed)
+                live = strip.image.pad_mask & np.isfinite(strip.image.image)
+                values = strip.image.image[live]
+                assert values.size > 0
+                assert (values > LOG_FLOOR).all(), (
+                    f"seed {seed}: {int((values <= LOG_FLOOR).sum())} live pixel(s) "
+                    f"at or below the log floor; min {values.min():.5g}"
+                )
 
 
 class TestPadGaps:
