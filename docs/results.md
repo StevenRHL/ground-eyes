@@ -17,7 +17,10 @@ decision 6 voids a synthetic row when the generator changes, and GE-0036
 changed it twice. `07-model-synthetic`, `07-fit-and-accuracy` and
 `06-ensemble-test` all describe a model trained on the by-eye generator -
 fingerprint `a9f9c01d`, which `experiments/12_generator_probe.py` rebuilds and
-a test pins - and nothing in the summary table marks them. Read them as history
+a test pins (that string is the **config-only** digest the checkpoints
+physically carry; GE-0059 widened the scheme to cover the generator's code too,
+so the same configuration digests to `80b6fcadc779cd9a` today - the artefacts
+on disk did not change, the way they are named did) - and nothing in the summary table marks them. Read them as history
 until a retrain on the committed generator regenerates them. The real-data rows
 beside them (`05-hough-real`, `05-edge-ransac-real`, `08-real-threshold`) are
 not affected: the classical baselines never saw a generated strip, and

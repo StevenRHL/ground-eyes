@@ -21,13 +21,31 @@ from dipnet.synth.fit import FitConfig
 
 experiment = importlib.import_module("12_generator_probe")
 
-BEFORE_FINGERPRINT = "a9f9c01d83fa38a7"
+BEFORE_FINGERPRINT = "80b6fcadc779cd9a"
 """The by-eye generator every recorded model row was trained on.
 
 Pinned because it is an identity and not a current value: 07-model-synthetic,
 07-fit-and-accuracy and 06-ensemble-test all describe a model trained on this
 exact configuration, so if this digest moves, those rows stop having a
 generator and the probe stops having a baseline.
+
+**Re-pinned by GE-0059, which changed the fingerprint scheme rather than the
+generator.** `synth_fingerprint` used to hash the config alone; it now covers
+the generator's code too, because GE-0058 changed what every synthetic pixel
+is worth without moving the old digest by a character. So the same by-eye
+configuration now digests to this string instead of to
+:data:`LEGACY_BEFORE_FINGERPRINT`.
+"""
+
+LEGACY_BEFORE_FINGERPRINT = "a9f9c01d83fa38a7"
+"""What the by-eye generator digested to under the config-only scheme.
+
+Kept, and not merely deleted, because it is what `docs/results.md`'s
+`12-generator-probe` table records and what `models/ge0036-probe-before.pt`
+physically carries. Those are historical facts about artefacts on disk and are
+still correct; they are simply written in the old scheme. A reader who
+recomputes a fingerprint today and compares it with that table needs both
+strings to make sense of the difference.
 """
 
 
@@ -48,6 +66,16 @@ class TestThePairDiffersOnlyInTheGenerator:
     def test_the_before_member_is_the_recorded_baseline(self) -> None:
         before, _ = experiment.members()
         assert before.fingerprint == BEFORE_FINGERPRINT
+
+    def test_the_scheme_change_is_not_a_generator_change(self) -> None:
+        """The two schemes must not collide, and the old string must not come back.
+
+        If `before.fingerprint` ever equalled the legacy string again, the
+        config-only scheme would be back and GE-0058's class of defect would be
+        undetectable once more.
+        """
+        before, _ = experiment.members()
+        assert before.fingerprint != LEGACY_BEFORE_FINGERPRINT
 
     def test_the_before_member_carries_ge0041s_class_weights(self) -> None:
         # The generator GE-0041 measured the 0.771 ceiling on: four classes,
