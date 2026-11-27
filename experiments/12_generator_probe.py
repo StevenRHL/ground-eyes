@@ -608,22 +608,43 @@ class Point:
         """Did the pair differ by more than the blocks disagree about the difference?"""
         return abs(self.difference) > self.spread
 
+    def improvement(self, target: float) -> float:
+        """How much *closer to the target* the after-model's mask is.
+
+        Positive means the after-model sits nearer the density the generator
+        was trained to produce, whichever side of it either model is on.
+
+        **This replaced :attr:`difference` as what the rule reads (GE-0061),
+        and the distinction is the whole of that ticket.** `difference` asks
+        only whether the mask got thinner, so a mask collapsing toward 0.00% of
+        live pixels against a 3.79% target scored as the best possible
+        outcome - while :meth:`closed_share`, in the same rule, refused to
+        score those very thresholds. Below the target, thinner is further away.
+        """
+        return abs(self.before - target) - abs(self.after - target)
+
     def closed_share(self, target: float) -> float | None:
         """Share of the before-model's distance to the generator's own density closed.
 
-        The denominator is the whole gap a perfect texture fit could close, so
-        1.0 means the fitted model marks exactly what it was trained to mark
-        and 0.0 means the fit bought nothing.
+        The denominator is the whole distance a perfect texture fit could
+        close, so 1.0 means the after-model marks exactly what it was trained
+        to mark and 0.0 means the change bought nothing. Negative means it
+        moved away.
 
-        ``None`` where there is no gap to close - the before-model is already
-        at or below the density it was trained to produce, which happens at
-        every tight threshold on this grid. That is **not** the same as closing
-        nothing, and returning 0.0 for it was wrong in a way that mattered: it
-        dragged the median to 0% and made a curve that moved violently in the
-        wrong direction read as a curve that did not move.
+        ``None`` only when the before-model is already *exactly* at the target,
+        where there is no distance to close and a share is undefined.
+
+        **Widened by GE-0061**, which changed nothing in the regime this was
+        written for: where both models sit above the target, the distance
+        closed is exactly `before - after`, so this agrees with the old
+        `difference / (before - target)` to the last decimal - a test pins
+        that. What it no longer does is return ``None`` whenever the
+        before-model is under the target, which on this grid was 8 of 11
+        thresholds, including the 0.9995 that `configs/predict.yaml` actually
+        serves.
         """
-        gap = self.before - target
-        return self.difference / gap if gap > 0 else None
+        distance = abs(self.before - target)
+        return self.improvement(target) / distance if distance > 0 else None
 
 
 def curve(before: MemberResult, after: MemberResult, grid: tuple[float, ...]) -> tuple[Point, ...]:
@@ -678,19 +699,30 @@ class Verdict:
         return self.outcome == GO
 
     @property
-    def downward(self) -> tuple[Point, ...]:
-        """Separated thresholds where the fitted generator's mask is the thinner one."""
-        return tuple(point for point in self.separated if point.difference > 0)
+    def improved(self) -> tuple[Point, ...]:
+        """Separated thresholds where the after-model sits nearer the target density."""
+        return tuple(point for point in self.separated if point.improvement(self.target) > 0)
 
     @property
-    def upward(self) -> tuple[Point, ...]:
-        """Separated thresholds where the fitted generator's mask is the *denser* one.
+    def worsened(self) -> tuple[Point, ...]:
+        """Separated thresholds where the after-model sits *further* from the target.
 
-        The outcome nobody wrote a paragraph for: the fit moving the network
+        The outcome nobody wrote a paragraph for: the change moving the network
         away from the density it was trained to produce. It is a no-go like any
         other, but it is not the null result and must not be written as one.
         """
-        return tuple(point for point in self.separated if point.difference < 0)
+        return tuple(point for point in self.separated if point.improvement(self.target) < 0)
+
+    @property
+    def thinner(self) -> tuple[Point, ...]:
+        """Separated thresholds where the after-model's mask is simply thinner.
+
+        Not what the rule reads - :attr:`improved` is - and kept because the
+        superseded target-blind rule read exactly this, so the write-up can say
+        what that rule would have returned and the change stays auditable
+        (GE-0061). Never decide anything with it.
+        """
+        return tuple(point for point in self.separated if point.difference > 0)
 
     @property
     def share_separated(self) -> float:
@@ -701,13 +733,19 @@ def decide(points: tuple[Point, ...], *, target: float) -> Verdict:
     """Apply the rule written down before the run.
 
     A go needs three things at once: the curves apart by more than the blocks
-    disagree, over most of the grid, in the direction the fit predicts, and by
-    a material share of the distance to the generator's own density. Any two
-    without the third is not a go - a large move at one threshold is noise with
-    a good story, and a reliable move of half a per cent is a footnote.
+    disagree, over most of the grid, **toward** the generator's own density,
+    and by a material share of the distance to it. Any two without the third is
+    not a go - a large move at one threshold is noise with a good story, and a
+    reliable move of half a per cent is a footnote.
+
+    "Toward" is :meth:`Point.improvement`, not :attr:`Point.difference`
+    (GE-0061). Reading the plain difference made a mask collapsing toward zero
+    the best possible result, which is not selectivity but a dead mask - and it
+    contradicted `closed_share`, which already declined to score those
+    thresholds.
     """
     separated = tuple(point for point in points if point.separated)
-    downward = tuple(point for point in separated if point.difference > 0)
+    improved = tuple(point for point in separated if point.improvement(target) > 0)
     closed = [
         share for share in (point.closed_share(target) for point in points) if share is not None
     ]
@@ -716,13 +754,13 @@ def decide(points: tuple[Point, ...], *, target: float) -> Verdict:
     if not separated:
         outcome = NO_GO
     elif (
-        len(downward) >= SEPARATED_SHARE * len(points)
-        and len(downward) == len(separated)
+        len(improved) >= SEPARATED_SHARE * len(points)
+        and len(improved) == len(separated)
         and median_closed is not None
         and median_closed >= MATERIAL_SHARE
     ):
         outcome = GO
-    elif not downward:
+    elif not improved:
         outcome = NO_GO
     else:
         outcome = INCONCLUSIVE
@@ -910,7 +948,7 @@ def verdict_paragraph(verdict: Verdict) -> str:
     apart = (
         f"{len(verdict.separated)} of {len(verdict.points)} swept threshold(s) separate by more "
         f"than the blocks disagree about the difference, "
-        f"{len(verdict.downward)} of them in the direction the fit predicts"
+        f"{len(verdict.improved)} of them toward the density the generator draws"
     )
     if verdict.median_closed is None:
         closed = (
@@ -923,7 +961,8 @@ def verdict_paragraph(verdict: Verdict) -> str:
             f"median one closes {verdict.median_closed:+.0%} of it"
         )
     bar = (
-        f"The bar, set before the run: {SEPARATED_SHARE:.0%} of the grid apart and downward, "
+        f"The bar, set before the run: {SEPARATED_SHARE:.0%} of the grid apart and toward the "
+        f"target, "
         f"and a median {MATERIAL_SHARE:.0%} of the gap closed."
     )
     if verdict.outcome == GO:
@@ -936,8 +975,8 @@ the three criteria it unlocks: held-out synthetic through experiment 7, the
 per-class type accuracy against the 0.884 ceiling, and real 16A on the test
 split. The ablation follows it."""
 
-    if verdict.outcome == NO_GO and verdict.upward:
-        worst = max(verdict.upward, key=lambda point: -point.difference)
+    if verdict.outcome == NO_GO and verdict.worsened:
+        worst = min(verdict.worsened, key=lambda point: point.improvement(verdict.target))
         return f"""**Verdict: no-go, and not the null result.** {apart}, and
 {closed}. {bar}
 
@@ -945,7 +984,7 @@ split. The ablation follows it."""
 was written for in advance, and it is a stronger finding than the one that
 was. The fitted generator's model does not mark *less* of the real image than
 the by-eye generator's - it marks **more**, at every threshold on the grid, and
-by more than the blocks disagree at {len(verdict.upward)} of them. At
+by more than the blocks disagree at {len(verdict.worsened)} of them. At
 {worst.threshold:g} it marks {100 * worst.after:.2f}% of live pixels against
 {100 * worst.before:.2f}%, where the density it was trained to produce is
 {100 * verdict.target:.2f}% and real 16A's published mask sits near 11.6%.
@@ -1026,6 +1065,26 @@ def _held_out(scored: MemberResult, key: str) -> str:
     return f"{scored.held_out[key]:.3f}"
 
 
+def audit_paragraph(verdict: Verdict) -> str:
+    """What the superseded target-blind rule would have returned (GE-0061).
+
+    Written into every row so the rule change is auditable from the row
+    itself rather than from a ticket. It reports counts, not a second verdict:
+    the old rule's directional test was "did the mask get thinner", which is
+    :attr:`Verdict.thinner`, and that is data this measurement already holds.
+    """
+    return (
+        f"**Read by the superseded rule.** Until GE-0061 the directional test here was "
+        f"whether the mask simply got *thinner*, with no reference to the target, while "
+        f"`closed_share` in the same rule declined to score any threshold where the "
+        f"before-model was already under it. Of the {len(verdict.separated)} separated "
+        f"threshold(s), {len(verdict.thinner)} are thinner and {len(verdict.improved)} are "
+        f"nearer the {100 * verdict.target:.2f}% the generator draws. Where those two counts "
+        f"disagree, the old rule was rewarding a mask for vanishing - at the tight end of "
+        f"this grid a thinner mask is further from the target, not closer to it."
+    )
+
+
 def note(verdict: Verdict, measurement: Measurement, comparison: Comparison) -> str:
     """The recorded row's prose.
 
@@ -1075,6 +1134,8 @@ cancels and a difference smaller than either model's own variation is still
 readable. A row counts as apart when the difference exceeds it.
 
 {verdict_paragraph(verdict)}
+
+{audit_paragraph(verdict)}
 
 **What the fitter was doing.** A density is only a density; below the
 threshold where RANSAC stops returning its `max_features` ceiling it is also
@@ -1127,11 +1188,13 @@ def report(measurement: Measurement, *, record: bool) -> Verdict:
         )
     closed = "n/a" if verdict.median_closed is None else f"{100 * verdict.median_closed:.0f}%"
     log.info(
-        "verdict %s: %d/%d apart (%d upward), median %s of the gap closed over %d threshold(s)",
+        "verdict %s: %d/%d apart (%d toward target, %d away), median %s of the distance "
+        "closed over %d threshold(s)",
         verdict.outcome,
         len(verdict.separated),
         len(verdict.points),
-        len(verdict.upward),
+        len(verdict.improved),
+        len(verdict.worsened),
         closed,
         verdict.n_applicable,
     )
