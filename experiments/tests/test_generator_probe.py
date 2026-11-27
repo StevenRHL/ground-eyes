@@ -151,8 +151,8 @@ class TestTheDecisionRule:
         # The fitted generator marking *more* of the image is not a small go.
         verdict = experiment.decide(flat(-0.05, 0.01), target=0.0379)
         assert verdict.outcome == experiment.NO_GO
-        assert verdict.upward
-        assert not verdict.downward
+        assert verdict.worsened
+        assert not verdict.improved
 
     def test_a_reliable_but_immaterial_move_is_not_a_go(self) -> None:
         # Apart at every threshold and in the right direction, but closing
@@ -191,32 +191,72 @@ class TestTheDecisionRule:
         half = point(0.99, 0.116, 0.116 - 0.5 * (0.116 - 0.0379), 0.001)
         assert half.closed_share(0.0379) == pytest.approx(0.5)
 
-    def test_a_threshold_with_no_gap_to_close_is_not_applicable(self) -> None:
-        # `None`, not 0.0. The before-model sitting at or below the density it
-        # was trained to produce means there is no gap for the fit to close,
-        # which is a different statement from "the fit closed none of it" -
-        # and returning 0.0 for it made a curve that moved violently the wrong
-        # way publish a median of +0%, reading as a curve that did not move.
+    def test_only_a_before_model_exactly_on_target_is_not_applicable(self) -> None:
+        """`None` means "no distance to close", which is now a single case.
+
+        Widened by GE-0061. This used to return `None` whenever the
+        before-model was at *or below* the target, which on the real grid was
+        8 of 11 thresholds - so the rule scored nothing over most of its own
+        range, including the 0.9995 `configs/predict.yaml` serves.
+        """
         assert point(0.99, 0.0379, 0.0379, 0.001).closed_share(0.0379) is None
-        assert point(0.99, 0.02, 0.01, 0.001).closed_share(0.0379) is None
         assert point(0.99, 0.116, 0.080, 0.001).closed_share(0.0379) is not None
+        assert point(0.99, 0.02, 0.01, 0.001).closed_share(0.0379) is not None
+
+    def test_below_the_target_a_thinner_mask_scores_as_moving_away(self) -> None:
+        """The defect GE-0061 fixed, in one assertion.
+
+        Before-model at 2% against a 3.79% target is already under it, so
+        thinning to 1% moves further away. The superseded rule called this the
+        best possible outcome and refused to score it at the same time.
+        """
+        away = point(0.99, 0.02, 0.01, 0.001)
+        assert away.difference > 0, "the mask did get thinner"
+        assert away.improvement(0.0379) < 0, "and that took it further from the target"
+        share = away.closed_share(0.0379)
+        assert share is not None
+        assert share < 0
+
+    def test_above_the_target_the_widened_share_agrees_with_the_old_formula(self) -> None:
+        """GE-0061 must not have moved the regime it was not about.
+
+        Where both models sit above the target, the distance closed is exactly
+        `before - after`, so the widened definition has to reproduce the old
+        `difference / (before - target)` to the last decimal.
+        """
+        target = 0.0379
+        for after in (0.100, 0.080, 0.050, 0.0379):
+            above = point(0.99, 0.116, after, 0.001)
+            legacy = above.difference / (above.before - target)
+            assert above.closed_share(target) == pytest.approx(legacy)
 
     def test_the_median_is_taken_over_applicable_thresholds_only(self) -> None:
-        # Eight of the eleven real swept thresholds have no gap to close, so a
-        # median over all of them would be a median of n/a.
+        """Every threshold with a distance to the target counts (GE-0061).
+
+        This used to assert that 8 of these 11 were *inapplicable*, because the
+        before-model sits under the target at nine of them. That was the
+        defect: the rule declined to score most of its own grid, so a median
+        over two thresholds decided a retrain.
+        """
         points = (
             point(0.5, 0.150, 0.458, 0.117),
             point(0.8, 0.066, 0.179, 0.072),
             *(point(0.9 + 0.01 * index, 0.030, 0.056, 0.024) for index in range(9)),
         )
         verdict = experiment.decide(points, target=0.0379)
-        with_a_gap = 2
-        assert verdict.n_applicable == with_a_gap
+        assert verdict.n_applicable == len(points)
         assert verdict.median_closed is not None
-        assert verdict.median_closed < 0
+        assert verdict.median_closed < 0, "every one of these moves away from the target"
 
-    def test_a_grid_with_no_gap_anywhere_reports_no_median(self) -> None:
-        verdict = experiment.decide(flat(0.0, 0.001), target=0.5)
+    def test_a_before_model_exactly_on_target_is_the_only_inapplicable_case(self) -> None:
+        """There is no share of zero distance, so that threshold is excluded.
+
+        The whole grid on target is the only way to get no median at all, and
+        it means the before-model already marks exactly what it was trained to.
+        """
+        target = 0.0379
+        points = tuple(point(0.9 + 0.01 * index, target, target, 0.001) for index in range(10))
+        verdict = experiment.decide(points, target=target)
         assert verdict.median_closed is None
         assert verdict.n_applicable == 0
         assert verdict.outcome == experiment.NO_GO
@@ -268,20 +308,43 @@ class TestTheWriteUpMatchesTheVerdict:
         # result and should say so.
         verdict = experiment.decide(flat(0.0005, 0.01), target=0.0379)
         assert verdict.outcome == experiment.NO_GO
-        assert not verdict.upward
+        assert not verdict.worsened
         body = experiment.verdict_paragraph(verdict)
         assert "did not change what the network does" in body
         assert "the wrong way" not in body
 
     def test_a_wrong_way_no_go_quotes_its_worst_threshold(self) -> None:
+        """Every separated threshold moving *away* from the target.
+
+        Both halves matter after GE-0061, and they used to look the same: the
+        first point fattens further above the target, the rest thin further
+        below it. The old rule read the second group as the right direction
+        because the mask got smaller.
+        """
         points = (
             point(0.5, 0.150, 0.458, 0.05),
-            *(point(0.9 + 0.01 * index, 0.030, 0.040, 0.002) for index in range(9)),
+            *(point(0.9 + 0.01 * index, 0.030, 0.010, 0.002) for index in range(9)),
         )
         verdict = experiment.decide(points, target=0.0379)
+        assert verdict.outcome == experiment.NO_GO
+        assert len(verdict.worsened) == len(verdict.separated)
         body = experiment.verdict_paragraph(verdict)
         assert "45.80%" in body or "45.81%" in body
         assert "15.00%" in body
+
+    def test_thinning_below_the_target_is_no_longer_the_right_direction(self) -> None:
+        """The same curve the old rule called a go, which it is not.
+
+        Before-model at 3% against a 3.79% target, thinning to 1%: the mask
+        shrinks at every threshold and moves away from what the generator draws
+        at every threshold. The old directional test counted this as a clean
+        downward move over the whole grid.
+        """
+        points = tuple(point(0.9 + 0.01 * index, 0.030, 0.010, 0.002) for index in range(10))
+        verdict = experiment.decide(points, target=0.0379)
+        assert len(verdict.thinner) == len(verdict.separated), "the old rule saw a clean sweep"
+        assert not verdict.improved
+        assert verdict.outcome == experiment.NO_GO
 
     def test_a_no_go_names_the_residual_that_would_explain_it(self) -> None:
         # The run's own finding about what to do next, which is the part a

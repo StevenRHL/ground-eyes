@@ -1402,125 +1402,6 @@ indication and not an estimate. The responses are from `ge0031-synthetic-seed0.p
 
 _Run 2026-11-27._
 
-### 12-emission-probe
-
-Does fixing the generator's emission change the network on real granite?
-
-Two 1500-step runs differing in **nothing but the
-generator** - same `configs/train.yaml`, same seed 0, same strip
-stream, scored over 47 block(s) of 16A's reserved fine-tune interval
-against 53 published pick(s). No test depth is read. This decides
-whether GE-0058's emission fix is worth a 24,000-step retrain, and whether the clipping was costing real-data performance; it produces no absolute number and nothing here should be
-quoted as one.
-
-| member | generator | fingerprint | own threshold | its class mask | held-out F1 | held-out type |
-|---|---|---|---|---|---|---|
-| `before` | clipped emission (pre-GE-0058) | `f3da5caa1ca82a98` | 0.88 | 3.79% | 0.433 | 0.744 |
-| `after` | resistivity emission (GE-0058) | `4df458f9f4230968` | 0.94 | 3.79% | 0.820 | 0.828 |
-
-**Why density and not F1.** GE-0036's note: F1 can move for reasons that have
-nothing to do with the sim-to-real gap, density cannot. And the two generators
-draw the *same* class masks - both 3.79% of live pixels,
-because both arms carry the *same* `configs/synth.yaml`: GE-0058 changed what a
-pixel is worth, not where features are. That equality is what lets a density
-difference here be attributed to the emission alone.
-
-**Read as a curve.** A 1500-step run reaches three
-validation checks, so the threshold it stores is noisy; reading each model at
-its own would confound the comparison with threshold-selection noise. Both
-models are read across experiment 8's whole grid instead, and each one's own
-threshold is marked on the figure.
-
-| threshold | before, % of live | after, % of live | difference | block spread | apart? | share of gap closed |
-|---|---|---|---|---|---|---|
-| 0.5 | 45.81 | 43.67 | +2.14 | 5.24 | no | +5% |
-| 0.8 | 17.91 | 20.44 | -2.53 | 5.52 | no | -18% |
-| 0.93 | 5.64 | 9.40 | -3.76 | 2.78 | **yes** | -204% |
-| 0.97 | 2.07 | 5.20 | -3.13 | 1.63 | **yes** | n/a |
-| 0.99 | 0.55 | 2.56 | -2.01 | 0.88 | **yes** | n/a |
-| 0.995 | 0.24 | 1.65 | -1.40 | 0.60 | **yes** | n/a |
-| 0.998 | 0.09 | 0.91 | -0.82 | 0.36 | **yes** | n/a |
-| 0.999 | 0.05 | 0.57 | -0.53 | 0.26 | **yes** | n/a |
-| 0.9995 | 0.02 | 0.36 | -0.33 | 0.18 | **yes** | n/a |
-| 0.9999 | 0.01 | 0.12 | -0.11 | 0.08 | **yes** | n/a |
-| 0.99995 | 0.00 | 0.07 | -0.07 | 0.06 | **yes** | n/a |
-
-The spread column is the block-to-block standard deviation of the **paired**
-difference - both models see the same blocks, so the block's own character
-cancels and a difference smaller than either model's own variation is still
-readable. A row counts as apart when the difference exceeds it.
-
-**Verdict: no-go, and not the null result.** 9 of 11 swept threshold(s) separate by more than the blocks disagree about the difference, 0 of them in the direction the fit predicts, and
-over the 3 threshold(s) where there is a gap to close, the median one closes -18% of it. The bar, set before the run: 60% of the grid apart and downward, and a median 25% of the gap closed.
-
-**The fit moved the network the wrong way.** This is the outcome no paragraph
-was written for in advance, and it is a stronger finding than the one that
-was. The fitted generator's model does not mark *less* of the real image than
-the by-eye generator's - it marks **more**, at every threshold on the grid, and
-by more than the blocks disagree at 9 of them. At
-0.93 it marks 9.40% of live pixels against
-5.64%, where the density it was trained to produce is
-3.79% and real 16A's published mask sits near 11.6%.
-
-So matching the generator's marginal texture statistics to real granite did not
-make the network more selective on real granite. It made it less selective.
-The mechanism the fit changed most is the one to suspect:
-`background.fractal_amplitude` went from 0.25 to 1.6, a x6.4 correction, which
-is what closed `contrast 8px` from +2.77 to -0.18 - and a network trained on
-strips whose background now carries six times the variance has every reason to
-fire on textured rock. The statistic was matched; what the statistic stands for
-was not.
-
-That is a result about the *approach* and not only about these knobs, so it is
-worth more than the retrain it declines. ADR 0003 decision 1 fits texture on
-the premise that matching measured statistics narrows the domain gap, and this
-is the first direct test of that premise on the thing that matters - a network,
-on real rock. It failed. `gradient p50`, left at +1.34 of the within-real
-spread because no knob closes it, is the residual that points at why: the fit
-could match contrast at 4, 8 and 16 px and the depth spectrum while leaving the
-*pixel-scale* structure wrong, and a convolutional first layer sees pixel
-scale. A sum of bilinearly upsampled octaves has no correlated fine detail to
-give it, so the only way to raise fine-scale contrast was to raise coarse
-amplitude - which is what the search did, and what the network then learned.
-
-**What this does not license.** It does not say the generator is worse overall:
-held-out synthetic says the fitted strips are a harder task, not a worse one,
-and each model is validated on its own generator's strips so those two numbers
-are not a like-for-like comparison. And it does not vindicate the by-eye
-values, which were never measured against anything - it says the measured ones
-are not better *by this test*, which is the only test that has been run.
-
-The retrain and the ablation do not run, their criteria are recorded as
-explicitly unmet, and the GPU goes to GE-0020's pretraining. Replacing the
-noise model is an ADR, and this row is the evidence for opening one.
-
-**What the fitter was doing.** A density is only a density; below the
-threshold where RANSAC stops returning its `max_features` ceiling it is also
-what the fitter had to work with.
-
-| threshold | before: features/block | after: features/block | either saturated? |
-|---|---|---|---|
-| 0.5 | 40.0 | 40.0 | yes |
-| 0.8 | 40.0 | 40.0 | yes |
-| 0.93 | 32.4 | 38.0 | no |
-| 0.97 | 14.1 | 33.1 | no |
-| 0.99 | 3.1 | 20.9 | no |
-| 0.995 | 1.2 | 10.1 | no |
-| 0.998 | 0.4 | 2.1 | no |
-| 0.999 | 0.3 | 0.3 | no |
-| 0.9995 | 0.2 | 0.0 | no |
-| 0.9999 | 0.0 | 0.0 | no |
-| 0.99995 | 0.0 | 0.0 | no |
-
-**What this does not say.** Nothing about held-out synthetic, nothing about the
-test split, and nothing about F1 at any length of training. Both members are
-short runs whose purpose is a comparison, and both are labelled
-`1500`-step for that reason.
-
-![Generator probe](figures/generator-probe.png)
-
-_Run 2026-11-27._
-
 ### 12-generator-probe
 
 Does the fitted generator change the network, or only the strips?
@@ -1554,23 +1435,23 @@ threshold is marked on the figure.
 |---|---|---|---|---|---|---|
 | 0.5 | 15.01 | 45.81 | -30.80 | 11.74 | **yes** | -275% |
 | 0.8 | 6.59 | 17.91 | -11.32 | 7.17 | **yes** | -405% |
-| 0.93 | 2.98 | 5.64 | -2.66 | 2.39 | **yes** | n/a |
-| 0.97 | 1.49 | 2.07 | -0.58 | 0.93 | no | n/a |
-| 0.99 | 0.49 | 0.55 | -0.06 | 0.44 | no | n/a |
-| 0.995 | 0.20 | 0.24 | -0.04 | 0.26 | no | n/a |
-| 0.998 | 0.04 | 0.09 | -0.04 | 0.12 | no | n/a |
-| 0.999 | 0.01 | 0.05 | -0.03 | 0.07 | no | n/a |
-| 0.9995 | 0.00 | 0.02 | -0.02 | 0.04 | no | n/a |
-| 0.9999 | 0.00 | 0.01 | -0.01 | 0.02 | no | n/a |
-| 0.99995 | 0.00 | 0.00 | -0.00 | 0.01 | no | n/a |
+| 0.93 | 2.98 | 5.64 | -2.66 | 2.39 | **yes** | -125% |
+| 0.97 | 1.49 | 2.07 | -0.58 | 0.93 | no | +25% |
+| 0.99 | 0.49 | 0.55 | -0.06 | 0.44 | no | +2% |
+| 0.995 | 0.20 | 0.24 | -0.04 | 0.26 | no | +1% |
+| 0.998 | 0.04 | 0.09 | -0.04 | 0.12 | no | +1% |
+| 0.999 | 0.01 | 0.05 | -0.03 | 0.07 | no | +1% |
+| 0.9995 | 0.00 | 0.02 | -0.02 | 0.04 | no | +1% |
+| 0.9999 | 0.00 | 0.01 | -0.01 | 0.02 | no | +0% |
+| 0.99995 | 0.00 | 0.00 | -0.00 | 0.01 | no | +0% |
 
 The spread column is the block-to-block standard deviation of the **paired**
 difference - both models see the same blocks, so the block's own character
 cancels and a difference smaller than either model's own variation is still
 readable. A row counts as apart when the difference exceeds it.
 
-**Verdict: no-go, and not the null result.** 3 of 11 swept threshold(s) separate by more than the blocks disagree about the difference, 0 of them in the direction the fit predicts, and
-over the 2 threshold(s) where there is a gap to close, the median one closes -340% of it. The bar, set before the run: 60% of the grid apart and downward, and a median 25% of the gap closed.
+**Verdict: no-go, and not the null result.** 3 of 11 swept threshold(s) separate by more than the blocks disagree about the difference, 0 of them toward the density the generator draws, and
+over the 11 threshold(s) where there is a gap to close, the median one closes +1% of it. The bar, set before the run: 60% of the grid apart and toward the target, and a median 25% of the gap closed.
 
 **The fit moved the network the wrong way.** This is the outcome no paragraph
 was written for in advance, and it is a stronger finding than the one that
@@ -1613,6 +1494,8 @@ The retrain and the ablation do not run, their criteria are recorded as
 explicitly unmet, and the GPU goes to GE-0020's pretraining. Replacing the
 noise model is an ADR, and this row is the evidence for opening one.
 
+**Read by the superseded rule.** Until GE-0061 the directional test here was whether the mask simply got *thinner*, with no reference to the target, while `closed_share` in the same rule declined to score any threshold where the before-model was already under it. Of the 3 separated threshold(s), 0 are thinner and 0 are nearer the 3.79% the generator draws. Where those two counts disagree, the old rule was rewarding a mask for vanishing - at the tight end of this grid a thinner mask is further from the target, not closer to it.
+
 **What the fitter was doing.** A density is only a density; below the
 threshold where RANSAC stops returning its `max_features` ceiling it is also
 what the fitter had to work with.
@@ -1628,6 +1511,98 @@ what the fitter had to work with.
 | 0.998 | 0.1 | 0.4 | no |
 | 0.999 | 0.0 | 0.3 | no |
 | 0.9995 | 0.0 | 0.2 | no |
+| 0.9999 | 0.0 | 0.0 | no |
+| 0.99995 | 0.0 | 0.0 | no |
+
+**What this does not say.** Nothing about held-out synthetic, nothing about the
+test split, and nothing about F1 at any length of training. Both members are
+short runs whose purpose is a comparison, and both are labelled
+`1500`-step for that reason.
+
+![Generator probe](figures/generator-probe.png)
+
+_Run 2026-11-27._
+
+### 12-emission-probe
+
+Does fixing the generator's emission change the network on real granite?
+
+Two 1500-step runs differing in **nothing but the
+generator** - same `configs/train.yaml`, same seed 0, same strip
+stream, scored over 47 block(s) of 16A's reserved fine-tune interval
+against 53 published pick(s). No test depth is read. This decides
+whether GE-0058's emission fix is worth a 24,000-step retrain, and whether the clipping was costing real-data performance; it produces no absolute number and nothing here should be
+quoted as one.
+
+| member | generator | fingerprint | own threshold | its class mask | held-out F1 | held-out type |
+|---|---|---|---|---|---|---|
+| `before` | clipped emission (pre-GE-0058) | `f3da5caa1ca82a98` | 0.88 | 3.79% | 0.433 | 0.744 |
+| `after` | resistivity emission (GE-0058) | `4df458f9f4230968` | 0.94 | 3.79% | 0.820 | 0.828 |
+
+**Why density and not F1.** GE-0036's note: F1 can move for reasons that have
+nothing to do with the sim-to-real gap, density cannot. And the two generators
+draw the *same* class masks - both 3.79% of live pixels,
+because both arms carry the *same* `configs/synth.yaml`: GE-0058 changed what a
+pixel is worth, not where features are. That equality is what lets a density
+difference here be attributed to the emission alone.
+
+**Read as a curve.** A 1500-step run reaches three
+validation checks, so the threshold it stores is noisy; reading each model at
+its own would confound the comparison with threshold-selection noise. Both
+models are read across experiment 8's whole grid instead, and each one's own
+threshold is marked on the figure.
+
+| threshold | before, % of live | after, % of live | difference | block spread | apart? | share of gap closed |
+|---|---|---|---|---|---|---|
+| 0.5 | 45.81 | 43.67 | +2.14 | 5.24 | no | +5% |
+| 0.8 | 17.91 | 20.44 | -2.53 | 5.52 | no | -18% |
+| 0.93 | 5.64 | 9.40 | -3.76 | 2.78 | **yes** | -204% |
+| 0.97 | 2.07 | 5.20 | -3.13 | 1.63 | **yes** | +19% |
+| 0.99 | 0.55 | 2.56 | -2.01 | 0.88 | **yes** | +62% |
+| 0.995 | 0.24 | 1.65 | -1.40 | 0.60 | **yes** | +40% |
+| 0.998 | 0.09 | 0.91 | -0.82 | 0.36 | **yes** | +22% |
+| 0.999 | 0.05 | 0.57 | -0.53 | 0.26 | **yes** | +14% |
+| 0.9995 | 0.02 | 0.36 | -0.33 | 0.18 | **yes** | +9% |
+| 0.9999 | 0.01 | 0.12 | -0.11 | 0.08 | **yes** | +3% |
+| 0.99995 | 0.00 | 0.07 | -0.07 | 0.06 | **yes** | +2% |
+
+The spread column is the block-to-block standard deviation of the **paired**
+difference - both models see the same blocks, so the block's own character
+cancels and a difference smaller than either model's own variation is still
+readable. A row counts as apart when the difference exceeds it.
+
+**Verdict: inconclusive.** 9 of 11 swept threshold(s) separate by more than the blocks disagree about the difference, 8 of them toward the density the generator draws, and over the 11 threshold(s) where there is a gap to close, the median one closes +9% of it. The bar, set before the run: 60% of the grid apart and toward the target, and a median 25% of the gap closed. Part of it
+is met and part is not.
+
+This was named before the run as the likeliest real outcome, and it is
+recorded as itself rather than argued into a go: a curve that moves at some
+thresholds and not others, or moves reliably but by a share of the gap too
+small to be worth 2.5 hours, is evidence of a small effect and not of the
+lever this program is looking for.
+
+It declines the retrain on the same terms as a no-go. What separates the two
+is what they say about the generator - there is something here, and
+`gradient p50` at +1.34 is still the residual that would explain why it is not
+more - so the next move is the noise model, which is an ADR, and the GPU goes
+to GE-0020 meanwhile.
+
+**Read by the superseded rule.** Until GE-0061 the directional test here was whether the mask simply got *thinner*, with no reference to the target, while `closed_share` in the same rule declined to score any threshold where the before-model was already under it. Of the 9 separated threshold(s), 0 are thinner and 8 are nearer the 3.79% the generator draws. Where those two counts disagree, the old rule was rewarding a mask for vanishing - at the tight end of this grid a thinner mask is further from the target, not closer to it.
+
+**What the fitter was doing.** A density is only a density; below the
+threshold where RANSAC stops returning its `max_features` ceiling it is also
+what the fitter had to work with.
+
+| threshold | before: features/block | after: features/block | either saturated? |
+|---|---|---|---|
+| 0.5 | 40.0 | 40.0 | yes |
+| 0.8 | 40.0 | 40.0 | yes |
+| 0.93 | 32.4 | 38.0 | no |
+| 0.97 | 14.1 | 33.1 | no |
+| 0.99 | 3.1 | 20.9 | no |
+| 0.995 | 1.2 | 10.1 | no |
+| 0.998 | 0.4 | 2.1 | no |
+| 0.999 | 0.3 | 0.3 | no |
+| 0.9995 | 0.2 | 0.0 | no |
 | 0.9999 | 0.0 | 0.0 | no |
 | 0.99995 | 0.0 | 0.0 | no |
 
