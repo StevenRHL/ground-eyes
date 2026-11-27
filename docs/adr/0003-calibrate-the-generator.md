@@ -90,6 +90,33 @@ texture — exactly the part chosen by eye.
    `docs/results.md`. Two rows scored on different data are not a comparison,
    and this is the easiest way in the project to accidentally publish one.
 
+   **Amended by GE-0059: "a generator change" means the code as well as the
+   config, and this is now detected mechanically.** As written, this decision
+   said `configs/synth.yaml`, and `dipnet.model.train.synth_fingerprint` was
+   built to match it - a hash of `repr(SynthConfig)`. GE-0058 then changed what
+   every synthetic pixel is worth, without touching that file: the generator
+   had been emitting its signed contrast field where `FmiImage.image` is
+   documented as resistivity, so `normalise`'s `log10` pinned 64.8% of live
+   synthetic pixels to its floor, and fixing it left the fingerprint identical
+   at `f3da5caa1ca82a98`. Every synthetic row was void and nothing said so; the
+   nightly gate noticed two commits later, by the scores moving.
+
+   So the fingerprint now covers the config **and** the code of the three
+   modules that decide what a pixel is worth - `dipnet.synth.generator`,
+   `dipnet.synth.config` and `dipnet.geometry`
+   (`dipnet.synth.fingerprint.GENERATOR_MODULES`, where the choice is argued).
+   It is insensitive to comments and docstrings on purpose, since a digest that
+   voided every row on a reworded sentence would be switched off.
+
+   **What is still uncovered, stated rather than implied.** Reordering
+   `FEATURE_TYPES` in `dipnet.eval.metrics` would relabel classes without
+   moving the digest, because that module is mostly scoring code and including
+   it would make the digest move constantly for reasons unrelated to the
+   images. A dependency bump is also not covered; `uv.lock` records that. And
+   checkpoints written before GE-0059 carry old-scheme strings, which cannot be
+   retrofitted - what matters is that the two schemes cannot collide, so an old
+   fingerprint is visibly not a new one.
+
 ## Consequences
 
 - The synthetic numbers stop being a fixed yardstick. Every re-recorded

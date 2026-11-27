@@ -62,6 +62,7 @@ from dipnet.synth.config import (
     StickSlipConfig,
     StripConfig,
 )
+from dipnet.synth.fingerprint import generator_code_digest
 from dipnet.synth.generator import SyntheticStrip
 
 __all__ = [
@@ -629,16 +630,28 @@ def _step(
 
 
 def synth_fingerprint(synth: SynthConfig) -> str:
-    """A short digest of the generator a run was trained on.
+    """A short digest of the generator a run was trained on: its config and its code.
 
     The generator **is** the training set, so two checkpoints trained on
-    different `configs/synth.yaml` values are models of different data - and
-    ADR 0003 decision 6 says a synthetic row scored on one does not compare
-    with a row scored on the other. Until this existed that fact lived only in
-    whoever remembered which run came first; a fingerprint in the file makes
-    "same data?" a question the checkpoints can answer.
+    different generators are models of different data - and ADR 0003 decision 6
+    says a synthetic row scored on one does not compare with a row scored on
+    the other. Until this existed that fact lived only in whoever remembered
+    which run came first; a fingerprint in the file makes "same data?" a
+    question the checkpoints can answer.
+
+    **It only became able to answer it in GE-0059.** This hashed `repr(synth)`
+    alone, so it spoke for `configs/synth.yaml` and not for the code reading
+    it. GE-0058 changed what every synthetic pixel is worth - 64.8% of live
+    pixels had been pinned to the log floor and stopped being - without moving
+    the digest by a character: the clipped generator and the fixed one both
+    read `f3da5caa1ca82a98`. The nightly gate noticed, two commits later, by
+    the scores moving, which is the slow and expensive way round.
+
+    So the code is in the digest now, by way of
+    :func:`dipnet.synth.fingerprint.generator_code_digest`, which is also
+    where the decision about *which* code counts is written down.
     """
-    return hashlib.sha256(repr(synth).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(f"{generator_code_digest()}\0{synth!r}".encode()).hexdigest()[:16]
 
 
 def _save(result: TrainResult, config: TrainConfig, synth: SynthConfig) -> Path:
