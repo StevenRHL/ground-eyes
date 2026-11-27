@@ -64,7 +64,34 @@ experiment8 = importlib.import_module("08_real_threshold")
 log = logging.getLogger("experiment-12")
 
 RUN_NAME: Final = "12-generator-probe"
+"""GE-0036's row, and the default comparison's name.
+
+Kept as the default rather than removed: `docs/data/generator-probe.json` and
+the recorded row both use it, and `--from-json` must keep re-recording the row
+it measured.
+"""
+
+KNOWN_RUN_NAMES: Final = frozenset({"12-generator-probe", "12-emission-probe"})
+"""Every row this script may write.
+
+A saved measurement is only accepted if it names one of these, so a JSON file
+from some other experiment cannot be re-recorded as a probe row.
+"""
 FIGURE_PATH: Final = repo_root() / "docs" / "figures" / "generator-probe.png"
+"""GE-0036's figure. Each comparison gets its own; see :func:`figure_path`."""
+
+
+def figure_path(comparison: str) -> Path:
+    """Where a comparison's figure lives.
+
+    Separate files for the same reason the measurements are separate: a shared
+    path means the second comparison silently overwrites the first one's
+    picture, leaving a row pointing at a figure of someone else's curves.
+    """
+    if comparison == "ge0036":
+        return FIGURE_PATH
+    return FIGURE_PATH.with_name(f"{comparison}-probe.png")
+
 
 PROBE_STEPS: Final = 1_500
 """Steps per member. GE-0031's matched-comparison length, and the reason this is cheap."""
@@ -154,9 +181,27 @@ class Member:
     label: str
     generator: SynthConfig
     checkpoint_name: str
+    declared_fingerprint: str | None = None
+    """Set when this arm's generator no longer exists in the code (GE-0060).
+
+    Normally an arm's fingerprint is computed from its config, and the stored
+    one in the checkpoint must match. That assumes the generator is a function
+    of the config, which GE-0059 established it is not: the digest now covers
+    the generator's *code* too, so an arm trained before a code change can
+    never be recomputed - the code that produced it is gone.
+
+    `models/ge0049-probe-before.pt` is exactly that. It was trained on the
+    generator before GE-0058 fixed its emission, on a laptop, and it is
+    gitignored, so it cannot be regenerated from this repository at all. Its
+    fingerprint is declared here rather than derived, and the assertion in
+    :func:`read_member` still does its job - it refuses any checkpoint that is
+    not the one this arm names.
+    """
 
     @property
     def fingerprint(self) -> str:
+        if self.declared_fingerprint is not None:
+            return self.declared_fingerprint
         return synth_fingerprint(self.generator)
 
     @property
@@ -169,22 +214,146 @@ class Member:
         return float(experiment8.generator_density(self.generator))
 
 
-def members() -> tuple[Member, Member]:
-    """The pair, before first, so every table and curve reads in that order."""
-    return (
-        Member(
+CLIPPED_GENERATOR_FINGERPRINT: Final = "f3da5caa1ca82a98"
+"""What `models/ge0049-probe-before.pt` carries, and no current generator does.
+
+A config-only digest, from before GE-0059 widened the scheme, naming the
+generator from before GE-0058 fixed its emission. Both facts are why it has to
+be a literal: that generator's code is deleted and its digest scheme is
+replaced, so there is nothing left to recompute it from.
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class Comparison:
+    """Two arms, what the row is called, and whether it can be trained."""
+
+    key: str
+    run_name: str
+    question: str
+    decides: str
+    """What running it buys, in the recorded row's own words."""
+    attribution: str
+    """Why the two arms' class masks are equal, which is the probe's premise.
+
+    Specific to the comparison and therefore not writable once in the
+    template: GE-0036's arms matched because dropping `bed_boundary` changed
+    which label a feature carries and not where features are, while GE-0058's
+    match because both arms carry the same config outright.
+    """
+    before: Member
+    after: Member
+    trainable: bool
+    """False when one arm's generator is not in the code any more.
+
+    Such a comparison can only ever be ``--score-only``: training its ``before``
+    arm would train the *current* generator and silently compare it with
+    itself. The flag makes that a refusal instead of a wrong number.
+    """
+
+
+def ge0036_comparison() -> Comparison:
+    """Did fitting the texture knobs change the network, or only the strips?"""
+    return Comparison(
+        key="ge0036",
+        run_name="12-generator-probe",
+        question="does the fitted generator change the network, or only the strips?",
+        decides=("whether the 24,000-step retrain is worth 2.5 hours of GPU"),
+        attribution=(
+            "because dropping `bed_boundary` changed which label a feature carries and not\n"
+            "where features are. That equality is what lets a density difference here be\n"
+            "attributed to the texture fit rather than to the labels"
+        ),
+        before=Member(
             name="before",
             label="by-eye generator (GE-0015)",
             generator=baseline_generator(),
             checkpoint_name="ge0036-probe-before.pt",
         ),
-        Member(
+        after=Member(
             name="after",
             label="fitted generator (GE-0036)",
             generator=committed_generator(),
             checkpoint_name="ge0036-probe-after.pt",
         ),
+        trainable=True,
     )
+
+
+def ge0058_comparison() -> Comparison:
+    """Did fixing the emission make the network less trigger-happy on real granite?
+
+    The cheap test of GE-0058. Its `before` arm is a checkpoint trained on the
+    generator that pinned 64.8% of live synthetic pixels to the log floor, so
+    this is the one comparison in the project that asks whether a *defect* was
+    costing real-data performance, rather than whether a knob was.
+
+    Both arms carry the committed config, so `own_density` is identical by
+    construction and the attribution this probe rests on holds exactly: the
+    class masks never moved, only the pixel values around them.
+    """
+    committed = committed_generator()
+    return Comparison(
+        key="ge0058",
+        run_name="12-emission-probe",
+        question="does fixing the generator's emission change the network on real granite?",
+        decides=(
+            "whether GE-0058's emission fix is worth a 24,000-step retrain, and whether "
+            "the clipping was costing real-data performance"
+        ),
+        attribution=(
+            "because both arms carry the *same* `configs/synth.yaml`: GE-0058 changed what a\n"
+            "pixel is worth, not where features are. That equality is what lets a density\n"
+            "difference here be attributed to the emission alone"
+        ),
+        before=Member(
+            name="before",
+            label="clipped emission (pre-GE-0058)",
+            generator=committed,
+            checkpoint_name="ge0049-probe-before.pt",
+            declared_fingerprint=CLIPPED_GENERATOR_FINGERPRINT,
+        ),
+        after=Member(
+            name="after",
+            label="resistivity emission (GE-0058)",
+            generator=committed,
+            checkpoint_name="ge0060-probe-after.pt",
+        ),
+        trainable=False,
+    )
+
+
+COMPARISONS: Final = {
+    "ge0036": ge0036_comparison,
+    "ge0058": ge0058_comparison,
+}
+"""Every comparison this probe can run, by name.
+
+Replaces a hardcoded pair. That pair could express only the comparison it was
+written for, and GE-0058 needed a different one three weeks later - so the next
+generator change would have had to edit this file's internals again, which is
+how a measurement script turns into a one-off.
+"""
+
+
+def comparison_for_run(run_name: str) -> Comparison:
+    """The comparison that owns a row, so a re-record describes what it measured.
+
+    `--from-json` re-decides and rewrites the prose from a saved measurement,
+    and the prose is comparison-specific. Looking it up by row name means a
+    GE-0058 re-record cannot be written up as GE-0036's question, which is
+    exactly what happened before this existed.
+    """
+    for builder in COMPARISONS.values():
+        comparison = builder()
+        if comparison.run_name == run_name:
+            return comparison
+    raise ValueError(f"no comparison owns row {run_name!r}")
+
+
+def members(comparison: str = "ge0036") -> tuple[Member, Member]:
+    """The pair, before first, so every table and curve reads in that order."""
+    return (COMPARISONS[comparison]().before, COMPARISONS[comparison]().after)
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,6 +376,8 @@ class Trained:
     checkpoint: Path | None
     stored_fingerprint: str | None
     """The generator digest the checkpoint recorded, read back off the file."""
+    held_out: dict[str, float] | None = None
+    """The checkpoint's own held-out synthetic validation at its best check."""
 
 
 def train_member(member: Member, *, steps: int, seed: int) -> Trained:
@@ -236,6 +407,7 @@ def train_member(member: Member, *, steps: int, seed: int) -> Trained:
             steps=result.steps,
             checkpoint=result.checkpoint,
             stored_fingerprint=saved.synth_fingerprint,
+            held_out=saved.validation,
         )
     # Only reachable with saving off, which no path here uses - kept so a
     # caller that wants the loop exercised without an artefact still works.
@@ -291,6 +463,7 @@ def read_member(member: Member) -> Trained:
         steps=saved.steps,
         checkpoint=path,
         stored_fingerprint=saved.synth_fingerprint,
+        held_out=saved.validation,
     )
 
 
@@ -320,6 +493,17 @@ class MemberResult:
     f1: dict[float, float]
     features_per_block: dict[float, float]
     saturated: dict[float, bool]
+    held_out: dict[str, float] | None = None
+    """This arm's own held-out synthetic validation, from its checkpoint.
+
+    Added in GE-0060. The row had been reporting only real-data density, which
+    cannot show the thing ADR 0003 decision 6 asks every retrain to make
+    visible: a realism gain bought with a synthetic loss. GE-0058's two arms
+    differ here by almost a factor of two, and without this column the row
+    would not have said so.
+
+    ``None`` for a measurement saved before this existed.
+    """
 
     def as_json(self) -> dict[str, object]:
         return {
@@ -335,6 +519,7 @@ class MemberResult:
             "f1": {repr(k): v for k, v in self.f1.items()},
             "features_per_block": {repr(k): v for k, v in self.features_per_block.items()},
             "saturated": {repr(k): v for k, v in self.saturated.items()},
+            "held_out": self.held_out,
         }
 
     @classmethod
@@ -351,6 +536,7 @@ class MemberResult:
             per_block={float(k): tuple(float(x) for x in v) for k, v in blob["per_block"].items()},
             f1={float(k): float(v) for k, v in blob["f1"].items()},
             features_per_block={float(k): float(v) for k, v in blob["features_per_block"].items()},
+            held_out=blob.get("held_out"),
             saturated={float(k): bool(v) for k, v in blob["saturated"].items()},
         )
 
@@ -392,6 +578,7 @@ def score_member(
         f1={threshold: row.report.headline.f1 for threshold, row in rows.items()},
         features_per_block={threshold: row.features_per_block for threshold, row in rows.items()},
         saturated={threshold: row.saturated for threshold, row in rows.items()},
+        held_out=trained.held_out,
     )
 
 
@@ -549,7 +736,7 @@ def decide(points: tuple[Point, ...], *, target: float) -> Verdict:
     )
 
 
-def figure(verdict: Verdict, before: MemberResult, after: MemberResult) -> Path:
+def figure(verdict: Verdict, before: MemberResult, after: MemberResult, destination: Path) -> Path:
     """The two density curves, with both reference lines and both own thresholds.
 
     Plotted against ``1 - threshold`` on a log axis as experiment 8 does, so
@@ -605,10 +792,10 @@ def figure(verdict: Verdict, before: MemberResult, after: MemberResult) -> Path:
     )
 
     fig.tight_layout()
-    FIGURE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(FIGURE_PATH, dpi=150)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(destination, dpi=150)
     plt.close(fig)
-    return FIGURE_PATH
+    return destination
 
 
 def density_table(verdict: Verdict, before: MemberResult, after: MemberResult) -> str:
@@ -664,13 +851,21 @@ class Measurement:
     seed: int
     n_blocks: int
     n_expert: int
+    run_name: str = "12-generator-probe"
+    """Which row this measurement is. Defaults to GE-0036's for old files.
+
+    Carried in the JSON so `--from-json` re-records the row it measured rather
+    than whichever comparison happens to be the default. Without it a GE-0058
+    re-record would overwrite GE-0036's row with GE-0058's numbers, which is
+    the kind of mistake that is invisible afterwards.
+    """
 
     def write(self, path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(
                 {
-                    "run": RUN_NAME,
+                    "run": self.run_name,
                     "before": self.before.as_json(),
                     "after": self.after.as_json(),
                     "grid": list(self.grid),
@@ -688,8 +883,9 @@ class Measurement:
     @classmethod
     def read(cls, path: Path) -> Measurement:
         blob = json.loads(Path(path).read_text(encoding="utf-8"))
-        if blob.get("run") != RUN_NAME:
-            raise ValueError(f"{path} records {blob.get('run')!r}, not {RUN_NAME!r}")
+        run_name = blob.get("run")
+        if run_name not in KNOWN_RUN_NAMES:
+            raise ValueError(f"{path} records {run_name!r}, not one of {sorted(KNOWN_RUN_NAMES)}")
         return cls(
             before=MemberResult.from_json(blob["before"]),
             after=MemberResult.from_json(blob["after"]),
@@ -698,6 +894,7 @@ class Measurement:
             seed=int(blob["seed"]),
             n_blocks=int(blob["n_blocks"]),
             n_expert=int(blob["n_expert"]),
+            run_name=str(run_name),
         )
 
 
@@ -817,35 +1014,52 @@ more - so the next move is the noise model, which is an ADR, and the GPU goes
 to GE-0020 meanwhile."""
 
 
-def note(
-    verdict: Verdict, before: MemberResult, after: MemberResult, *, n_blocks: int, n_expert: int
-) -> str:
+def _held_out(scored: MemberResult, key: str) -> str:
+    """One held-out figure, or ``n/a`` for a measurement saved before GE-0060.
+
+    ``n/a`` rather than a blank or a zero: `docs/results.md`'s own header says a
+    metric shown as `n/a` was not measurable for that run, which is not the
+    same as zero.
+    """
+    if scored.held_out is None or key not in scored.held_out:
+        return "n/a"
+    return f"{scored.held_out[key]:.3f}"
+
+
+def note(verdict: Verdict, measurement: Measurement, comparison: Comparison) -> str:
+    """The recorded row's prose.
+
+    Takes the whole measurement rather than its parts: every field used here
+    comes from it, and threading four of them separately is how the signature
+    grew past what it could carry.
+    """
+    before, after = measurement.before, measurement.after
+    n_blocks, n_expert = measurement.n_blocks, measurement.n_expert
     members_table = "\n".join(
         f"| `{scored.name}` | {scored.label} | `{scored.fingerprint}` | "
-        f"{scored.threshold:g} | {100 * scored.own_density:.2f}% |"
+        f"{scored.threshold:g} | {100 * scored.own_density:.2f}% | "
+        f"{_held_out(scored, 'f1')} | {_held_out(scored, 'type_accuracy')} |"
         for scored in (before, after)
     )
+    question = comparison.question[0].upper() + comparison.question[1:]
     return f"""
-Does the fitted generator change the network, or only the strips?
+{question}
 
 Two {before.steps}-step runs differing in **nothing but the
 generator** - same `configs/train.yaml`, same seed {PROBE_SEED}, same strip
-stream, trained in-process so they cannot drift apart on anything else - scored
-over {n_blocks} block(s) of 16A's reserved fine-tune interval against
-{n_expert} published pick(s). No test depth is read. This decides whether the
-24,000-step retrain is worth 2.5 hours of GPU; it produces no absolute number
-and nothing here should be quoted as one.
+stream, scored over {n_blocks} block(s) of 16A's reserved fine-tune interval
+against {n_expert} published pick(s). No test depth is read. This decides
+{comparison.decides}; it produces no absolute number and nothing here should be
+quoted as one.
 
-| member | generator | fingerprint | own threshold | its class mask |
-|---|---|---|---|---|
+| member | generator | fingerprint | own threshold | its class mask | held-out F1 | held-out type |
+|---|---|---|---|---|---|---|
 {members_table}
 
 **Why density and not F1.** GE-0036's note: F1 can move for reasons that have
 nothing to do with the sim-to-real gap, density cannot. And the two generators
 draw the *same* class masks - both {100 * verdict.target:.2f}% of live pixels,
-because dropping `bed_boundary` changed which label a feature carries and not
-where features are. That equality is what lets a density difference here be
-attributed to the texture fit rather than to the labels.
+{comparison.attribution}.
 
 **Read as a curve.** A {before.steps}-step run reaches three
 validation checks, so the threshold it stores is noisy; reading each model at
@@ -878,6 +1092,21 @@ short runs whose purpose is a comparison, and both are labelled
 
 
 DEFAULT_JSON: Final = repo_root() / "docs" / "data" / "generator-probe.json"
+"""GE-0036's measurement. Each comparison gets its own file; see :func:`json_path`."""
+
+
+def json_path(comparison: str) -> Path:
+    """Where a comparison's measurement lives.
+
+    Separate files per comparison, because `--from-json` re-decides and
+    re-records from one, and a shared path would mean the second comparison
+    silently destroyed the first one's evidence.
+    """
+    if comparison == "ge0036":
+        return DEFAULT_JSON
+    return DEFAULT_JSON.with_name(f"{comparison}-probe.json")
+
+
 """Where the measurement is written, so the write-up can be regenerated."""
 
 
@@ -906,27 +1135,60 @@ def report(measurement: Measurement, *, record: bool) -> Verdict:
         closed,
         verdict.n_applicable,
     )
-    log.info("figure: %s", figure(verdict, measurement.before, measurement.after))
+    log.info(
+        "figure: %s",
+        figure(
+            verdict,
+            measurement.before,
+            measurement.after,
+            figure_path(comparison_for_run(measurement.run_name).key),
+        ),
+    )
     if record:
         log.info(
             "recorded in %s",
             record_note(
-                RUN_NAME,
-                note(
-                    verdict,
-                    measurement.before,
-                    measurement.after,
-                    n_blocks=measurement.n_blocks,
-                    n_expert=measurement.n_expert,
-                ),
+                measurement.run_name,
+                note(verdict, measurement, comparison_for_run(measurement.run_name)),
             ),
         )
     return verdict
 
 
+def refuse(comparison: Comparison, *, score_only: bool) -> str | None:
+    """Why this comparison cannot be run, or ``None`` if it can.
+
+    Both checks guard the same mistake from opposite sides - a probe that
+    compares a generator with itself and reports the difference as a result -
+    and both are cheap to make before the GPU is touched. Returned as a string
+    rather than raised so `main` keeps one exit path for user error.
+    """
+    before, after = comparison.before, comparison.after
+    if not comparison.trainable and not score_only:
+        return (
+            f"comparison {comparison.key!r} cannot be trained: its 'before' arm "
+            f"({before.label}) was trained on a generator this repository no longer "
+            f"contains, so training it now would compare the current generator with "
+            f"itself. Pass --score-only, with models/{before.checkpoint_name} present."
+        )
+    if before.fingerprint == after.fingerprint:
+        return (
+            f"both members fingerprint as {before.fingerprint}, so this would compare a "
+            f"generator with itself. For {comparison.key!r}, check whether "
+            f"configs/synth.yaml is at its by-eye baseline."
+        )
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--comparison",
+        choices=sorted(COMPARISONS),
+        default="ge0036",
+        help="which pair to compare (default: GE-0036's fitted-generator probe)",
+    )
     parser.add_argument("--steps", type=int, default=PROBE_STEPS)
     parser.add_argument("--seed", type=int, default=PROBE_SEED)
     parser.add_argument(
@@ -943,7 +1205,10 @@ def main(argv: list[str] | None = None) -> int:
         help="override the swept grid (default: experiment 8's)",
     )
     parser.add_argument(
-        "--json", type=Path, default=DEFAULT_JSON, help="where to write the measurement"
+        "--json",
+        type=Path,
+        default=None,
+        help="where to write the measurement (default: per --comparison)",
     )
     parser.add_argument(
         "--from-json",
@@ -958,6 +1223,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--no-record", action="store_true")
     args = parser.parse_args(argv)
+    comparison = COMPARISONS[args.comparison]()
+    log.info("comparison %s: %s", comparison.key, comparison.question)
 
     # Re-recording a finished run costs nothing and trains nothing. This is the
     # path to use when the prose is wrong, which is the common case: the
@@ -987,13 +1254,10 @@ def main(argv: list[str] | None = None) -> int:
     expert = to_borehole_frame(picks_inside(fine_tune.picks(every_pick), blocks), survey)
     grid = tuple(args.thresholds) if args.thresholds else experiment8.GRID
 
-    before_member, after_member = members()
-    if before_member.fingerprint == after_member.fingerprint:
-        log.error(
-            "both members fingerprint as %s, so this would compare a generator with "
-            "itself. configs/synth.yaml is at its by-eye baseline.",
-            before_member.fingerprint,
-        )
+    before_member, after_member = comparison.before, comparison.after
+    refusal = refuse(comparison, score_only=args.score_only)
+    if refusal is not None:
+        log.error("%s", refusal)
         return 1
 
     measured = []
@@ -1038,9 +1302,10 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
         n_blocks=len(blocks),
         n_expert=len(expert),
+        run_name=comparison.run_name,
     )
-    if args.json is not None:
-        log.info("measurement written to %s", measurement.write(args.json))
+    destination = args.json if args.json is not None else json_path(comparison.key)
+    log.info("measurement written to %s", measurement.write(destination))
     report(measurement, record=not args.no_record)
     return 0
 
