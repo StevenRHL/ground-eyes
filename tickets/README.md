@@ -7,16 +7,16 @@ source of truth for scope.
 ## The current line of work
 
 **The definition of done was audited on 2026-11-28 (GE-0065, corrected by
-GE-0066) and stands at five of ten.** Met: the skeleton and CI, the week-1 data
+GE-0066) and stands at six of ten.** Met: the skeleton and CI, the week-1 data
 gate (on depth, not azimuth), the classical baseline on real data, calibrated
-confidence, and the service plus viewer. Open: beating the baseline (**F1 yes,
-orientation not measurable on 16A** - see below), the generator's "realistic
-images with exact labels" (both halves measured and failing - GE-0062),
-`docker compose up` (GE-0057, no container runtime here), one command that
-reproduces every number, and the README and tag (GE-0025). Read MVP.md section
-2 for the citation under each box, and **keep it ticked as work lands** - it sat
-ten-for-ten unticked while five were in fact met, which is how the release
-ended up queued behind a sim-to-real gap it never depended on.
+confidence, the service plus viewer, and - since GE-0067 -
+`experiments/reproduce.py`. Open: beating the baseline (**F1 yes, orientation
+not measurable on 16A** - see below), the generator's "realistic images with
+exact labels" (both halves measured and failing - GE-0062), `docker compose up`
+(GE-0057, no container runtime here), and the README and tag (GE-0025). Read
+MVP.md section 2 for the citation under each box, and **keep it ticked as work
+lands** - it sat ten-for-ten unticked while five were in fact met, which is how
+the release ended up queued behind a sim-to-real gap it never depended on.
 
 **Two findings from 2026-11-28 reshaped the top of the order.**
 
@@ -137,6 +137,14 @@ project reports is a labelling defect rather than model quality - and the share
 is now measured rather than guessed at: the ceiling is 0.771, so **22.9% of
 every synthetic type accuracy is the generator**. `07-model-synthetic` reads
 0.760, which is 99% of everything the generator allows.
+
+**Those two figures are superseded, and the paragraph above is kept as the
+record of what GE-0041 found rather than as current numbers (GE-0067).**
+GE-0036 stopped drawing `bed_boundary` instead of fixing it, so the defect went
+by subtraction: `10-type-identifiability` now reads a ceiling of **0.884**, and
+11.6% rather than 22.9% of a synthetic type accuracy is the generator. The
+0.760 is therefore 86% of the ceiling, not 99%. Quote 0.884 and check
+`docs/results.md` before quoting either.
 
 Changing the generator was deferred to GE-0036 rather than done there, under
 ADR 0003 decision 6: a change to `configs/synth.yaml` voids every synthetic row

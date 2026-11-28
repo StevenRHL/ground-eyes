@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from dipnet.io.dlis import DLIS_ABSENT_VALUE, FmiImage, ReadOptions, read_fmi
-from dipnet.io.registry import load_registry, repo_root
+from dipnet.io.registry import dataset_available, load_registry, repo_root
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -20,9 +20,13 @@ def fixtures_dir() -> Path:
 
 
 def real_data_available(dataset_key: str) -> bool:
-    """Whether a registered dataset has actually been downloaded."""
-    directory = repo_root() / load_registry().root / dataset_key
-    return directory.is_dir() and any(directory.iterdir())
+    """Whether a registered dataset has actually been downloaded.
+
+    Thin alias kept for the existing call sites; the rule itself lives in
+    `dipnet.io.registry` so that `experiments/reproduce.py` skips on exactly
+    the same condition these tests do (GE-0067).
+    """
+    return dataset_available(dataset_key)
 
 
 def real_16a_image_path() -> Path | None:

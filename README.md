@@ -34,6 +34,36 @@ uv run python tickets/validate_tickets.py
 uv run python experiments/nightly_eval.py     # the fixture scoring gate
 ```
 
+## Reproducing the results
+
+Every number in [`docs/results.md`](docs/results.md) is written by a script in
+`experiments/`, and one command runs all of them in the order the document
+lists them:
+
+```bash
+uv run python experiments/reproduce.py --list   # the plan, and what can run here
+uv run python experiments/reproduce.py          # run it
+```
+
+`--list` first, because most steps need inputs that are **not in git**: the
+FORGE datasets are gitignored (ADR 0002) and so are the checkpoints. A step
+whose dataset or checkpoint is missing is **skipped with the command that would
+fix it**, never failed, so the exit code is non-zero only when something that
+could run did not. `--only` and `--skip` select steps; `--dry-run` prints the
+commands without running them.
+
+Two things the plan tells you that the results table cannot. Steps are marked
+**VOID** when the row they wrote is void under ADR 0003 decision 6 - a
+synthetic row describes the generator it was run against, and the generator has
+changed since. And the two slow steps are labelled: `11-generator-fit` searches
+generator knobs and `12-generator-probe` trains two short networks.
+
+To fetch the data first:
+
+```bash
+uv run python -m dipnet.io.download --dataset forge-16a-logs --yes
+```
+
 ## CI/CD
 
 | Trigger | Workflow | Does |
