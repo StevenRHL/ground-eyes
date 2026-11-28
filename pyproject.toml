@@ -16,6 +16,11 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "pytest>=8",
+    # The suite is 1316 tests and ran 222 s on one core, which was the largest
+    # single cost in a /work-ticket iteration and was paid again in CI. The
+    # tests are independent - every one that writes writes under `tmp_path` -
+    # so `-n auto` in addopts below splits them across cores (GE-0063).
+    "pytest-xdist>=3.6",
     "hypothesis>=6",
     "pre-commit>=3",
     # Starlette's TestClient is an httpx2 client, so the endpoint tests need
@@ -116,4 +121,10 @@ testpaths = [
     # daemon - which no CI runner job outside `images` has.
     "infra/tests",
 ]
-addopts = "--import-mode=importlib"
+# `-n auto` is pytest-xdist: one worker per core. Measured on 10 cores,
+# 1316 tests: 222 s serial, 116 s at `--dist loadfile`, 140 s at the default
+# `--dist load`. Per-test scheduling is the wrong granularity here - handing
+# out single tests re-imports modules across workers and costs more than the
+# finer balance buys - so the file is the unit. It also means a failure
+# reproduces by running that one file on its own.
+addopts = "--import-mode=importlib -n auto --dist loadfile"

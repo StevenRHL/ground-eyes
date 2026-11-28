@@ -6,16 +6,20 @@
 name: ci
 
 on:
-  # Pushes to main are covered by cd.yml, which calls this workflow - so the
-  # checks run once per merge, not twice.
-  push:
-    branches-ignore: [main]
+  # Pull requests only. A branch push used to trigger this too, but a push to a
+  # branch with an open PR fires *both* events on the same sha, and the two
+  # land in different `concurrency` groups (`refs/heads/x` against
+  # `refs/pull/N/merge`), so every commit was checked twice - the Actions
+  # minutes this file's `images` job is careful about, spent on a duplicate.
+  # Every branch here becomes a PR, and `work-ticket.md` opens it in the same
+  # step that pushes, so nothing reaches `main` unchecked. Pushes to `main`
+  # itself are covered by cd.yml, which calls this workflow.
   pull_request:
   workflow_call:
 
-# One run per ref per caller: a new push supersedes the one still running,
-# while a run reused by cd.yml or release.yml keeps its own group and is never
-# cancelled by a plain branch push.
+# One run per ref per caller: a new commit on a PR supersedes the run still
+# going on the old one, while a run reused by cd.yml or release.yml is keyed on
+# `refs/heads/main` instead and is never cancelled.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
