@@ -6,6 +6,20 @@ source of truth for scope.
 
 ## The current line of work
 
+**The definition of done was audited on 2026-11-28 (GE-0065) and stands at six
+of ten.** Met: the skeleton and CI, the week-1 data gate (on depth, not
+azimuth), the classical baseline on real data, beating that baseline on 16A,
+calibrated confidence, and the service plus viewer. Open: the generator's
+"realistic images with exact labels" (both halves measured and failing -
+GE-0062), `docker compose up` (GE-0057, no container runtime here), one command
+that reproduces every number, and the README and tag (GE-0025). Read MVP.md
+section 2 for the citation under each box, and **keep it ticked as work lands** -
+it sat ten-for-ten unticked while six were in fact met, which is how the
+release ended up queued behind a sim-to-real gap it never depended on.
+
+The order below is the science order and is unchanged; what changed is that
+shipping no longer waits on it.
+
 Backlog folders have no order in them, so this is where the order lives. As of
 **2026-11-25**, after GE-0036:
 
@@ -25,7 +39,7 @@ Backlog folders have no order in them, so this is where the order lives. As of
 | 1 | **GE-0020** pretrain on real FMI | now the only live lever on the sim-to-real gap, and it was always the other half of the pair |
 | 2 | **GE-0049** correlated noise model | the generator's own next move, opened by GE-0036's negative. An ADR before it is a run, and it carries GE-0036's five unmet criteria |
 | 3 | **GE-0034** retrain the ensemble | run once, on whichever recipe wins, rather than twice. Still waiting for a recipe worth it |
-| 4 | **GE-0024** + **GE-0025** ship v0.1.0 | the last three unchecked boxes in MVP.md's definition of done. GE-0024's deploy host needs an account, not an approval |
+| 4 | **GE-0025** ship v0.1.0 | GE-0024 is done (#59). GE-0025 is now blocked only by GE-0021, and that ticket's own first criterion allows closing it on a negative |
 | - | **GE-0040** byte-reproducible fixtures | **in flight**: the inherited fix in `7160b67` turned out to be half-broken, so it is a cherry-pick plus a defect |
 | - | **GE-0021** cross-well on 16B | blocked on locating a 16B image product, which may not exist publicly |
 | - | **GE-0037** assert the label inventory | independent of the above; protects a document rather than a number |

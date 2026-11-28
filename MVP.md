@@ -27,18 +27,85 @@ DipNet finds planar features (fractures, bed boundaries) on SLB FMI borehole ima
 
 ### Definition of done (MVP)
 
-- [ ] Repo skeleton, tickets system, agent files, CI green on `main`
-- [ ] Real FORGE FMI images load from DLIS, and expert picks overlay correctly on them
-- [ ] Classical baseline (edge detection + Hough transform) scored on real data
+**Six of ten, as audited on 2026-11-28 (GE-0065).** The box text below is
+verbatim and must stay that way; what follows each box is the evidence for a
+tick or the reason for a miss. Every figure quoted is already a row in
+`docs/results.md` - this list introduces no number of its own.
+
+- [x] Repo skeleton, tickets system, agent files, CI green on `main`
+  - GE-0001, GE-0002, GE-0003, GE-0004. `main` requires `checks` and
+    `fixture-eval` and both are green on it.
+- [x] Real FORGE FMI images load from DLIS, and expert picks overlay correctly on them
+  - The week-1 gate of section 4, passed in GE-0010: 893 of 893 published picks
+    fall inside the image, and of the 286 scorable ones the trace contrast
+    peaks at a depth shift of +0.150 m with t = +3.79, falling to nothing half
+    a metre either side. **Depth only.** The half-turn azimuth control scores
+    the same (t = -0.95) while the identical measurement recovers azimuth on
+    planted synthetic traces at t = +7.0, so this image confirms that the picks
+    are at the right depths and cannot yet confirm which way they face. See
+    `16A(78)-32 pick alignment` and `docs/pick-conventions.md`.
+- [x] Classical baseline (edge detection + Hough transform) scored on real data
+  - `05-hough-real` (F1 0.095) and `05-edge-ransac-real` (F1 0.179) on
+    16A(78)-32 at the +/-0.2 m headline tolerance, scored by the same
+    `dipnet.eval` code as the model.
 - [ ] Synthetic generator produces realistic images with exact labels
-- [ ] Trained model + sinusoid fitting beats the Hough baseline on the held-out FORGE well (pick F1 and orientation error)
-- [ ] Each pick has a confidence score; calibration is measured and reported
-- [ ] FastAPI service + viewer (image strip with fitted sinusoids, tadpole plot, stereonet)
+  - **Both halves are open, and each is a measurement rather than an opinion.**
+    The labels are not exact: GE-0041 found `bed_boundary` and
+    `conductive_fracture` are drawn pixel-identically, giving a type-accuracy
+    ceiling of 0.771 - the rest of any synthetic type accuracy is a labelling
+    defect, not model quality (`10-type-identifiability`, where
+    `bed_boundary`'s achievable recall is 0.000). And "realistic" failed its
+    first direct test: GE-0036 fitted the texture statistics to real granite and the
+    resulting network became *less* selective on real granite, marking 45.81%
+    of live pixels against 15.01% at threshold 0.5 (`12-generator-probe`).
+    GE-0058 then found that fit ran through an emission defect that clipped
+    64.8% of live synthetic pixels to one constant. GE-0062 re-fits on
+    correctly scaled strips.
+- [x] Trained model + sinusoid fitting beats the Hough baseline on the held-out FORGE well (pick F1 and orientation error)
+  - `08-real-threshold` against `05-hough-real` on 16A(78)-32 at +/-0.2 m: F1
+    **0.273 against 0.095**, orientation median **49.7 against 60.8 degrees**.
+    Held out as section 4 requires - the threshold was fitted on 16A's reserved
+    1800-1900 m fine-tune block (GE-0033) and scored on test depths.
+  - **Ticked on the two metrics the box names, and the caveat travels with it:**
+    49.7 degrees median is not a usable orientation, and the share of picks
+    within 10 degrees is 0.036 against the baseline's 0.029 - so the win is in
+    the median, not in how many picks are good enough to use. The cross-well
+    number, on the one well whose pick convention is proved, is GE-0021.
+- [x] Each pick has a confidence score; calibration is measured and reported
+  - GE-0019. Every row in `docs/results.md` carries an ECE column;
+    `08-real-threshold` reads 0.093. Confidence comes from ensemble
+    disagreement in fitted orientation (`dipnet.model.ensemble`).
+- [x] FastAPI service + viewer (image strip with fitted sinusoids, tadpole plot, stereonet)
+  - GE-0022 and GE-0023. `ge_api` serves `/health`, `/interpret`,
+    `/picks/{run_id}`, `/review`, `/image/{run_id}` and `/experts/{well}`;
+    `ge_viewer.plots` draws the image strip, tadpole, stereonet and rose
+    diagram.
 - [ ] `docker compose up` runs the whole thing locally
+  - GE-0057. The image and compose definitions are verified - statically by
+    `infra/tests`, and built and smoke-tested by `ci.yml`'s `images` job - but
+    the stack has never been brought up, because this machine has no container
+    runtime: `/Applications/Docker.app` is gone and `/usr/local/bin/docker` is
+    a dangling symlink into it. Reinstalling needs a password, which is an
+    environmental block rather than one of section 11's recorded decisions.
 - [ ] One command reproduces every reported number
+  - There are 17 scripts in `experiments/` and nothing that runs them in order.
+    Each is individually reproducible from its config and seed, which is what
+    `docs/results.md` claims and is not the same thing. Separately, three rows
+    (`07-model-synthetic`, `07-fit-and-accuracy`, `06-ensemble-test`) are void
+    under ADR 0003 decision 6 and cannot be reproduced on the committed
+    generator at all until a retrain regenerates them.
 - [ ] README with results, limitations, and a 2-minute demo video link
+  - GE-0025. The results table, the citations and the live demo URL can all be
+    written without Steven; the two-minute video is the one item in this whole
+    list that needs a person.
 
 If a target is missed, report the miss and the reason. Never quietly change a target.
+
+**Keep this list ticked as work lands.** It went ten-for-ten unticked for
+sixty-odd tickets while six of the boxes were in fact met, which made the one
+document that is supposed to show remaining scope useless for exactly that -
+and sent the backlog chasing the sim-to-real gap while the release sat behind a
+README nobody had noticed was the last thing standing.
 
 ---
 
