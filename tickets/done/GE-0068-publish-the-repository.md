@@ -29,11 +29,11 @@ pullable, and the live demo linking back to the code.
 - [x] `docs/ci-cd.md`'s open "GHCR package visibility" row is closed with what
       was actually done, and states that `infra/compose.yaml` builds locally
       rather than pulling from GHCR
-- [ ] The repository is public, secret scanning and push protection are on, and
+- [x] The repository is public, secret scanning and push protection are on, and
       the repository URL and both README CI badges return 200 to an anonymous
       request - all three were 404 before this ticket
-- [ ] The three GHCR container packages are public, or the ticket records why
-      they are not
+- [x] The three GHCR container packages are public, or the ticket records why
+      they are not - **they are not**; see "GHCR: still private" below
 
 ## Notes / handoff
 
@@ -114,12 +114,74 @@ unaffected by repository visibility - its Git integration is separate (ADR
 0004, GE-0055). Secret scanning, push protection and Dependabot alerts are free
 on public repositories. Nothing here touches PyPI.
 
-### What is left
+### Done after #70 merged
 
-The visibility flip and the two GitHub settings run **after this PR merges**,
-deliberately, so that the first thing any visitor sees is a repository that
-already has a `LICENSE`. The GHCR packages need one browser step from Steven
-(`gh auth refresh -s read:packages,write:packages`, then three per-package
-visibility toggles in the web UI) because package visibility has no REST
-endpoint; nothing in the repository is blocked by it, and `docs/ci-cd.md`
-records the state either way.
+The flip was deliberately held until the PR landed, so that the first thing any
+visitor saw was a repository that already had a `LICENSE`.
+
+```
+gh repo edit StevenRHL/ground-eyes --visibility public \
+  --accept-visibility-change-consequences
+```
+
+Verified anonymously, with the three 404s this ticket opened on:
+
+| URL | before | after |
+|---|---|---|
+| `github.com/StevenRHL/ground-eyes` | 404 | **200** |
+| `.../actions/workflows/ci.yml/badge.svg` | 404 | **200** |
+| `.../actions/workflows/nightly-eval.yml/badge.svg` | 404 | **200** |
+| `.../releases/tag/v0.1.0` | 404 | **200** |
+| `raw.githubusercontent.com/.../main/LICENSE` | 404 | **200** |
+
+`GET /repos/StevenRHL/ground-eyes/license` returns `Apache-2.0` at `LICENSE`,
+so GitHub's own detector agrees. (`gh repo view --json licenseInfo` read `null`
+for a few minutes afterwards - a stale cache, not a detection failure.)
+
+Settings turned on, all free on a public repository:
+
+- secret scanning: **enabled**
+- secret scanning push protection: **enabled** - note the field is
+  `security_and_analysis[secret_scanning_push_protection][status]`, a sibling
+  key, not nested under `secret_scanning`; the nested spelling is accepted and
+  silently does nothing
+- Dependabot vulnerability alerts: **enabled** (`PUT .../vulnerability-alerts`)
+
+Topics, so the repository is findable: `fmi`, `borehole-imaging`, `geothermal`,
+`pytorch`, `uncertainty-quantification`, `forge`, `geoscience`,
+`fracture-detection`. Homepage was already the demo.
+
+### GHCR: still private, and it needs a browser
+
+The `api`, `worker` and `viewer` packages inherited the repository's visibility
+*at first publish* and did not follow it public. Confirmed: an anonymous pull
+token for `stevenrhl/ground-eyes/api` returns **401**.
+
+Two reasons an agent cannot finish this, both recorded in `docs/ci-cd.md`:
+
+1. The CLI token's scopes are `gist, read:org, repo, user, workflow` - no
+   `read:packages`, so the packages cannot even be listed (403).
+2. Package visibility has **no REST endpoint** at all. It is a web-UI setting.
+
+For Steven, when wanted - two minutes, and nothing waits on it:
+
+```
+gh auth refresh -s read:packages,write:packages
+```
+
+then <https://github.com/users/StevenRHL/packages> -> each of the three
+packages -> *Package settings* -> *Change visibility* -> Public.
+
+**Nothing in the repository is blocked by this.** `infra/compose.yaml` builds
+the three images locally (`image: ground-eyes/api:dev`) and never pulls from
+GHCR, and `cd.yml`'s pull-back smoke test authenticates with the repository's
+own `GITHUB_TOKEN`. The only cost is that the
+`ghcr.io/stevenrhl/ground-eyes/<target>:v0.1.0` coordinates printed in the
+`v0.1.0` release notes cannot be pulled by a reader.
+
+### Still open elsewhere
+
+The 2-minute demo video is now the single remaining piece of the README box in
+MVP.md's definition of done, and it is the one item in that whole list that
+needs a person. Line 8 (`docker compose up`, GE-0057) is unrelated and still
+blocked on this machine having no container runtime.
