@@ -23,6 +23,8 @@ __all__ = [
     "Dataset",
     "Registry",
     "RegistryError",
+    "dataset_available",
+    "dataset_dir",
     "human_bytes",
     "load_registry",
     "repo_root",
@@ -218,3 +220,27 @@ def load_registry(path: Path | str = DEFAULT_REGISTRY_PATH) -> Registry:
         root=Path(str(raw["root"])),
         datasets={key: _parse_dataset(key, value) for key, value in datasets.items()},
     )
+
+
+def dataset_dir(key: str, *, registry: Registry | None = None) -> Path:
+    """Where a dataset's files are unpacked, as an absolute path.
+
+    Derived from the registry rather than hard-coded, so moving ``root`` in
+    ``configs/data.yaml`` moves every caller with it.
+    """
+    registry = registry if registry is not None else load_registry()
+    return repo_root() / registry.root / key
+
+
+def dataset_available(key: str, *, registry: Registry | None = None) -> bool:
+    """Whether a registered dataset has actually been downloaded here.
+
+    "Available" is deliberately a weak claim - a non-empty directory - because
+    the strong claim already belongs to the download script, which verifies
+    sha256. The question this answers is the cheap one a test or a run asks
+    before deciding to skip: is there anything to read at all? Datasets are
+    gitignored (ADR 0002), so on CI the answer is always no and the caller's
+    job is to skip honestly rather than to fail.
+    """
+    directory = dataset_dir(key, registry=registry)
+    return directory.is_dir() and any(directory.iterdir())

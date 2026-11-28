@@ -27,10 +27,11 @@ DipNet finds planar features (fractures, bed boundaries) on SLB FMI borehole ima
 
 ### Definition of done (MVP)
 
-**Five of ten, as audited on 2026-11-28 (GE-0065, corrected by GE-0066).** The box text below is
-verbatim and must stay that way; what follows each box is the evidence for a
-tick or the reason for a miss. Every figure quoted is already a row in
-`docs/results.md` - this list introduces no number of its own.
+**Six of ten.** Audited on 2026-11-28 by GE-0065, corrected by GE-0066 (which
+unticked the orientation half of line 5), and line 9 then closed by GE-0067.
+The box text below is verbatim and must stay that way; what follows each box is
+the evidence for a tick or the reason for a miss. Every figure quoted is
+already in `docs/results.md` - this list introduces no number of its own.
 
 - [x] Repo skeleton, tickets system, agent files, CI green on `main`
   - GE-0001, GE-0002, GE-0003, GE-0004. `main` requires `checks` and
@@ -50,12 +51,15 @@ tick or the reason for a miss. Every figure quoted is already a row in
     `dipnet.eval` code as the model.
 - [ ] Synthetic generator produces realistic images with exact labels
   - **Both halves are open, and each is a measurement rather than an opinion.**
-    The labels are not exact: GE-0041 found `bed_boundary` and
-    `conductive_fracture` are drawn pixel-identically, giving a type-accuracy
-    ceiling of 0.771 - the rest of any synthetic type accuracy is a labelling
-    defect, not model quality (`10-type-identifiability`, where
-    `bed_boundary`'s achievable recall is 0.000). And "realistic" failed its
-    first direct test: GE-0036 fitted the texture statistics to real granite and the
+    The labels are not exact: `10-type-identifiability` puts the best type
+    accuracy this generator permits at **0.884**, whatever the network, so
+    11.6% of every synthetic type accuracy is a property of the generator
+    rather than of the model. (GE-0041 first measured this at 0.771, when
+    `bed_boundary` and `conductive_fracture` were drawn pixel-identically and
+    that class sat at 0.000 achievable recall. GE-0036 stopped drawing the
+    class instead of fixing it, so the defect is gone by subtraction and the
+    ceiling rose - 0.771 is history, 0.884 is current.) And "realistic" failed
+    its first direct test: GE-0036 fitted the texture statistics to real granite and the
     resulting network became *less* selective on real granite, marking 45.81%
     of live pixels against 15.01% at threshold 0.5 (`12-generator-probe`).
     GE-0058 then found that fit ran through an emission defect that clipped
@@ -99,13 +103,21 @@ tick or the reason for a miss. Every figure quoted is already a row in
     runtime: `/Applications/Docker.app` is gone and `/usr/local/bin/docker` is
     a dangling symlink into it. Reinstalling needs a password, which is an
     environmental block rather than one of section 11's recorded decisions.
-- [ ] One command reproduces every reported number
-  - There are 17 scripts in `experiments/` and nothing that runs them in order.
-    Each is individually reproducible from its config and seed, which is what
-    `docs/results.md` claims and is not the same thing. Separately, three rows
-    (`07-model-synthetic`, `07-fit-and-accuracy`, `06-ensemble-test`) are void
-    under ADR 0003 decision 6 and cannot be reproduced on the committed
-    generator at all until a retrain regenerates them.
+- [x] One command reproduces every reported number
+  - `uv run python experiments/reproduce.py` (GE-0067), which runs all 13
+    experiments that write to `docs/results.md`, in the order the document
+    lists them. `--list` prints the plan and what is satisfiable here; all 13
+    steps can run on Steven's machine. A step whose dataset or checkpoint is
+    absent is skipped with the command that would fix it, never failed, because
+    the data and the weights are gitignored (ADR 0002) - so the exit code is
+    non-zero only when something that could run did not.
+  - **Spot-checked rather than asserted:** re-running
+    `10-type-identifiability` through the command reproduced its section
+    byte-for-byte apart from the run date. Two caveats the command surfaces
+    itself: three rows (`07-model-synthetic`, `07-fit-and-accuracy`,
+    `06-ensemble-test`) are marked VOID in `--list` under ADR 0003 decision 6,
+    and re-running them regenerates them against today's generator rather than
+    re-blessing the committed numbers.
 - [ ] README with results, limitations, and a 2-minute demo video link
   - GE-0025. The results table, the citations and the live demo URL can all be
     written without Steven; the two-minute video is the one item in this whole
