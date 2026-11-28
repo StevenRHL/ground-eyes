@@ -13,9 +13,13 @@ only well whose pick convention is proved, get a real-data orientation number
 that means something.
 
 ## Acceptance criteria
-- [ ] An FMI image product for 16B located and registered in
+- [x] An FMI image product for 16B located and registered in
       `configs/data.yaml` + `data/MANIFEST.md`, or the search written up as a
-      negative result and this ticket closed on that
+      negative result and this ticket closed on that - **located**, GE-0066,
+      see the handoff below
+- [ ] One of the registered archives fetched and proved to contain a readable
+      image: which one holds a 360-column processed deliverable is still
+      unverified, because the landing page lists no inner filenames
 - [ ] Experiment 6: tune on 16A, test on all of 16B
 - [ ] Orientation scored against 16B's published true orientations, which is
       the one real-well orientation number this project can honestly report
@@ -28,12 +32,31 @@ GE-0036, where it has a measured sim-to-real gap to be ablated against instead
 of being a list of knobs with no target. It also no longer has to wait behind
 this ticket's data problem, which is the real reason to split them:
 
-**Blocked on data, not on work.** The only 16B file in hand is the DIPS LAS
-(`Univ of Utah Forge 16B-78-32 TBFMI T3 TOH 6252-10914 DIPS Mar25 REV.las`) -
-expert picks, no image. `docs/results.md` records it plainly: "There is no
-overlay for 16B". So step one is data archaeology across GDR submission 1727
-and its neighbours, and it may come back empty. Nothing else in the ticket can
-start until it resolves.
+**No longer blocked on data: the archaeology came back positive (GE-0066,
+2026-11-28).** The image was never in submission 1727 - that publishes the
+reinterpreted dip log and nothing else, which is why looking there kept
+failing. It is in **GDR submission 1531, "Well 16B(78)-32 Logs from
+Schlumberger Technologies"** (May & Jones, 2023, DOI 10.15121/2001059, CC BY
+4.0), now registered as `forge-16b-logs` in `configs/data.yaml` and
+`data/MANIFEST.md`. Three candidate archives:
+
+| archive | size | why |
+|---|---|---|
+| `Log halfway down tangent at 8585 ft.zip` | 1.81 GB | **try first** - the only one under the 2 GB guardrail, and 6254-8585 ft overlaps the picks by about 710 m |
+| `Processed FMI and UBI.zip` | 9.07 GB | most likely to hold a 360-column processed image like 16A's; over the guardrail, so a recorded decision |
+| `Log though the end of build at 6938 ft.zip` | 2.05 GB | fallback: overlaps the picks by only about 210 m |
+
+**What is still unverified, and do not assume it.** No `sha256` is recorded and
+nothing has been downloaded: the landing page does not list inner filenames, so
+*which* archive contains a readable image DLIS is unknown. Expect 16A's shape -
+there the processed deliverable was a zip within a zip and the file that
+unpacked directly was the raw button log, which has no azimuth axis at all
+(`dipnet.io.forge`). Budget for that nesting rather than being surprised by it.
+
+**Scheduled after v0.1.0.** GE-0066 removed this ticket from GE-0025's
+`depends_on`: the definition of done never made cross-well a release gate, and
+the dependency was only holding the release behind this archaeology. The
+orientation row lands in v0.2.0.
 
 **Why it is worth the archaeology.** 16B publishes both an apparent and a true
 orientation for every pick, which is what let `docs/pick-conventions.md` prove

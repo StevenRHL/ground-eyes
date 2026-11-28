@@ -121,3 +121,44 @@ datasets:
       size_bytes: 437720
       sha256: 9d309eb59b8071cab44e66ac56dc6ffe73040be0d04ddf7fa4452c1792e2f93b
       required: true
+  forge-16b-logs:
+    title: 'Utah FORGE: Well 16B(78)-32 Logs from Schlumberger Technologies'
+    well: 16B(78)-32
+    use: Candidate FMI image product for the cross-well test set (GE-0021)
+    licence: CC BY 4.0
+    doi: 10.15121/2001059
+    landing_page: https://gdr.openei.org/submissions/1531
+    citation: 'May, D., & Jones, D. (2023). Utah FORGE: Well 16B(78)-32 Logs from Schlumberger
+      Technologies [Data set]. Geothermal Data Repository. Energy and Geoscience Institute at the
+      University of Utah. https://doi.org/10.15121/2001059'
+    # Registered by GE-0066, downloaded by nobody yet - every `sha256` here is
+    # null and every file is optional, because the question GE-0021 asked was
+    # whether a 16B image exists at all. It does, in this submission, which is
+    # not the one the picks come from (1727 publishes the dip log only). Which
+    # archive holds a readable image DLIS is still unverified: the landing page
+    # does not list inner filenames, and on 16A the processed deliverable turned
+    # out to be a zip within a zip. Expect the same shape here.
+    files:
+    - name: Log halfway down tangent at 8585 ft.zip
+      description: 'FMI and UBI logs to 8585 ft. **The one to try first**: it is the only
+        candidate under the 2 GB guardrail, and 6254-8585 ft overlaps the picks by about
+        710 m of hole - more than enough for a cross-well row.'
+      url: https://gdr.openei.org/files/1531/Log halfway down tangent at 8585 ft.zip
+      size_bytes: 1810000000
+      sha256: null
+      required: false
+    - name: Processed FMI and UBI.zip
+      description: 'Processed FMI and UBI deliverables. Most likely to hold a 360-column
+        processed image like 16A''s, and the largest file here - over the 2 GB guardrail, so
+        fetching it is a recorded decision (MVP.md section 11).'
+      url: https://gdr.openei.org/files/1531/Processed FMI and UBI.zip
+      size_bytes: 9070000000
+      sha256: null
+      required: false
+    - name: Log though the end of build at 6938 ft.zip
+      description: 'FMI and UBI logs to 6938 ft (the landing page spells "though"). Overlaps
+        the picks by only about 210 m, so it is the fallback rather than the target.'
+      url: https://gdr.openei.org/files/1531/Log though the end of build at 6938 ft.zip
+      size_bytes: 2050000000
+      sha256: null
+      required: false

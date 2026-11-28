@@ -27,7 +27,7 @@ DipNet finds planar features (fractures, bed boundaries) on SLB FMI borehole ima
 
 ### Definition of done (MVP)
 
-**Six of ten, as audited on 2026-11-28 (GE-0065).** The box text below is
+**Five of ten, as audited on 2026-11-28 (GE-0065, corrected by GE-0066).** The box text below is
 verbatim and must stay that way; what follows each box is the evidence for a
 tick or the reason for a miss. Every figure quoted is already a row in
 `docs/results.md` - this list introduces no number of its own.
@@ -61,16 +61,28 @@ tick or the reason for a miss. Every figure quoted is already a row in
     GE-0058 then found that fit ran through an emission defect that clipped
     64.8% of live synthetic pixels to one constant. GE-0062 re-fits on
     correctly scaled strips.
-- [x] Trained model + sinusoid fitting beats the Hough baseline on the held-out FORGE well (pick F1 and orientation error)
-  - `08-real-threshold` against `05-hough-real` on 16A(78)-32 at +/-0.2 m: F1
-    **0.273 against 0.095**, orientation median **49.7 against 60.8 degrees**.
-    Held out as section 4 requires - the threshold was fitted on 16A's reserved
-    1800-1900 m fine-tune block (GE-0033) and scored on test depths.
-  - **Ticked on the two metrics the box names, and the caveat travels with it:**
-    49.7 degrees median is not a usable orientation, and the share of picks
-    within 10 degrees is 0.036 against the baseline's 0.029 - so the win is in
-    the median, not in how many picks are good enough to use. The cross-well
-    number, on the one well whose pick convention is proved, is GE-0021.
+- [ ] Trained model + sinusoid fitting beats the Hough baseline on the held-out FORGE well (pick F1 and orientation error)
+  - **Pick F1: met.** `08-real-threshold` against `05-hough-real` on
+    16A(78)-32 at +/-0.2 m, F1 **0.273 against 0.095**. Held out as section 4
+    requires - the threshold was fitted on 16A's reserved 1800-1900 m fine-tune
+    block (GE-0033) and scored on test depths.
+  - **Orientation error: not met, and not measurable on this well.** The
+    medians do favour the model (49.7 against 60.8 degrees), but GE-0026 swept
+    every candidate reading of 16A's image azimuth axis - three references,
+    both handednesses, all 360 offsets, two kernels - and none clears the
+    thresholds. The picks have no shared opinion about which way the image
+    faces (best mean resultant 0.114, Rayleigh p = 0.02, against 0.059 expected
+    from no information at all), while the same sweep recovers a planted +73
+    degrees on synthetic strips. So `16A(78)-32 image azimuth reference` ends:
+    *"no orientation may be reported as validated against the image."* Both
+    numbers sit in an unestablished frame, 49.7 degrees is near chance, and the
+    share within 10 degrees is 0.036 against 0.029 - the comparison is
+    relative-only and this box cannot be ticked on it.
+  - **The route to it exists and is now registered.** 16B(78)-32 is the only
+    FORGE well publishing both apparent and true orientations, so it is the one
+    real-data orientation number this project can honestly report, and GE-0066
+    located its image product - GDR submission 1531, not the 1727 the picks
+    come from. GE-0021 carries the experiment, scheduled after v0.1.0.
 - [x] Each pick has a confidence score; calibration is measured and reported
   - GE-0019. Every row in `docs/results.md` carries an ECE column;
     `08-real-threshold` reads 0.093. Confidence comes from ensemble
@@ -102,7 +114,7 @@ tick or the reason for a miss. Every figure quoted is already a row in
 If a target is missed, report the miss and the reason. Never quietly change a target.
 
 **Keep this list ticked as work lands.** It went ten-for-ten unticked for
-sixty-odd tickets while six of the boxes were in fact met, which made the one
+sixty-odd tickets while five of the boxes were in fact met, which made the one
 document that is supposed to show remaining scope useless for exactly that -
 and sent the backlog chasing the sim-to-real gap while the release sat behind a
 README nobody had noticed was the last thing standing.

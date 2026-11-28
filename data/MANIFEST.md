@@ -103,6 +103,26 @@ and prints the result rather than assuming it is intact. Record digests with
 | `Univ of Utah Forge 16B-78-32 TBFMI T3 TOH 6252-10914 DIPS Mar25 REV.las` | 437.72 kB | yes | `9d309eb59b8071cab44e66ac56dc6ffe73040be0d04ddf7fa4452c1792e2f93b` | Reinterpreted Thrubit FMI dip picks, LAS format |
 
 
+## Utah FORGE: Well 16B(78)-32 Logs from Schlumberger Technologies
+
+- **Key:** `forge-16b-logs`
+- **Well:** 16B(78)-32
+- **Use:** Candidate FMI image product for the cross-well test set (GE-0021)
+- **Licence:** CC BY 4.0
+- **Source:** https://gdr.openei.org/submissions/1531
+- **DOI:** https://doi.org/10.15121/2001059
+
+**Citation**
+
+> May, D., & Jones, D. (2023). Utah FORGE: Well 16B(78)-32 Logs from Schlumberger Technologies [Data set]. Geothermal Data Repository. Energy and Geoscience Institute at the University of Utah. https://doi.org/10.15121/2001059
+
+| File | Size | Required | sha256 | Contents |
+|---|---|---|---|---|
+| `Log halfway down tangent at 8585 ft.zip` | 1.81 GB | optional | not recorded | FMI and UBI logs to 8585 ft. **The one to try first**: it is the only candidate under the 2 GB guardrail, and 6254-8585 ft overlaps the picks by about 710 m of hole - more than enough for a cross-well row. |
+| `Processed FMI and UBI.zip` | 9.07 GB | optional | not recorded | Processed FMI and UBI deliverables. Most likely to hold a 360-column processed image like 16A's, and the largest file here - over the 2 GB guardrail, so fetching it is a recorded decision (MVP.md section 11). |
+| `Log though the end of build at 6938 ft.zip` | 2.05 GB | optional | not recorded | FMI and UBI logs to 6938 ft (the landing page spells "though"). Overlaps the picks by only about 210 m, so it is the fallback rather than the target. |
+
+
 ## Test fixtures
 
 CI never downloads anything, so a small excerpt of each published file is

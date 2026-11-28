@@ -6,19 +6,39 @@ source of truth for scope.
 
 ## The current line of work
 
-**The definition of done was audited on 2026-11-28 (GE-0065) and stands at six
-of ten.** Met: the skeleton and CI, the week-1 data gate (on depth, not
-azimuth), the classical baseline on real data, beating that baseline on 16A,
-calibrated confidence, and the service plus viewer. Open: the generator's
-"realistic images with exact labels" (both halves measured and failing -
-GE-0062), `docker compose up` (GE-0057, no container runtime here), one command
-that reproduces every number, and the README and tag (GE-0025). Read MVP.md
-section 2 for the citation under each box, and **keep it ticked as work lands** -
-it sat ten-for-ten unticked while six were in fact met, which is how the
-release ended up queued behind a sim-to-real gap it never depended on.
+**The definition of done was audited on 2026-11-28 (GE-0065, corrected by
+GE-0066) and stands at five of ten.** Met: the skeleton and CI, the week-1 data
+gate (on depth, not azimuth), the classical baseline on real data, calibrated
+confidence, and the service plus viewer. Open: beating the baseline (**F1 yes,
+orientation not measurable on 16A** - see below), the generator's "realistic
+images with exact labels" (both halves measured and failing - GE-0062),
+`docker compose up` (GE-0057, no container runtime here), one command that
+reproduces every number, and the README and tag (GE-0025). Read MVP.md section
+2 for the citation under each box, and **keep it ticked as work lands** - it sat
+ten-for-ten unticked while five were in fact met, which is how the release
+ended up queued behind a sim-to-real gap it never depended on.
 
-The order below is the science order and is unchanged; what changed is that
-shipping no longer waits on it.
+**Two findings from 2026-11-28 reshaped the top of the order.**
+
+*The orientation half of the headline cannot be ticked on 16A, and GE-0065
+briefly did.* The medians favour the model (49.7 against 60.8 degrees) but
+GE-0026 could not establish the image's azimuth reference against any of 4320
+candidates, and the picks carry no shared azimuthal opinion, so both numbers
+sit in an unestablished frame near chance. `docs/results.md` already said it -
+"no orientation may be reported as validated against the image" - and GE-0066
+corrected the tick. The README must report F1 as a result and orientation as a
+limitation.
+
+*The 16B image exists, and the search had been looking in the wrong
+submission.* It is not in 1727 (dip log only) but in **GDR 1531**, now
+registered as `forge-16b-logs`. So GE-0021 is live work, not a dead end - and
+because 16B is the only FORGE well publishing true orientations, it is the only
+route to the number the box above wants. It is scheduled **after** the tag, and
+GE-0066 removed it from GE-0025's `depends_on` so that shipping no longer waits
+on a 1.8 GB download and a training run.
+
+The science order below is unchanged; what changed is that shipping no longer
+waits on any of it.
 
 Backlog folders have no order in them, so this is where the order lives. As of
 **2026-11-25**, after GE-0036:
@@ -41,7 +61,7 @@ Backlog folders have no order in them, so this is where the order lives. As of
 | 3 | **GE-0034** retrain the ensemble | run once, on whichever recipe wins, rather than twice. Still waiting for a recipe worth it |
 | 4 | **GE-0025** ship v0.1.0 | GE-0024 is done (#59). GE-0025 is now blocked only by GE-0021, and that ticket's own first criterion allows closing it on a negative |
 | - | **GE-0040** byte-reproducible fixtures | **in flight**: the inherited fix in `7160b67` turned out to be half-broken, so it is a cherry-pick plus a defect |
-| - | **GE-0021** cross-well on 16B | blocked on locating a 16B image product, which may not exist publicly |
+| 5 | **GE-0021** cross-well on 16B | **unblocked** (GE-0066): the image is in GDR 1531, not 1727. The only route to a validated real-data orientation number. After the tag |
 | - | **GE-0037** assert the label inventory | independent of the above; protects a document rather than a number |
 | - | **GE-0038** fitter gates on a real mask | opened by GE-0033; best run *after* a better mask exists, not before |
 
