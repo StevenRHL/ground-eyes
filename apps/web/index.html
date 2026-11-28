@@ -175,9 +175,17 @@
   <p>
     Live interpretation — uploading a DLIS, queueing a run, reviewing picks against a live API — is
     the local stack, not this page. A FastAPI service, a background worker and a Streamlit viewer
-    come up together:
+    come up together, from a clone of
+    <a href="https://github.com/StevenRHL/ground-eyes">the repository</a>:
   </p>
-  <pre class="cmd"><code>docker compose -f infra/compose.yaml up --build</code></pre>
+  <pre class="cmd"><code>git clone https://github.com/StevenRHL/ground-eyes
+cd ground-eyes
+docker compose -f infra/compose.yaml up --build</code></pre>
+  <p class="fine">
+    The compose file builds the three images locally, so no registry login is needed. Every number
+    on this page is reproducible from that clone with
+    <code>uv run python experiments/reproduce.py</code>.
+  </p>
 </section>
 
 </main>
@@ -186,6 +194,11 @@
   <div class="wrap">
     <p>
       Ground Eyes · DipNet v1 · <span id="footer-checkpoint"></span>
+    </p>
+    <p>
+      Code, tickets and every reported number:
+      <a href="https://github.com/StevenRHL/ground-eyes">github.com/StevenRHL/ground-eyes</a>
+      · Apache-2.0
     </p>
     <p class="fine">
       Built from synthetic training data and tested on public FORGE FMI. Never a claim to beat

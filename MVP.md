@@ -133,6 +133,12 @@ already in `docs/results.md` - this list introduces no number of its own.
   - GE-0025. The results table, the citations and the live demo URL can all be
     written without Steven; the two-minute video is the one item in this whole
     list that needs a person.
+  - **The repository itself is now public** (GE-0068), Apache-2.0 for the code
+    with the FORGE data's CC BY 4.0 attribution in `NOTICE`. Until then the
+    README was a document only its author could read: the repository URL and
+    both CI badges returned 404 to anyone else, which made "an open benchmark on
+    public SLB FMI data" a claim nobody could check. The video is now the single
+    remaining piece of this box.
 
 If a target is missed, report the miss and the reason. Never quietly change a target.
 

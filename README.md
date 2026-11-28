@@ -191,3 +191,21 @@ runs the stack locally. Full detail, including what still needs a person, is in
 
 Scope, structure and the definition of done are in [`MVP.md`](MVP.md). Work is
 tracked as files in [`tickets/`](tickets/README.md).
+
+## Licence
+
+The **code** is [Apache-2.0](LICENSE). The **data** is not this project's to
+licence: the FORGE datasets are CC BY 4.0 and belong to the Utah FORGE project,
+and none of them is rehosted here - the pipeline downloads the originals and
+`data/` stays out of git (ADR 0002).
+
+A handful of small cropped derivatives *are* committed, because CI has to run
+without the real data and the demo has to serve pre-rendered pictures: the
+`.npz` image windows and pick excerpts in `modules/dipnet/tests/fixtures/`, the
+strips under `apps/web/data/`, and the figures in `docs/figures/`. Each is CC BY
+4.0 like its source and attributed in [`NOTICE`](NOTICE), with sizes, checksums
+and source URLs in [`data/MANIFEST.md`](data/MANIFEST.md).
+
+FMI is a mark of Schlumberger/SLB. This project is not affiliated with or
+endorsed by SLB, and is not a comparison against commercial interpretation
+software.
