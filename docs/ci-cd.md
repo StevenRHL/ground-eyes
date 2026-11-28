@@ -5,9 +5,9 @@ the gate; the other three call it rather than repeating its steps, so nothing
 is published that has not passed exactly what a pull request passes.
 
 ```
-push to a branch ──► ci.yml        checks · fixture gate
-open a PR ─────────► ci.yml        checks · fixture gate · image builds
+open a PR / push to it ──► ci.yml  checks · fixture gate · image builds
 merge to main ─────► cd.yml ──► ci.yml ──► push images to GHCR   (deploy hook: unused)
+             │                            (skipped when the merge is docs/tickets only)
              └─────► Vercel ──► ground-eyes.vercel.app  (apps/web/, its own Git integration)
 tag v* ────────────► release.yml ──► version check ──► ci.yml ──► images · wheels · release
 03:00 Sydney ──────► nightly-eval.yml   score the fixtures against configs/nightly.yaml
@@ -17,14 +17,21 @@ tag v* ────────────► release.yml ──► version che
 
 | Trigger | Runs |
 |---|---|
-| push to any branch except `main` | `checks`, `fixture-eval` |
-| pull request | `checks`, `fixture-eval`, `images` |
+| pull request, and every push to one | `checks`, `fixture-eval`, `images` |
 | called by `cd.yml` / `release.yml` | `checks`, `fixture-eval` (the caller builds the images itself) |
 
-Pushes to `main` are deliberately *not* a trigger: `cd.yml` calls this
-workflow on the merge commit, so the checks run once per merge instead of
-twice. In a reusable run `github.workflow` is the caller's name, which is how
-the `images` job knows to stand aside.
+**A bare branch push is deliberately not a trigger** (GE-0063). It used to be,
+and a push to a branch with an open PR therefore fired *both* events on the
+same sha. They land in different `concurrency` groups — `refs/heads/<branch>`
+against `refs/pull/<n>/merge` — so neither cancelled the other and every commit
+was checked twice. Every branch here becomes a PR, and `work-ticket.md` opens
+it in the same step that pushes, so nothing reaches `main` unchecked; the only
+gap is a branch deliberately kept PR-less, which by definition cannot merge.
+
+Pushes to `main` are not a trigger either: `cd.yml` calls this workflow on the
+merge commit, so the checks run once per merge instead of twice. In a reusable
+run `github.workflow` is the caller's name, which is how the `images` job knows
+to stand aside.
 
 - **`checks`** — `uv sync --locked`, `ruff check`, `ruff format --check`,
   `mypy`, `pytest`, `tickets/validate_tickets.py`. `--locked` means a
@@ -61,6 +68,17 @@ the `images` job knows to stand aside.
 
 `workflow_dispatch` runs the same thing by hand, with a `deploy` input to skip
 the hook.
+
+**A merge that changes only `tickets/**`, `docs/**` or any `.md` does not run
+this workflow at all** (GE-0063). Every ticket ends with a
+`GE-XXXX: move ticket to done` commit renaming one Markdown file, and that was
+spending 6 to 12 minutes on a second full CI run plus three image builds to
+republish images byte-identical to the ones already in GHCR. `paths-ignore`
+skips a push only when *every* changed file matches, so a merge that touches
+code still publishes normally. Nothing is left unverified: the content passed
+`checks` and `fixture-eval` on the PR, and branch protection's `strict` keeps
+that PR up to date with `main`. Use `workflow_dispatch` to republish by hand if
+a docs-only merge ever needs it.
 
 **Why the stack is not hosted as containers.** Three structural reasons, none
 of them tunable: `apps/viewer` is Streamlit and needs a process that stays

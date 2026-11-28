@@ -305,8 +305,8 @@ Commit messages and PR titles start with the ticket ID: `GE-0007: parse FMI imag
 ### CI/CD
 | Trigger | Workflow | Does |
 |---|---|---|
-| Push / PR | `ci.yml` | ruff, type check, pytest (changed modules), ticket frontmatter check, Docker build check |
-| Merge to `main` | `cd.yml` | Build and push images to GitHub Container Registry, which `infra/compose.yaml` and CI pull. The public demo is **not** deployed from here: Vercel serves `apps/web/` through its own Git integration, with no secret and no deploy step (ADR 0004) |
+| PR, and every push to one | `ci.yml` | ruff, type check, pytest (changed modules), ticket frontmatter check, Docker build check. A bare branch push is not a trigger: with both events on, every sha was checked twice (GE-0063) |
+| Merge to `main` | `cd.yml` | Build and push images to GitHub Container Registry, which `infra/compose.yaml` and CI pull. Skipped when the merge changes only `tickets/`, `docs/` or Markdown, which would otherwise republish identical images (GE-0063). The public demo is **not** deployed from here: Vercel serves `apps/web/` through its own Git integration, with no secret and no deploy step (ADR 0004) |
 | Nightly | `nightly-eval.yml` | Run a small DipNet eval on a FORGE sample; post scores; fail if they drop past a threshold |
 | Tag `v*` | `release.yml` | Changelog, versioned images, model card |
 

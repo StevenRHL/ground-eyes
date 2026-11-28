@@ -94,9 +94,11 @@ uv run ruff check . && uv run ruff format --check . \
   && uv run python tickets/validate_tickets.py
 ```
 
-Run the **full** suite once, here, at the end. It is 501 tests and about 204
-seconds - the largest single cost in the iteration. While iterating on code,
-run only the test files you are touching (`uv run pytest tests/path -q`).
+Run the **full** suite once, here, at the end. It is 1316 tests and about 116
+seconds on 10 cores - `pytest-xdist` runs it at `-n auto` from `addopts`, so
+there is no flag to remember (GE-0063 measured 222 s before that). While
+iterating on code, run only the test files you are touching
+(`uv run pytest tests/path -q`).
 
 ## 6. Hand off and open the PR
 

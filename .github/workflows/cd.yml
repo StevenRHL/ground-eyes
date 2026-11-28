@@ -9,6 +9,19 @@ name: cd
 on:
   push:
     branches: [main]
+    # Every ticket ends with a `GE-XXXX: move ticket to done` commit that
+    # renames one Markdown file, and that was triggering the whole cycle -
+    # verify (a second full CI run), then build and publish three images -
+    # for 6 to 12 minutes, to republish images identical to the ones already
+    # in the registry. `paths-ignore` skips a push only when *every* changed
+    # file matches, so a merge that touches code still publishes; and the
+    # content was already verified on the PR, which branch protection keeps
+    # up to date with `main` via `strict`. Tag builds go through release.yml
+    # and are unaffected.
+    paths-ignore:
+      - "tickets/**"
+      - "docs/**"
+      - "**.md"
   workflow_dispatch:
     inputs:
       deploy:
