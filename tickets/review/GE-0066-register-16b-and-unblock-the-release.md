@@ -15,22 +15,22 @@ may not be reported as validated. Register the data, correct the tick, and take
 GE-0021 out of the release's dependency chain so shipping stops waiting on it.
 
 ## Acceptance criteria
-- [ ] `forge-16b-logs` registered in `configs/data.yaml` with title, well,
+- [x] `forge-16b-logs` registered in `configs/data.yaml` with title, well,
       licence, DOI and citation, and `data/MANIFEST.md` regenerated from it by
       `dipnet.io.manifest` rather than edited by hand
-- [ ] Every registered file carries `sha256: null` and `required: false`,
+- [x] Every registered file carries `sha256: null` and `required: false`,
       because nothing has been downloaded and which archive holds a readable
       image is unverified
-- [ ] MVP.md's "beats the Hough baseline" box **unticked**, with pick F1
+- [x] MVP.md's "beats the Hough baseline" box **unticked**, with pick F1
       recorded as met and orientation recorded as not measurable on 16A, citing
       GE-0026's sweep
-- [ ] The audit count corrected everywhere it appears (MVP.md,
+- [x] The audit count corrected everywhere it appears (MVP.md,
       `tickets/README.md`)
-- [ ] `GE-0025.depends_on` no longer names GE-0021, with the decision recorded
+- [x] `GE-0025.depends_on` no longer names GE-0021, with the decision recorded
       in GE-0025's own notes per MVP.md section 11
-- [ ] GE-0021's notes replaced: it is unblocked, the submission named, and what
+- [x] GE-0021's notes replaced: it is unblocked, the submission named, and what
       is still unverified stated
-- [ ] `uv run pytest`, `ruff`, `mypy`, `validate_tickets.py` green
+- [x] `uv run pytest`, `ruff`, `mypy`, `validate_tickets.py` green
 
 ## Notes / handoff
 
