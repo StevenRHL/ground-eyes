@@ -2,6 +2,14 @@
 name = "ground-eyes"
 version = "0.1.0"
 description = "Borehole image pixels to field decisions, with uncertainty carried throughout."
+readme = "README.md"
+license = "Apache-2.0"
+# The only pyproject that can name these: they sit beside it. A member's
+# `license-files` would match nothing, because uv builds each member's wheel
+# from its own sdist and a path outside the member directory cannot enter one,
+# so the members declare the SPDX expression alone (GE-0068).
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Steven Laksono", email = "stevenrhlaksono@gmail.com" }]
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "ge-contract",
@@ -34,6 +42,10 @@ dev = [
     # experiments/build_proposal.py renders the program proposal (GE-0039).
     "python-docx>=1.1",
 ]
+
+[project.urls]
+Homepage = "https://ground-eyes.vercel.app"
+Repository = "https://github.com/StevenRHL/ground-eyes"
 
 [tool.uv]
 package = false

@@ -2,6 +2,7 @@
 name = "dipnet"
 version = "0.1.0"
 description = "Fracture and bedding picks on FMI borehole images."
+license = "Apache-2.0"
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "certifi>=2026.10.23",

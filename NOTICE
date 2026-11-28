@@ -1,0 +1,71 @@
+Ground Eyes
+Copyright 2026 Steven Laksono
+
+This product includes software developed by Steven Laksono.
+
+Licensed under the Apache License, Version 2.0. See LICENSE for the full text.
+
+
+-------------------------------------------------------------------------------
+Third-party data: US DOE Utah FORGE (CC BY 4.0)
+-------------------------------------------------------------------------------
+
+The Apache License above covers the **code** in this repository. It does not
+cover the subsurface data, which belongs to the Utah FORGE project and is
+licensed separately.
+
+No FORGE dataset is rehosted here. The pipeline downloads the originals from the
+Geothermal Data Repository, and `data/` is kept out of git (ADR 0002). What *is*
+committed is a small number of cropped, derived artefacts, because CI must run
+without the real data and the public demo must serve pre-rendered pictures:
+
+  - modules/dipnet/tests/fixtures/16a_image_window.npz
+    modules/dipnet/tests/fixtures/5832_image_window.npz
+        cropped FMI image windows, a few MB each
+
+  - modules/dipnet/tests/fixtures/16a_picks_sample.xlsx
+    modules/dipnet/tests/fixtures/16a_window_picks.xlsx
+    modules/dipnet/tests/fixtures/16b_picks_head.las
+        short excerpts of the published expert pick logs
+
+  - apps/web/data/run-*/strip.png
+    docs/figures/*.png
+        rendered image strips and figures produced from the above
+
+Every one of those is a derivative of the deliverables cited below, is licensed
+CC BY 4.0 like its source, and carries that attribution through this file.
+Per-file sizes, checksums and source URLs are in data/MANIFEST.md, which is
+generated from configs/data.yaml and is the authoritative ledger.
+
+Attribution, as CC BY 4.0 requires:
+
+  Nash, G., & Moore, J. (2017). Utah FORGE: Well 58-32 Schlumberger FMI Logs
+  DLIS and XML files [Data set]. Geothermal Data Repository. Energy and
+  Geoscience Institute at the University of Utah.
+  https://doi.org/10.15121/1464529
+
+  Handwerger, D. (2024). Utah FORGE: Updated FMI Fracture Log from Well
+  16A(78)-32 [Data set]. Geothermal Data Repository. Energy and Geoscience
+  Institute at the University of Utah. https://doi.org/10.15121/2339498
+
+  Gilmour, B., Wooden, J., Pulka, F., Rose, B., Barker, C., & Borchardt, E.
+  (2021). Utah FORGE: Well 16A(78)-32 Logs [Data set]. Geothermal Data
+  Repository. Energy and Geoscience Institute at the University of Utah.
+  https://doi.org/10.15121/1777912
+
+  Wray, A., & Hamilton, D. (2023). Utah FORGE: Well 16B(78)-32 Reinterpretation
+  of Thrubit FMI Log [Data set]. Geothermal Data Repository. Energy and
+  Geoscience Institute at the University of Utah.
+  https://gdr.openei.org/submissions/1727
+
+  May, D., & Jones, D. (2023). Utah FORGE: Well 16B(78)-32 Logs from
+  Schlumberger Technologies [Data set]. Geothermal Data Repository. Energy and
+  Geoscience Institute at the University of Utah.
+  https://doi.org/10.15121/2001059
+
+Utah FORGE is funded by the US Department of Energy. Geothermal Data Repository
+content is CC BY 4.0 unless noted otherwise.
+
+FMI is a mark of Schlumberger/SLB. This project is not affiliated with,
+endorsed by or a comparison against SLB or any commercial interpretation
+software; it is an open benchmark on public data.
