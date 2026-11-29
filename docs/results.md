@@ -1614,3 +1614,135 @@ short runs whose purpose is a comparison, and both are labelled
 ![Generator probe](figures/generator-probe.png)
 
 _Run 2026-11-27._
+
+### 58-32 pick alignment and azimuth reference
+
+The GE-0010 depth gate and the GE-0026 azimuth sweep, run unchanged on a well
+GE-0071 put an image under (`experiments/14_well_alignment.py`).
+
+**What was measured.** 2312 of the 2312 published
+picks fall inside the image; 1459 have a stated contrast and a dip in
+the scored range and were scored for depth, and 1459 for azimuth,
+on the terms of `configs/alignment.yaml` and `configs/azimuth.yaml`.
+
+| quantity | value |
+|---|---|
+| picks scored | 1459 |
+| fitted depth shift | +0.000 m |
+| shifts within one standard error of the peak | -0.010 to +0.020 m |
+| mean trace contrast at that shift | +0.0108 +/- 0.0021 |
+| mean trace contrast at zero shift | +0.0108 |
+| t (contrast vs no alignment) | +5.15 |
+| t (contrast vs half-turn control) | +1.13 |
+| trace tolerance | +/- 5 mm |
+
+**Depth: the gate passes.** The contrast peaks at a shift of +0.000 m (t = +5.1 against no alignment, bar +3.0); every shift from -0.010 to +0.020 m scores within one standard error of the peak. Zero is inside it, so no shift is applied.
+
+| frame | handedness | kernel | peak offset (deg) | t at peak | t vs half turn | t held out (each half) | pick agreement | Rayleigh p | clears |
+|---|---|---|---|---|---|---|---|---|---|
+| north | clockwise | boxcar | +359 | +62.3 | +56.4 | +41.9 / +46.3 | 0.600 | 0.000 | yes |
+| north | clockwise | matched | +359 | +33.3 | +31.2 | +23.3 / +23.8 | 0.293 | 0.000 | yes |
+| highside | clockwise | boxcar | +101 | +22.1 | +19.7 | +14.6 / +16.2 | 0.322 | 0.000 | yes |
+| north | counterclockwise | boxcar | +192 | +15.8 | +11.7 | +10.6 / +10.8 | 0.223 | 0.000 | yes |
+| highside | counterclockwise | boxcar | +257 | +11.1 | +8.1 | +7.2 / +7.4 | 0.154 | 0.000 | yes |
+| highside | clockwise | matched | +103 | +9.9 | +9.0 | +6.3 / +6.9 | 0.170 | 0.000 | yes |
+| tool | clockwise | boxcar | +2 | +9.5 | +5.9 | +6.0 / +6.6 | 0.087 | 0.000 | yes |
+| north | counterclockwise | matched | +192 | +6.2 | +4.1 | +3.6 / +4.5 | 0.124 | 0.000 | yes |
+| tool | clockwise | matched | +2 | +6.2 | +4.3 | +3.4 / +4.7 | 0.042 | 0.077 | no |
+| tool | counterclockwise | boxcar | +121 | +8.2 | +2.1 | +2.7 / +6.0 | 0.039 | 0.106 | no |
+| tool | counterclockwise | matched | +123 | +4.6 | +1.8 | +1.9 / +1.4 | 0.019 | 0.575 | no |
+| highside | counterclockwise | matched | +326 | +4.8 | +1.7 | +0.7 / +2.1 | 0.095 | 0.000 | no |
+
+**Azimuth: established - north, clockwise, +359 deg.** Turning every sinusoid half a turn - which keeps each depth it passes through and destroys only which way it faces - changes the score by t = +1.1 under the reader's default axis. `AzimuthReport.winner` returns nothing here, because several candidates clear; it was written for 16A, where none did. The three checks below separate an axis written two ways, or a weaker wrong one that still lands near each trace, from a real disagreement, and all three pass:
+
+1. **Kernel agreement - yes.** The top candidate,
+   north, clockwise, +359 deg (boxcar), has its matched twin at
+   +359 deg, t = +33.3
+   (bar: clears, within 5 deg).
+2. **Handedness - unambiguous.** The best
+   counterclockwise-handed candidate reaches
+   t = +15.8 against the top's
+   +62.3 (bar: at most half).
+3. **Every other clearing frame - ruled out.**
+   Equivalent at 90% of picks within 10 deg, or beaten
+   pick by pick at the held-out bar of t = +2.0:
+
+| other clearing candidate | its t at peak | top minus it, paired t | same axis at share of picks | verdict |
+|---|---|---|---|---|
+| highside, clockwise, +101 deg | +22.1 | +36.4 | 0.24 | beaten pick by pick |
+| tool, clockwise, +2 deg | +9.5 | +45.6 | 0.10 | beaten pick by pick |
+
+So on this well an orientation error is a measurement, which on 16A it could not be.
+
+**What its picks may label: pixel.** Full sinusoid masks: depth and facing are both established.
+This is what GE-0074 reads when it turns picks into training targets.
+
+![58-32 alignment](figures/well-alignment-58-32.png)
+
+_Run 2026-11-29._
+
+### 16B(78)-32 pick alignment and azimuth reference
+
+The GE-0010 depth gate and the GE-0026 azimuth sweep, run unchanged on a well
+GE-0071 put an image under (`experiments/14_well_alignment.py`).
+
+**What was measured.** 2087 of the 2087 published
+picks fall inside the image; 437 have a stated contrast and a dip in
+the scored range and were scored for depth, and 437 for azimuth,
+on the terms of `configs/alignment.yaml` and `configs/azimuth.yaml`.
+
+| quantity | value |
+|---|---|
+| picks scored | 437 |
+| fitted depth shift | +0.000 m |
+| shifts within one standard error of the peak | +0.000 to +0.010 m |
+| mean trace contrast at that shift | +0.2094 +/- 0.0059 |
+| mean trace contrast at zero shift | +0.2094 |
+| t (contrast vs no alignment) | +35.26 |
+| t (contrast vs half-turn control) | +29.49 |
+| trace tolerance | +/- 5 mm |
+
+**Depth: the gate passes.** The contrast peaks at a shift of +0.000 m (t = +35.3 against no alignment, bar +3.0); every shift from +0.000 to +0.010 m scores within one standard error of the peak. Zero is inside it, so no shift is applied.
+
+| frame | handedness | kernel | peak offset (deg) | t at peak | t vs half turn | t held out (each half) | pick agreement | Rayleigh p | clears |
+|---|---|---|---|---|---|---|---|---|---|
+| highside | clockwise | boxcar | +1 | +35.2 | +29.5 | +23.6 / +26.2 | 0.675 | 0.000 | yes |
+| tool | clockwise | boxcar | +31 | +34.9 | +29.4 | +23.5 / +25.9 | 0.676 | 0.000 | yes |
+| north | clockwise | boxcar | +98 | +27.5 | +23.7 | +17.9 / +20.3 | 0.641 | 0.000 | yes |
+| highside | clockwise | matched | +0 | +15.8 | +12.9 | +11.4 / +11.1 | 0.329 | 0.000 | yes |
+| highside | counterclockwise | boxcar | +194 | +16.7 | +4.1 | +10.6 / +12.7 | 0.141 | 0.000 | yes |
+| tool | counterclockwise | boxcar | +223 | +16.6 | +4.2 | +10.5 / +12.5 | 0.142 | 0.000 | yes |
+| tool | clockwise | matched | +31 | +15.3 | +13.0 | +10.0 / +10.2 | 0.341 | 0.000 | yes |
+| north | counterclockwise | boxcar | +287 | +15.6 | +1.2 | +8.6 / +11.9 | 0.067 | 0.140 | no |
+| north | clockwise | matched | +94 | +11.2 | +9.3 | +8.3 / +7.2 | 0.313 | 0.000 | yes |
+| tool | counterclockwise | matched | +235 | +6.2 | +3.8 | +3.6 / +4.2 | 0.103 | 0.010 | yes |
+| highside | counterclockwise | matched | +205 | +6.3 | +4.1 | +3.3 / +3.9 | 0.117 | 0.002 | yes |
+| north | counterclockwise | matched | +287 | +6.2 | +2.4 | +3.0 / +4.6 | 0.120 | 0.002 | yes |
+
+**Azimuth: established - highside, clockwise, +1 deg.** Turning every sinusoid half a turn - which keeps each depth it passes through and destroys only which way it faces - changes the score by t = +29.5 under the reader's default axis. `AzimuthReport.winner` returns nothing here, because several candidates clear; it was written for 16A, where none did. The three checks below separate an axis written two ways, or a weaker wrong one that still lands near each trace, from a real disagreement, and all three pass:
+
+1. **Kernel agreement - yes.** The top candidate,
+   highside, clockwise, +1 deg (boxcar), has its matched twin at
+   +0 deg, t = +15.8
+   (bar: clears, within 5 deg).
+2. **Handedness - unambiguous.** The best
+   counterclockwise-handed candidate reaches
+   t = +16.7 against the top's
+   +35.2 (bar: at most half).
+3. **Every other clearing frame - ruled out.**
+   Equivalent at 90% of picks within 10 deg, or beaten
+   pick by pick at the held-out bar of t = +2.0:
+
+| other clearing candidate | its t at peak | top minus it, paired t | same axis at share of picks | verdict |
+|---|---|---|---|---|
+| tool, clockwise, +31 deg | +34.9 | +2.7 | 1.00 | the same axis written another way |
+| north, clockwise, +98 deg | +27.5 | +11.5 | 0.38 | beaten pick by pick |
+
+So on this well an orientation error is a measurement, which on 16A it could not be.
+
+**What its picks may label: pixel.** Full sinusoid masks: depth and facing are both established.
+This is what GE-0074 reads when it turns picks into training targets.
+
+![16B(78)-32 alignment](figures/well-alignment-16b-78--32.png)
+
+_Run 2026-11-29._
