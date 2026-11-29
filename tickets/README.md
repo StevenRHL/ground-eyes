@@ -6,6 +6,25 @@ source of truth for scope.
 
 ## The current line of work
 
+**After real-label training (2026-11-30).** GE-0069 to GE-0075 put a model
+fine-tuned on 58-32's expert picks at F1 0.563 and orientation median 25.3 deg
+cross-well on 16B, against Hough's 0.225 and 40.9 deg. The order now is: make
+that number trustworthy, then improve it, then ship it.
+
+| # | Ticket | Why here |
+|---|---|---|
+| A1 | **GE-0076** recalibrate the fine-tuned model | 16B ECE rose to 0.393; served confidences must be probabilities |
+| A2 | **GE-0021** stereonet comparison and geo-advisor review | closes the cross-well ticket |
+| A3 | **GE-0077** re-run 09 and 12 under the polarity fix | leaves only `06-ensemble-test` stale |
+| B1 | **GE-0078** down-weight unpicked background | experts miss fractures; one-variable comparison |
+| B2 | **GE-0079** depth-only supervision from 16A | uses 893 picks the unknown axis kept out; ADR 0006 |
+| B3 | **GE-0034** real-label ensemble (rescoped) | measured uncertainty; replaces row 06; unblocks GE-0056 |
+| C1 | **GE-0080** serve the fine-tuned model | API, worker and demo still read the synthetic checkpoint |
+| - | GE-0057, GE-0025 video | Steven only (Docker reinstall, screen recording); not blocking |
+| - | GE-0062, GE-0020 | deprioritised: real labels now carry more signal than synthetic realism |
+
+Tag v0.1.0 after GE-0080. Everything below this table is the earlier history.
+
 **The definition of done was audited on 2026-11-28 (GE-0065, corrected by
 GE-0066) and stands at six of ten.** Met: the skeleton and CI, the week-1 data
 gate (on depth, not azimuth), the classical baseline on real data, calibrated

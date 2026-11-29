@@ -1,42 +1,42 @@
 ---
 id: GE-0034
-title: Retrain the ensemble on the GE-0031 recipe and re-record experiment 6
+title: Retrain the ensemble on the real-label recipe and re-record experiment 6 on 16B
 module: dipnet
 owner: ml-engineer
 priority: high
-depends_on: [GE-0031]
+depends_on: [GE-0076, GE-0079]
 branch: ge-0034-retrain-the-ensemble
 ---
 ## Goal
-Replace the ensemble members, which were trained at 2,000 steps and read at an
-untuned threshold, with members trained the way GE-0031 established, and
-re-record the real-16A row they produce.
+Replace the stale synthetic-only ensemble with three members fine-tuned on
+real labels, so the uncertainty the product reports is measured across
+members rather than read off one network, and re-record experiment 6 on 16B.
 
 ## Acceptance criteria
-- [ ] Three members trained from seeds 0, 1 and 2 on the committed
-      `configs/train.yaml`, each keeping its own best-on-validation checkpoint
-      and its own swept threshold
-- [ ] `experiments/06_ensemble_calibration.py` re-run and recorded, replacing
-      the stale `06-ensemble-test` row in `docs/results.md`
-- [ ] Each member read at its own threshold, not one value across the ensemble
-      (`Ensemble.member_thresholds`, already built in GE-0031)
-- [ ] The **real** runs read `configs/predict.yaml`'s real-domain threshold
-      rather than each member's synthetic one (GE-0033), and the row says which
-      value it used
-- [ ] The type accuracy is quoted **with the threshold it was read at**, because
-      GE-0035 measured the dominant class changing with the cut on one
-      checkpoint (see below)
-- [ ] The type accuracy is quoted against the generator's **identifiability
-      ceiling** from GE-0041, or this ticket waits for it - part of the gap
-      between the reported number and 1.0 is a labelling defect in the
-      generator, not the network
-- [ ] The calibration still fitted on the fine-tune block alone, and the review
-      curve still reported on test blocks the calibrator never saw
+- [ ] Three members fine-tuned from seeds 0, 1 and 2 on the winning real-label
+      recipe (GE-0074, plus GE-0078 and GE-0079 where they won on validation),
+      each under its own checkpoint name
+- [ ] Each member keeps its own best step and its own pick-F1 threshold, both
+      chosen on 58-32's validation block (`Ensemble.member_thresholds`)
+- [ ] The ensemble's calibration fitted on 58-32's validation block alone
+      (GE-0076's step), never on 16B or 16A
+- [ ] `experiments/06_ensemble_calibration.py` re-run on 16B and recorded,
+      replacing the stale `06-ensemble-test` row, with the thresholds it used
+      stated in the row's note
 - [ ] Experiment 7 of MVP.md section 6.6 (review savings) restated against the
       new numbers, including whether the confidence now *orders* picks
+- [ ] The stale-rows notice in `docs/results.md` for `06-ensemble-test` removed
 - [ ] `uv run pytest`, `ruff`, `mypy` green
 
 ## Notes / handoff
+**Rescoped on 2026-11-30.** The original ticket retrained synthetic-only
+members on `configs/train.yaml` and scored them on 16A. GE-0074 and GE-0075
+made that recipe the losing one: the real-label model scores F1 0.563 on 16B
+against 0.426 for the synthetic model, and 16B is the only well where
+orientation is a measurement. Retraining the old recipe would re-record a row
+nobody would quote. The history below is kept as the record of why the old
+row is stale; its numbers describe the synthetic recipe. Unblocks GE-0056.
+
 Split out of GE-0031 rather than done inside it, so that a finished ticket did
 not sit in `doing/` for 4.5 hours of GPU while GE-0032 and GE-0033 waited on
 it. It was never in GE-0031's acceptance criteria.

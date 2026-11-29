@@ -4,7 +4,7 @@ title: Cross-well test on 16B, experiments 3 and 6
 module: dipnet
 owner: ml-engineer
 priority: high
-depends_on: [GE-0015, GE-0019]
+depends_on: [GE-0015, GE-0019, GE-0076]
 branch: ge-0021-cross-well
 ---
 ## Goal
@@ -31,6 +31,8 @@ that means something.
 - [ ] Rows and figures in `docs/results.md`; reviewed by `geo-advisor`
 
 ## Notes / handoff
+**Plan for what is left (2026-11-30).** Stereonet: fine-tuned picks against expert picks on 16B with `ge_viewer.plots`' stereonet, plus a set-clustering count, mean pole per set and angular difference between matched sets. Then `geo-advisor` reviews the `16-*` rows and figures. Runs after GE-0076 so the figures carry calibrated confidence.
+
 **GE-0070 to GE-0075 delivered most of this ticket** (2026-11-30): 16B's
 image fetched (GE-0071), its axis established (GE-0072), experiment 6 and the
 orientation number recorded (GE-0075). **Left:** the stereonet fracture-set
