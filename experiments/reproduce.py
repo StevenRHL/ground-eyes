@@ -101,6 +101,16 @@ PLAN: Final = (
         note="the negative that keeps 16A orientation out of the headline",
     ),
     Step(
+        name="well-alignment",
+        script="14_well_alignment.py",
+        writes=(
+            "sections: 58-32 pick alignment and azimuth reference, "
+            "16B(78)-32 pick alignment and azimuth reference"
+        ),
+        datasets=("forge-58-32-fmi", "forge-16b-logs", "forge-16b-picks"),
+        note="the same two gates on the wells GE-0071 put an image under; decides label use",
+    ),
+    Step(
         name="depth-tolerance",
         script="03_depth_tolerance.py",
         writes="section: depth matching tolerance",

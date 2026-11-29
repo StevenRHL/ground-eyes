@@ -200,7 +200,12 @@ class TestMain:
             "run",
             lambda *args, **kwargs: type("R", (), {"returncode": 1})(),
         )
-        monkeypatch.setattr(reproduce, "PLAN", (reproduce.PLAN[9],))
+        # A step needing no checkpoint, chosen by that property rather than by
+        # position: CI has no weights, so a step that needs them is skipped and
+        # never reaches the failing subprocess, and an index goes stale the
+        # moment a step is inserted (GE-0072 did exactly that).
+        runnable = next(step for step in reproduce.PLAN if not step.checkpoints)
+        monkeypatch.setattr(reproduce, "PLAN", (runnable,))
         assert reproduce.main([]) == 1
         out = capsys.readouterr().out
         assert "FAILED" in out
