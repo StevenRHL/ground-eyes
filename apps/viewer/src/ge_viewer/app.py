@@ -20,7 +20,9 @@ is why there is so little of it.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Final
 
 import streamlit as st
@@ -32,8 +34,28 @@ from ge_viewer.client import DEFAULT_BASE_URL, ApiError, GroundEyesClient, Strip
 DEFAULT_WELL: Final = "16A(78)-32"
 API_URL_ENV: Final = "GE_API_URL"
 DECISIONS: Final = ("accept", "edit", "reject")
+# `ge_worker.jobs.JobStatus.finished`, spelt as the strings the API sends.
+FINISHED: Final = frozenset({"done", "failed"})
+
+# How long `await_run` watches a queued run before handing the page back.
+#
+# `POST /interpret` answers 202 with a run number, so the first `GET /picks`
+# after it almost always reads `queued` - a window of real 16A takes seconds,
+# not milliseconds. Rendering that first answer drew "0 pick(s)" and an empty
+# tadpole for a run that was about to produce forty, which reads as a model
+# that found nothing rather than one that has not finished. The timeout is a
+# ceiling, not an expectation: the page comes back with whatever the last poll
+# said.
+#
+# Comments rather than attribute docstrings for the reason QUEUE_SIZE carries:
+# a bare module-level string is page content in this file.
+RUN_POLL_INTERVAL_S: Final = 0.5
+RUN_POLL_TIMEOUT_S: Final = 180.0
+# Picks shown in the review queue at once. A reviewer works a screen at a time.
+# A comment rather than an attribute docstring: this file is the Streamlit
+# entrypoint, and `st.magic` renders a bare module-level string as page
+# content - it appeared above `st.title` on every load.
 QUEUE_SIZE: Final = 25
-"""Picks shown in the review queue at once. A reviewer works a screen at a time."""
 
 
 def sorted_for_review(records: list[UncertaintyRecord]) -> list[UncertaintyRecord]:
@@ -75,6 +97,39 @@ def api_base_url(environ: Mapping[str, str]) -> str:
     return environ.get(API_URL_ENV, "").strip() or DEFAULT_BASE_URL
 
 
+@dataclass(frozen=True, slots=True)
+class Clock:
+    """The two time calls :func:`await_run` makes, so a test can pass fake ones."""
+
+    sleep: Callable[[float], None] = time.sleep
+    now: Callable[[], float] = time.monotonic
+
+
+def await_run(
+    client: GroundEyesClient,
+    run_id: str,
+    *,
+    timeout_s: float = RUN_POLL_TIMEOUT_S,
+    interval_s: float = RUN_POLL_INTERVAL_S,
+    clock: Clock = Clock(),
+) -> tuple[str, list[UncertaintyRecord]]:
+    """Poll ``GET /picks`` until the run finishes, or until ``timeout_s``.
+
+    Returns whatever the last poll said, finished or not, so the caller renders
+    the run's real state rather than deciding one.
+    """
+    status, picks = client.picks(run_id)
+    if status in FINISHED:
+        return status, picks
+    deadline = clock.now() + timeout_s
+    while clock.now() < deadline:
+        clock.sleep(interval_s)
+        status, picks = client.picks(run_id)
+        if status in FINISHED:
+            break
+    return status, picks
+
+
 def main() -> None:  # pragma: no cover - the Streamlit glue
     st.set_page_config(page_title="Ground Eyes", layout="wide")
     st.title("Ground Eyes")
@@ -102,15 +157,21 @@ def main() -> None:  # pragma: no cover - the Streamlit glue
         stop = st.session_state.get("md_stop", 3231.0)
         try:
             run_id = client.interpret(well, md_start_m=start, md_stop_m=stop)
+            st.session_state["queued_run"] = run_id
             st.sidebar.info(f"queued as {run_id}")
         except ApiError as error:
             st.sidebar.error(str(error))
+    # The Run box is empty on a fresh script run, so without this a reload -
+    # which is what someone does when a page looks stuck - would throw away the
+    # run they just queued and send them back to the empty state.
+    run_id = run_id or str(st.session_state.get("queued_run", ""))
     if not run_id:
         st.info("Enter a run number, or queue an interval from the sidebar.")
         return
 
     try:
-        status, picks = client.picks(run_id)
+        with st.spinner(f"Run {run_id} is working..."):
+            status, picks = await_run(client, run_id)
     except ApiError as error:
         st.error(str(error))
         return
@@ -123,6 +184,17 @@ def main() -> None:  # pragma: no cover - the Streamlit glue
     depths = [record.where.md_m for record in picks]
     experts = client.experts(well, md_start_m=min(depths), md_stop_m=max(depths)) if depths else []
 
+    _figures(client, run_id, picks, experts)
+    _review_queue(client, run_id, picks)
+
+
+def _figures(
+    client: GroundEyesClient,
+    run_id: str,
+    picks: list[UncertaintyRecord],
+    experts: list[UncertaintyRecord],
+) -> None:  # pragma: no cover - the Streamlit glue
+    """The four views of a run, in the two-row layout GE-0023 specified."""
     strip_column, tadpole_column = st.columns([3, 2])
     with strip_column:
         try:
@@ -137,8 +209,6 @@ def main() -> None:  # pragma: no cover - the Streamlit glue
         st.pyplot(plots.stereonet(picks, experts), use_container_width=True)
     with right:
         st.pyplot(plots.rose_diagram(picks, experts), use_container_width=True)
-
-    _review_queue(client, run_id, picks)
 
 
 def _review_queue(

@@ -169,6 +169,19 @@ const LABELS = {
   "13-fitter-gates": "DipNet, fitter gates measured",
 };
 
+// Rows that chose something on the blocks they then scored. `docs/results.md`
+// says of `08-real-threshold`: "This is an in-sample fit, not a test score" -
+// it swept its threshold on the 47 reserved adaptation blocks and scored those
+// same blocks, and `13-fitter-gates` reads the same run. They carry the
+// highest F1 in the table, over a different depth interval and a different
+// pick count from the three test rows, so a table that sets them side by side
+// unmarked invites exactly the comparison README.md refuses to make.
+//
+// An explicit list, like LABELS, rather than a rule inferred from the numbers:
+// which runs held out their test blocks is a fact about the experiments, not
+// something a page should guess from a column.
+const IN_SAMPLE = new Set(["08-real-threshold", "13-fitter-gates"]);
+
 function metric(value, places = 3) {
   return value === null || value === undefined ? null : value.toFixed(places);
 }
@@ -198,10 +211,19 @@ function renderResults() {
 
   for (const [name, row] of Object.entries(state.results)) {
     const tr = document.createElement("tr");
+    const inSample = IN_SAMPLE.has(name);
     if (row.well !== "synthetic") tr.className = "is-real";
+    if (inSample) tr.className = `${tr.className} is-in-sample`.trim();
 
     const label = document.createElement("td");
     label.textContent = LABELS[name] || name;
+    if (inSample) {
+      const tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = "in-sample";
+      tag.title = "Scored on the same blocks it was fitted on, not on the test blocks.";
+      label.append(" ", tag);
+    }
     tr.append(label);
 
     const well = document.createElement("td");

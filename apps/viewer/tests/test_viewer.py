@@ -20,6 +20,7 @@ these run in CI with no API and no borehole.
 
 from __future__ import annotations
 
+import ast
 import base64
 import io
 import json
@@ -31,8 +32,8 @@ import httpx2
 import numpy as np
 import pytest
 from ge_contract import DipPickValue, UncertaintyRecord, Where
-from ge_viewer import plots
-from ge_viewer.app import api_base_url, sorted_for_review
+from ge_viewer import app, plots
+from ge_viewer.app import Clock, api_base_url, await_run, sorted_for_review
 from ge_viewer.client import (
     DEFAULT_BASE_URL,
     TRANSPORT_ERROR,
@@ -103,6 +104,94 @@ class TestReviewOrdering:
         picks = [record(100.0, confidence=0.9), record(101.0, confidence=0.1)]
         sorted_for_review(picks)
         assert [r.where.md_m for r in picks] == [100.0, 101.0]
+
+
+class TestTheEntrypointPrintsNothingByAccident:
+    """`st.magic` renders a bare module-level string as page content.
+
+    An attribute docstring - the repository's usual way of documenting a
+    constant - is one of those, so in this one file it draws itself above
+    `st.title`. `QUEUE_SIZE`'s did, until it was seen on the running page.
+    """
+
+    def test_no_module_level_string_sits_below_the_docstring(self) -> None:
+        module = ast.parse(Path(app.__file__).read_text(encoding="utf-8"))
+        stray = [
+            node.lineno
+            for index, node in enumerate(module.body)
+            if index > 0
+            and isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ]
+        assert stray == [], f"these would render on the page: lines {stray}"
+
+
+class TestAwaitRun:
+    """`POST /interpret` answers 202, so the first `GET /picks` reads `queued`.
+
+    Rendering that first answer drew "0 pick(s)" and an empty tadpole for a run
+    that was seconds from producing forty, which is why this waits.
+    """
+
+    class _Client:
+        """Just enough of :class:`GroundEyesClient` for the polling loop."""
+
+        def __init__(self, answers: list[tuple[str, list[UncertaintyRecord]]]) -> None:
+            self.answers = answers
+            self.calls = 0
+
+        def picks(self, run_id: str) -> tuple[str, list[UncertaintyRecord]]:
+            self.calls += 1
+            return self.answers[min(self.calls - 1, len(self.answers) - 1)]
+
+    @staticmethod
+    def _clock(slept: list[float], ticks: Iterator[float]) -> Clock:
+        return Clock(sleep=slept.append, now=lambda: next(ticks))
+
+    def test_a_finished_run_is_not_polled_twice(self) -> None:
+        client = self._Client([("done", [record(100.0)])])
+        slept: list[float] = []
+        status, picks = await_run(
+            client,  # type: ignore[arg-type]
+            "r",
+            clock=self._clock(slept, iter([0.0] * 10)),
+        )
+        assert (status, len(picks), client.calls, slept) == ("done", 1, 1, [])
+
+    def test_it_waits_for_a_queued_run_to_finish(self) -> None:
+        client = self._Client(
+            [("queued", []), ("running", []), ("done", [record(100.0), record(101.0)])]
+        )
+        slept: list[float] = []
+        status, picks = await_run(
+            client,  # type: ignore[arg-type]
+            "r",
+            interval_s=0.25,
+            clock=self._clock(slept, iter([0.0, 0.0, 0.0, 0.0, 0.0])),
+        )
+        assert (status, len(picks), client.calls) == ("done", 2, 3)
+        assert slept == [0.25, 0.25]
+
+    def test_a_failed_run_ends_the_wait(self) -> None:
+        client = self._Client([("queued", []), ("failed", [])])
+        status, _ = await_run(
+            client,  # type: ignore[arg-type]
+            "r",
+            clock=self._clock([], iter([0.0] * 10)),
+        )
+        assert (status, client.calls) == ("failed", 2)
+
+    def test_the_timeout_hands_back_the_last_answer_rather_than_hanging(self) -> None:
+        client = self._Client([("running", [])])
+        # now(): deadline is read at 0, then 0 (in), then 99 (past the deadline).
+        status, picks = await_run(
+            client,  # type: ignore[arg-type]
+            "r",
+            timeout_s=1.0,
+            clock=self._clock([], iter([0.0, 0.0, 99.0])),
+        )
+        assert (status, picks, client.calls) == ("running", [], 2)
 
 
 class TestTraceAgreesWithDipnet:
