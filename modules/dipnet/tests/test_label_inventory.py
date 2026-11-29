@@ -24,10 +24,10 @@ from collections import Counter
 from dataclasses import dataclass
 
 import pytest
-from dipnet.io.picks import WELL_16A, WELL_16B, PickTable, load_picks
+from dipnet.io.picks import WELL_16A, WELL_16B, WELL_5832, PickTable, load_picks
 from dipnet.io.registry import repo_root
 
-from .conftest import requires_16a, requires_16b
+from .conftest import requires_16a, requires_16b, requires_5832
 
 CONVENTIONS_PATH = repo_root() / "docs" / "pick-conventions.md"
 
@@ -36,7 +36,7 @@ TABLE_HEADER = "| Published label | Well | Count | DipNet class |"
 EXCLUDED = "excluded"
 """What the document's "DipNet class" column says for a label that is dropped."""
 
-WELLS = {"16A": WELL_16A, "16B": WELL_16B}
+WELLS = {"16A": WELL_16A, "16B": WELL_16B, "58-32": WELL_5832}
 
 _ROW = re.compile(
     r"^\|\s*`(?P<label>[^`]+)`\s*\|\s*(?P<well>\S+)\s*\|\s*(?P<count>[\d,]+)\s*\|\s*"
@@ -57,7 +57,12 @@ class Published:
     @property
     def key(self) -> str:
         """Normalised the way `dipnet.io.picks._map_label` normalises."""
-        return " ".join(self.label.split()).lower()
+        return _normalise(self.label)
+
+
+def _normalise(label: str) -> str:
+    """As `dipnet.io.picks._map_label` reads a label: underscores are spaces."""
+    return " ".join(label.replace("_", " ").split()).lower()
 
 
 def published_rows() -> tuple[Published, ...]:
@@ -90,7 +95,7 @@ def rows_for(well: str) -> tuple[Published, ...]:
 
 def counted(table: PickTable) -> Counter[str]:
     """Included picks per published label, normalised like the loader's map."""
-    return Counter(" ".join(pick.label.split()).lower() for pick in table)
+    return Counter(_normalise(pick.label) for pick in table)
 
 
 class TestTheDocumentParses:
@@ -99,8 +104,8 @@ class TestTheDocumentParses:
     def test_the_table_was_found(self) -> None:
         assert ROWS, f"no class-mapping table in {CONVENTIONS_PATH.name}"
 
-    def test_both_wells_appear(self) -> None:
-        assert {row.well for row in ROWS} == {WELL_16A, WELL_16B}
+    def test_every_loaded_well_appears(self) -> None:
+        assert {row.well for row in ROWS} == {WELL_16A, WELL_16B, WELL_5832}
 
     def test_it_holds_both_mapped_and_excluded_labels(self) -> None:
         """The claim being protected is about exclusions, so one must be there."""
@@ -118,6 +123,11 @@ def table_16b() -> PickTable:
     return load_picks(WELL_16B)
 
 
+@pytest.fixture(scope="module")
+def table_5832() -> PickTable:
+    return load_picks(WELL_5832)
+
+
 @requires_16a
 class TestWell16A:
     @pytest.fixture(autouse=True)
@@ -132,7 +142,7 @@ class TestWell16A:
             assert seen[row.key] == row.count, f"{row.label}: document says {row.count}"
 
     def test_every_label_maps_to_the_class_the_document_states(self, table: PickTable) -> None:
-        by_key = {" ".join(pick.label.split()).lower(): pick for pick in table}
+        by_key = {_normalise(pick.label): pick for pick in table}
         for row in rows_for(WELL_16A):
             if row.mapped is None:
                 continue
@@ -164,7 +174,7 @@ class TestWell16B:
             assert seen[row.key] == row.count, f"{row.label}: document says {row.count}"
 
     def test_every_label_maps_to_the_class_the_document_states(self, table: PickTable) -> None:
-        by_key = {" ".join(pick.label.split()).lower(): pick for pick in table}
+        by_key = {_normalise(pick.label): pick for pick in table}
         for row in rows_for(WELL_16B):
             if row.mapped is None:
                 continue
@@ -180,8 +190,48 @@ class TestWell16B:
         assert len(table) + sum(table.excluded.values()) == published
 
 
-class TestNeitherWellHasBedding:
-    """The caveat `docs/results.md` carries on every row, asserted once."""
+@requires_5832
+class TestWell5832:
+    @pytest.fixture(autouse=True)
+    def table(self, table_5832: PickTable) -> PickTable:
+        return table_5832
 
-    def test_no_published_label_maps_to_bed_boundary(self) -> None:
-        assert all(row.mapped != "bed_boundary" for row in ROWS)
+    def test_every_published_count_matches_the_loader(self, table: PickTable) -> None:
+        seen = counted(table)
+        for row in rows_for(WELL_5832):
+            if row.mapped is None:
+                continue
+            assert seen[row.key] == row.count, f"{row.label}: document says {row.count}"
+
+    def test_every_label_maps_to_the_class_the_document_states(self, table: PickTable) -> None:
+        by_key = {_normalise(pick.label): pick for pick in table}
+        for row in rows_for(WELL_5832):
+            if row.mapped is None:
+                continue
+            assert by_key[row.key].feature_type == row.mapped
+
+    def test_exclusions_are_counted_by_name(self, table: PickTable) -> None:
+        """`MicroFault` and `Fault`: reported, never silently dropped."""
+        expected = {row.label: row.count for row in rows_for(WELL_5832) if row.mapped is None}
+        assert expected, "58-32 should publish at least one excluded label"
+        assert table.excluded == expected
+
+    def test_the_counts_account_for_every_row_in_the_log(self, table: PickTable) -> None:
+        published = sum(row.count for row in rows_for(WELL_5832))
+        assert len(table) + sum(table.excluded.values()) == published
+
+
+class TestOnlyTheSedimentCoverHasBedding:
+    """The caveat `docs/results.md` carries on every row, asserted once.
+
+    It holds for the two scored wells. 58-32 publishes the only real
+    bed-boundary picks, and that is asserted too so the caveat cannot quietly
+    be widened back to every well.
+    """
+
+    def test_no_label_on_the_scored_wells_maps_to_bed_boundary(self) -> None:
+        scored = (row for row in ROWS if row.well in (WELL_16A, WELL_16B))
+        assert all(row.mapped != "bed_boundary" for row in scored)
+
+    def test_5832_publishes_bed_boundaries(self) -> None:
+        assert any(row.mapped == "bed_boundary" for row in rows_for(WELL_5832))

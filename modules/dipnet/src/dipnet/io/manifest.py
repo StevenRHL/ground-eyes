@@ -78,6 +78,13 @@ CI_FIXTURES: Final = (
         "The 16B pick log's full header plus its first nine data rows. "
         "Regenerate with `uv run python -m dipnet.io.fixtures`.",
     ),
+    (
+        "modules/dipnet/tests/fixtures/5832_picks_sample.las",
+        "forge-58-32-fmi",
+        "The 58-32 first-run dip log's full header plus the first data row of "
+        "each of its seven published labels. Regenerate with "
+        "`uv run python -m dipnet.io.fixtures`.",
+    ),
 )
 """Small excerpts committed so CI can test the loaders without the full datasets.
 

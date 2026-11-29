@@ -26,6 +26,7 @@ without the real data and the public demo must serve pre-rendered pictures:
   - modules/dipnet/tests/fixtures/16a_picks_sample.xlsx
     modules/dipnet/tests/fixtures/16a_window_picks.xlsx
     modules/dipnet/tests/fixtures/16b_picks_head.las
+    modules/dipnet/tests/fixtures/5832_picks_sample.las
         short excerpts of the published expert pick logs
 
   - apps/web/data/run-*/strip.png

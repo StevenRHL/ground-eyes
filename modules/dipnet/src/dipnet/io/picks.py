@@ -1,9 +1,9 @@
-"""Expert fracture picks for wells 16A(78)-32 and 16B(78)-32, in one typed table.
+"""Expert picks for wells 16A(78)-32, 16B(78)-32 and 58-32, in one typed table.
 
-These are the published interpretations DipNet is scored against (MVP.md
-section 4). The two wells ship in different formats by different authors, so
-this module's job is to land them in one shape, with one explicit mapping from
-their labels to DipNet's four classes.
+These are the published interpretations DipNet is scored and trained against
+(MVP.md section 4). The wells ship in different formats by different authors,
+so this module's job is to land them in one shape, with one explicit mapping
+from their labels to DipNet's four classes.
 
 Conventions, established empirically and recorded in
 ``docs/pick-conventions.md``:
@@ -13,9 +13,11 @@ Conventions, established empirically and recorded in
 * ``azimuth_deg`` is the **true dip azimuth** (direction of steepest descent,
   clockwise from north), matching :mod:`dipnet.geometry`.
 * ``dip_deg`` is **true dip** from horizontal, corrected for hole deviation.
-* For 16B the published apparent dip and azimuth (relative to the borehole axis
-  and measured clockwise from highside) are kept as well, because that is what
-  a feature's trace on the unrolled image actually shows.
+* For 16B and 58-32 the published apparent dip and azimuth (relative to the
+  borehole axis and measured clockwise from highside) are kept as well, because
+  that is what a feature's trace on the unrolled image actually shows. 58-32
+  publishes its apparent azimuth clockwise from *north*; the loader converts it
+  to highside so every well's :class:`Pick` means the same thing.
 
 Nothing is dropped silently: a label this module has never seen raises, and
 labels that are known but outside DipNet's four classes are excluded with a
@@ -44,8 +46,10 @@ __all__ = [
     "Pick",
     "PickTable",
     "UnmappedLabelError",
+    "WELL_LABELS",
     "load_16a_picks",
     "load_16b_picks",
+    "load_5832_picks",
     "load_picks",
 ]
 
@@ -56,6 +60,7 @@ FEET_TO_M: Final = 0.3048
 
 WELL_16A: Final = "16A(78)-32"
 WELL_16B: Final = "16B(78)-32"
+WELL_5832: Final = "58-32"
 
 LABEL_MAP: Mapping[str, FeatureType | None] = {
     # --- well 16A(78)-32, Handwerger reinterpretation (xlsx) ---
@@ -69,6 +74,13 @@ LABEL_MAP: Mapping[str, FeatureType | None] = {
     "conductive continuous fracture": "conductive_fracture",
     "conductive non-continuous fracture": "conductive_fracture",
     "tensile drilling induced fracture": "induced_fracture",
+    # --- well 58-32 (MU-ESW1), first-run FMI dip log (las) ---
+    # Published with underscores; `_map_label` reads them as spaces.
+    "bed boundary": "bed_boundary",
+    "conductive part resistive fracture": "conductive_fracture",
+    "resistive continuous fracture": "resistive_fracture",
+    "tensile induced fracture": "induced_fracture",
+    "microfault": None,
 }
 """The one explicit mapping from published labels to DipNet's four classes.
 
@@ -81,17 +93,68 @@ quietly folded into a class they do not belong to.
   tool artefacts, and the published log does not say. Calling them
   ``induced_fracture`` would be inventing a label.
 * ``fault`` - a fault is not one of the four classes. There are three of them
-  in 16A.
+  in 16A and eighteen in 58-32.
+* ``microfault`` - 58-32's small faults. A fault is a fault at any size, so
+  these are excluded for the same reason.
+* ``conductive part resistive fracture`` - 58-32's commonest label (1,878 of
+  2,353): a fracture conductive along part of its trace and resistive along the
+  rest, the pattern of a partly healed or partly mineralised fracture. It is
+  mapped to ``conductive_fracture`` as 16A's ``partially conductive fracture``
+  is, because the label names conductive first and an open, conductive trace is
+  what defines the class. That is a judgement, recorded in
+  ``docs/pick-conventions.md``, and it moves a lot of picks: change it there
+  and here together.
 
-Note what is **absent**: neither well has a single bed-boundary pick. Both are
+Note what 16A and 16B lack: neither has a single bed-boundary pick. Both are
 in crystalline granite, so there is no bedding to pick (MVP.md section 3's
-caveat, made concrete). Type accuracy can therefore only be reported over three
-of the four classes on real data.
+caveat, made concrete). 58-32 publishes 71, which are the only real
+bed-boundary labels this project has.
+"""
+
+WELL_LABELS: Mapping[str, frozenset[str]] = {
+    WELL_16A: frozenset(
+        {
+            "conductive fracture",
+            "partially conductive fracture",
+            "resistive fracture",
+            "induced fracture",
+            "true vertical feature",
+            "fault",
+        }
+    ),
+    WELL_16B: frozenset(
+        {
+            "conductive continuous fracture",
+            "conductive non-continuous fracture",
+            "tensile drilling induced fracture",
+        }
+    ),
+    WELL_5832: frozenset(
+        {
+            "bed boundary",
+            "conductive part resistive fracture",
+            "conductive continuous fracture",
+            "resistive continuous fracture",
+            "tensile induced fracture",
+            "microfault",
+            "fault",
+        }
+    ),
+}
+"""Which :data:`LABEL_MAP` keys each well's log publishes.
+
+:data:`LABEL_MAP` stays the one table of *what a label means*; this says *where
+it occurs*, so a question like "does the rock this experiment measures have any
+bedding?" can be answered per well instead of over every log at once. 58-32's
+bed boundaries are the reason: they sit in the sediment cover above the granite,
+and a granite-only claim must not be undone by them. A test holds every key here
+to :data:`LABEL_MAP` and every loaded label to its well's set.
 """
 
 EXCLUSION_REASONS: Mapping[str, str] = {
     "true vertical feature": "near-vertical feature of unstated origin",
     "fault": "fault: not one of DipNet's four classes",
+    "microfault": "fault: not one of DipNet's four classes",
 }
 
 
@@ -205,7 +268,7 @@ class PickTable:
 
 
 def _map_label(label: str, well: str) -> FeatureType | None:
-    key = " ".join(label.split()).lower()
+    key = " ".join(label.replace("_", " ").split()).lower()
     if key not in LABEL_MAP:
         raise UnmappedLabelError(
             f"{well}: label {label!r} is not in dipnet.io.picks.LABEL_MAP. "
@@ -363,6 +426,79 @@ def load_16b_picks(path: Path | str) -> PickTable:
     return _finish(WELL_16B, picks, excluded, path)
 
 
+def load_5832_picks(path: Path | str) -> PickTable:
+    """Load the first-run FMI dip log for well 58-32 (MU-ESW1).
+
+    Same curve set as 16B under different names: ``TDEP`` for depth,
+    ``Dip_TRU`` and ``Azimuth`` for the true orientation, and
+    ``FMI_STAT_Dip_APP`` / ``FMI_STAT_Azimuth`` for the apparent pair. The
+    difference is the apparent azimuth's reference. Read as clockwise from
+    highside, as on 16B, it misses the published true azimuth by a median of 51
+    to 115 degrees depending on class; read as clockwise from **north** and moved to highside by
+    subtracting ``HAzi``, the standard rotation reproduces ``Dip_TRU`` and
+    ``Azimuth`` to a median under 0.003 degrees for every natural class
+    (``docs/pick-conventions.md``). It is stored here already converted, so a
+    58-32 :class:`Pick` means the same thing as a 16B one.
+
+    Induced picks are the same exception as on 16B: their apparent-dip column
+    holds a different quantity, so only their true pair is usable.
+    """
+    path = Path(path)
+    las = read_las(path)
+    for curve, unit in (("TDEP", "ft"), ("Dip_TRU", "dega"), ("Azimuth", "dega")):
+        actual = next(c.unit for c in las.curves if c.name == curve)
+        if actual != unit:
+            raise ValueError(f"{path}: curve {curve} is in {actual!r}, expected {unit!r}")
+
+    md = las.floats("TDEP")
+    dip_true = las.floats("Dip_TRU")
+    azimuth = las.floats("Azimuth")
+    dip_apparent = las.floats("FMI_STAT_Dip_APP")
+    azimuth_apparent_north = las.floats("FMI_STAT_Azimuth")
+    deviation = las.floats("HDev")
+    hole_azimuth = las.floats("HAzi")
+    calliper = las.floats("AvgCali")
+    labels = las.strings("Type")
+
+    picks: list[Pick] = []
+    excluded: dict[str, int] = {}
+    for index, label in enumerate(labels):
+        if not label:
+            raise ValueError(f"{path} row {index + 1}: a pick with no Type")
+        feature_type = _map_label(label, WELL_5832)
+        if feature_type is None:
+            excluded[label] = excluded.get(label, 0) + 1
+            continue
+        depth, dip, dip_azimuth = md[index], dip_true[index], azimuth[index]
+        if depth is None or dip is None or dip_azimuth is None:
+            raise ValueError(
+                f"{path} row {index + 1}: {label} pick is missing TDEP, Dip_TRU or Azimuth"
+            )
+        apparent_north, hole_az = azimuth_apparent_north[index], hole_azimuth[index]
+        apparent_highside = (
+            None
+            if apparent_north is None or hole_az is None
+            else wrap_azimuth_deg(apparent_north - hole_az)
+        )
+        diameter = calliper[index]
+        picks.append(
+            Pick(
+                well=WELL_5832,
+                md_m=depth * FEET_TO_M,
+                dip_deg=_clamp_dip(dip),
+                azimuth_deg=wrap_azimuth_deg(dip_azimuth),
+                label=label,
+                feature_type=feature_type,
+                apparent_dip_deg=dip_apparent[index],
+                apparent_azimuth_deg=apparent_highside,
+                hole_deviation_deg=deviation[index],
+                hole_azimuth_deg=hole_az,
+                hole_diameter_m=None if diameter is None else diameter * 0.0254,
+            )
+        )
+    return _finish(WELL_5832, picks, excluded, path)
+
+
 def _finish(
     well: str,
     picks: Sequence[Pick],
@@ -384,6 +520,10 @@ _LOADERS: Mapping[str, tuple[str, str]] = {
         "forge-16b-picks",
         "Univ of Utah Forge 16B-78-32 TBFMI T3 TOH 6252-10914 DIPS Mar25 REV.las",
     ),
+    WELL_5832: (
+        "forge-58-32-fmi",
+        "University_of_Utah_MU_ESW1_FMI_HD_2226_7550ft_Dip_1stRun_Final.las",
+    ),
 }
 
 
@@ -404,4 +544,6 @@ def load_picks(well: str, *, registry: Registry | None = None) -> PickTable:
             f"{path} is not there. Fetch it with:\n"
             f"    uv run python -m dipnet.io.download --dataset {key}"
         )
-    return load_16a_picks(path) if well == WELL_16A else load_16b_picks(path)
+    if well == WELL_16A:
+        return load_16a_picks(path)
+    return load_16b_picks(path) if well == WELL_16B else load_5832_picks(path)

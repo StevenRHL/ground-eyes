@@ -20,6 +20,12 @@ exercised by `modules/dipnet/tests/test_picks.py`.
 (dega), `HAzi`/`HDev` (deg, hole azimuth and deviation), `AvgCali` (in),
 `TBI_DYN_TOH_Final_Azimuth` and `TBI_DYN_TOH_Final_Dip_APP` (dega), `Type`.
 
+**Well 58-32 (MU-ESW1)** — `University_of_Utah_MU_ESW1_FMI_HD_2226_7550ft_Dip_1stRun_Final.las`,
+2,353 rows over 2229-7544 ft, LAS. Loaded since GE-0070; until then it sat in
+`configs/data.yaml` as a required file nobody read. Relevant curves: `TDEP`
+(ft), `Azimuth` and `Dip_TRU` (dega), `FMI_STAT_Azimuth` and
+`FMI_STAT_Dip_APP` (dega), `HAzi`/`HDev` (deg), `AvgCali` (in), `Type`.
+
 ## 16B: the convention is provable
 
 The 16B log publishes both an apparent and a true orientation for every pick,
@@ -64,6 +70,37 @@ So for 16B:
 
 The apparent pair is what a feature's trace on the unrolled image actually
 shows, so it is kept alongside the true pair rather than discarded.
+
+## 58-32: the same proof, a different azimuth reference
+
+58-32 publishes the same four quantities as 16B under other names, so the same
+test applies - and the 16B reading fails it. Taking `FMI_STAT_Azimuth` as
+clockwise from highside misses the published `Azimuth` by a median of 51 to
+115 degrees depending on class (95 for the commonest): no better than a random
+angle, whose expected miss is 90.
+
+Taking it as clockwise from **geographic north** instead, and moving it to
+highside by subtracting `HAzi`, the standard rotation reproduces the published
+true pair:
+
+* Median residual under 0.003 degrees, in dip and in azimuth, for every
+  natural class.
+* 2,071 of the 2,074 natural picks within half a degree. The three outside it
+  are steep, 75 to 81 degrees, with dip residuals of 0.5 to 5 degrees.
+* Reversing the subtraction (`HAzi` minus the apparent azimuth) keeps the dips
+  and loses the azimuths again, which rules out a handedness flip.
+
+The reproduction is looser than 16B's 1e-4 degrees. The hole is nearly vertical
+(0 to 9 degrees of deviation) and steep planes in a near-vertical hole are
+where a small survey difference moves the answer most, but that is a
+likelihood, not something this log lets us check. The fixture test holds the
+committed rows to 0.01 degrees and the real-data test holds 99.8% of the log to
+half a degree.
+
+The loader stores the apparent azimuth **already converted to highside**, so
+`Pick.apparent_azimuth_deg` means the same thing on every well. The 279
+`Tensile_Induced_Fracture` picks repeat 16B's exception: their apparent dip
+misses by a median of 13 degrees, so only their true pair is usable.
 
 ## 16A: `Azimuth`, not `Dip Direction`
 
@@ -215,6 +252,13 @@ class:
 | `Conductive Continuous Fracture` | 16B | 1,682 | `conductive_fracture` |
 | `Conductive Non-Continuous Fracture` | 16B | 231 | `conductive_fracture` |
 | `Tensile Drilling Induced Fracture` | 16B | 174 | `induced_fracture` |
+| `Conductive_Part_Resistive_Fracture` | 58-32 | 1,878 | `conductive_fracture` |
+| `Conductive_Continuous_Fracture` | 58-32 | 35 | `conductive_fracture` |
+| `Resistive_Continuous_Fracture` | 58-32 | 49 | `resistive_fracture` |
+| `Tensile_Induced_Fracture` | 58-32 | 279 | `induced_fracture` |
+| `Bed_Boundary` | 58-32 | 71 | `bed_boundary` |
+| `MicroFault` | 58-32 | 23 | excluded |
+| `Fault` | 58-32 | 18 | excluded |
 
 Exclusions are counted and reported, never silently dropped, and a label not in
 the table raises rather than defaulting to anything.
@@ -222,14 +266,26 @@ the table raises rather than defaulting to anything.
 * `True Vertical Feature` — dips of 88 to 90 degrees with no stated origin.
   Natural, drilling-induced and tool artefact are all plausible, and the log
   does not say. Calling them `induced_fracture` would be inventing a label.
-* `Fault` — not one of the four classes.
+* `Fault` — not one of the four classes. `MicroFault` likewise: a fault at
+  any size is still a fault.
+* `Conductive_Part_Resistive_Fracture` — the one judgement in the table, and
+  the one that moves the most picks (1,878, 80% of 58-32). It describes a
+  fracture conductive along part of its trace and resistive along the rest,
+  which is what a partly healed or partly mineralised fracture looks like. It
+  maps to `conductive_fracture` because the label names conductive first, as
+  16A's `Partially Conductive Fracture` does and is mapped the same way. The
+  alternative, `resistive_fracture`, would make 58-32 the project's main source
+  of resistive labels on the strength of a qualifier. Underscores in published
+  labels are read as spaces, so `Conductive_Continuous_Fracture` shares 16B's
+  entry.
 
 Two things follow for reporting:
 
-1. **Neither well contains a single bed-boundary pick.** Both are in
+1. **Neither 16A nor 16B contains a single bed-boundary pick.** Both are in
    crystalline granite, so there is no bedding to pick. MVP.md section 3's
-   caveat is not a hedge, it is the data: type accuracy on real data can only
-   be reported over three of the four classes, and `bed_boundary` performance
-   is measurable on synthetic data only.
+   caveat is not a hedge, it is the data. **58-32 is the exception:** it
+   publishes 71 `Bed_Boundary` picks, the project's only real bed-boundary
+   labels, so `bed_boundary` becomes measurable on real data once a 58-32 image
+   covers them (GE-0071).
 2. **16B contains no resistive fractures either** — 1,913 conductive and 174
    induced. The resistive class is testable on 16A only.

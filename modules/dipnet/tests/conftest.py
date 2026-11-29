@@ -55,3 +55,7 @@ requires_16b = pytest.mark.skipif(
     not real_data_available("forge-16b-picks"),
     reason=f"16B picks not downloaded: {_DOWNLOAD_HINT} forge-16b-picks",
 )
+requires_5832 = pytest.mark.skipif(
+    not real_data_available("forge-58-32-fmi"),
+    reason=f"58-32 dip log not downloaded: {_DOWNLOAD_HINT} forge-58-32-fmi",
+)
