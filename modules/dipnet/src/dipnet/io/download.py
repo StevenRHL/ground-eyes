@@ -239,22 +239,50 @@ def _expected_total(response: Any, offset: int) -> int | None:
     return None
 
 
-def _open_stream(url: str, *, offset: int) -> tuple[Any, bool]:
-    """Open ``url``, asking to resume from ``offset``. Returns (response, resuming)."""
+def _open_stream(
+    url: str, *, offset: int, byte_range: tuple[int, int] | None = None
+) -> tuple[Any, bool]:
+    """Open ``url``, asking to resume from ``offset``. Returns (response, resuming).
+
+    With ``byte_range`` the request is always a Range request for the rest of
+    that slice, and ``resuming`` says whether the server honoured it.
+    """
     request = urllib.request.Request(requote(url))  # noqa: S310
-    if offset:
+    if byte_range is not None:
+        start, length = byte_range
+        request.add_header("Range", f"bytes={start + offset}-{start + length - 1}")
+    elif offset:
         request.add_header("Range", f"bytes={offset}-")
     context = _tls_context() if url.startswith("https:") else None
     response = urllib.request.urlopen(  # noqa: S310
         request, timeout=DOWNLOAD_TIMEOUT_S, context=context
     )
     status = getattr(response, "status", None)
+    if byte_range is not None:
+        if status != _HTTP_PARTIAL_CONTENT:
+            response.close()
+            raise RuntimeError(
+                f"{url} ignored a Range request, so the slice it holds cannot be fetched "
+                "without downloading the whole file"
+            )
+        return response, True
     # A server that ignores Range replies 200 with the whole file; honouring
     # that as a resume would corrupt the output, so start the file again.
     return response, bool(offset) and status == _HTTP_PARTIAL_CONTENT
 
 
-def _fetch(url: str, target: Path) -> None:
+def _copy_at_most(source: Any, sink: Any, limit: int) -> None:
+    """Copy up to ``limit`` bytes from ``source`` to ``sink``, stopping early only at EOF."""
+    remaining = limit
+    while remaining > 0:
+        block = source.read(min(CHUNK_BYTES, remaining))
+        if not block:
+            return
+        sink.write(block)
+        remaining -= len(block)
+
+
+def _fetch(url: str, target: Path, *, byte_range: tuple[int, int] | None = None) -> None:
     """Stream a URL to ``target``, resuming a part-finished transfer if there is one.
 
     Bytes land in a ``.part`` file and are only moved into place once the whole
@@ -269,15 +297,22 @@ def _fetch(url: str, target: Path) -> None:
     for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
         offset = partial.stat().st_size if partial.exists() else 0
         try:
-            response, resuming = _open_stream(url, offset=offset)
+            response, resuming = _open_stream(url, offset=offset, byte_range=byte_range)
             if offset and not resuming:
                 log.info("%s: server ignored Range, restarting from zero", target.name)
                 offset = 0
             if offset:
                 log.info("%s: resuming at %s", target.name, human_bytes(offset))
             with response as stream, partial.open("ab" if offset else "wb") as handle:
-                expected = _expected_total(stream, offset)
-                shutil.copyfileobj(stream, handle, CHUNK_BYTES)
+                if byte_range is None:
+                    expected = _expected_total(stream, offset)
+                    shutil.copyfileobj(stream, handle, CHUNK_BYTES)
+                else:
+                    # Copy exactly the rest of the slice. A server is allowed to
+                    # send past the end of a range it was asked for, and bytes
+                    # beyond the slice would silently become part of the file.
+                    expected = byte_range[1]
+                    _copy_at_most(stream, handle, expected - offset)
             got = partial.stat().st_size
             if expected is not None and got < expected:
                 # A server that hangs up mid-stream just looks like EOF to
@@ -338,7 +373,7 @@ def download(plan: DownloadPlan, *, dry_run: bool = False) -> list[Result]:
             continue
 
         log.info("%s: downloading %s", item.label, human_bytes(item.file.size_bytes))
-        _fetch(item.file.url, item.target)
+        _fetch(item.file.url, item.target, byte_range=item.file.byte_range)
         digest = sha256_of(item.target)
         if expected is not None and digest != expected:
             item.target.unlink(missing_ok=True)

@@ -44,9 +44,20 @@ FloatArray = npt.NDArray[np.float64]
 INCH_TO_M: Final = 0.0254
 
 _DEPTH_CHANNELS: Final = ("TDEP", "DEPTH", "DEPT", "MD")
-_DEVIATION_CHANNELS: Final = ("BOREHOLE_DEVIATION", "HOLEDEVDIP", "DEVI", "HDEV")
-_AZIMUTH_CHANNELS: Final = ("BOREHOLE_AZIMUTH", "AZIM", "HAZI")
-_BEARING_CHANNELS: Final = ("TBEI_RB", "RB")
+# `DEVIM_S`, `HAZIM_S` and `RB_FBST_S` are 58-32 run 1's names (FMI-HD's
+# magnetometer-derived survey and its fast-sampled relative bearing), and
+# `TBEI_DEVI` and `TBEI_RB1_1_SHIFT` are 16B's processed deliverable's: pad 1,
+# button row 1, depth-shifted onto the image (GE-0071).
+_DEVIATION_CHANNELS: Final = (
+    "BOREHOLE_DEVIATION",
+    "HOLEDEVDIP",
+    "DEVI",
+    "HDEV",
+    "DEVIM_S",
+    "TBEI_DEVI",
+)
+_AZIMUTH_CHANNELS: Final = ("BOREHOLE_AZIMUTH", "AZIM", "HAZI", "HAZIM_S")
+_BEARING_CHANNELS: Final = ("TBEI_RB", "RB", "RB_FBST_S", "TBEI_RB1_1_SHIFT")
 _CALIPER_PREFIXES: Final = ("C1_", "C2_", "C3_")
 _MIN_SAMPLES: Final = 2
 
