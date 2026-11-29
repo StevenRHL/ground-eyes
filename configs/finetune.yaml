@@ -1,0 +1,40 @@
+# Fine-tuning DipNet on real labelled FMI (GE-0074).
+#
+# Everything `configs/train.yaml` says about batching, the loss and the device
+# still holds; this file says only what is different about adding real rock.
+# The run starts from a synthetic checkpoint rather than from scratch: the
+# generator stays the base the network learns sinusoids from, and real strips
+# are added on top. A full synthetic run is 2.3 hours here; this is a fraction.
+
+# The checkpoint to start from, relative to the repo root.
+init_from: models/dipnet-synthetic.pt
+
+# Written beside it, so the synthetic model it started from is never replaced.
+checkpoint_name: dipnet-real-5832.pt
+
+# Steps of fine-tuning, and the rate. A tenth of train.yaml's 3e-4: the
+# network already draws sinusoids, and a full rate on a new domain would undo
+# that before it learned anything from the rock.
+steps: 6000
+learning_rate: 3.0e-5
+warmup_steps: 200
+
+# Share of batches drawn from real windows; the rest stay synthetic so the
+# network does not forget the geometry the generator taught it.
+real_fraction: 0.5
+
+# Wells whose picks label real windows, and the depths each may be cut from.
+# Only wells with an established image axis can be drawn (GE-0072), which is
+# 58-32 and 16B - and 16B is the cross-well test well, so it is not here.
+# 16A's axis was never established (GE-0026), so its picks cannot be drawn.
+# Recorded in configs/splits.yaml and ADR 0005.
+wells:
+  "58-32":
+    train_m: [[674.9, 2150.0]]
+    # The deepest ~10% of the log, never trained on: real held-out data to
+    # choose the best step and the threshold on, without reading a test well.
+    validation_m: [2150.0, 2307.0]
+
+# Fixed real validation windows, drawn once from validation_m at this seed.
+validation_windows: 96
+validation_seed: 7

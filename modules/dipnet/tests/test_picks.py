@@ -422,12 +422,32 @@ class TestSplits:
         )
         assert "STATUS: DRAFT" not in text
         splits = yaml.safe_load(text)
-        assert set(splits) == {"train", "fine_tune", "test", "observed"}
+        assert set(splits) == {"train", "fine_tune", "test", "validation", "observed"}
 
-    def test_training_uses_no_labelled_real_depth(self) -> None:
-        train = yaml.safe_load(SPLITS_PATH.read_text(encoding="utf-8"))["train"]
+    def test_labelled_training_depth_never_touches_a_test_well(self) -> None:
+        """ADR 0005 added 58-32's labels; 16A and 16B must stay out of training."""
+        splits = yaml.safe_load(SPLITS_PATH.read_text(encoding="utf-8"))
+        train = splits["train"]
         assert train["synthetic"] is True
-        assert "labelled_wells" not in train
+        test_wells = {splits["test"]["primary"]["well"], splits["test"]["cross_well"]["well"]}
+        assert set(train["labelled"]).isdisjoint(test_wells)
+
+    def test_the_validation_block_is_withheld_from_training(self) -> None:
+        splits = yaml.safe_load(SPLITS_PATH.read_text(encoding="utf-8"))
+        for well, intervals in splits["train"]["labelled"].items():
+            low, high = splits["validation"][well]
+            for start, stop in intervals:
+                assert stop <= low or start >= high, (well, start, stop)
+
+    def test_finetune_config_names_exactly_the_split_file_intervals(self) -> None:
+        splits = yaml.safe_load(SPLITS_PATH.read_text(encoding="utf-8"))
+        tuning = yaml.safe_load(
+            (repo_root() / "configs" / "finetune.yaml").read_text(encoding="utf-8")
+        )["wells"]
+        assert set(tuning) == set(splits["train"]["labelled"])
+        for well, spec in tuning.items():
+            assert spec["train_m"] == splits["train"]["labelled"][well]
+            assert spec["validation_m"] == splits["validation"][well]
 
     def test_the_fine_tune_block_is_excluded_from_the_test_set(self) -> None:
         splits = yaml.safe_load(SPLITS_PATH.read_text(encoding="utf-8"))

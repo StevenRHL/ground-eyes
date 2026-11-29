@@ -1,10 +1,9 @@
 # Data splits for the Ground Eyes MVP (drafted in GE-0009).
 #
-# STATUS: APPROVED by Steven on 2026-11-25 (GE-0045), and frozen: changing any
-# boundary below needs his approval again, per MVP.md section 11. Approving
-# changed no number. Every row already in docs/results.md was fitted and
-# scored against exactly these boundaries; what was missing was the sign-off,
-# not the agreement.
+# STATUS: APPROVED by Steven on 2026-11-25 (GE-0045). Changed once since, by
+# GE-0074, as a recorded decision under MVP.md section 11: ADR 0005 adds 58-32's
+# labels to training and a real validation block. Nothing about 16A or 16B
+# moved, so every row scored on the 16A test blocks before it still compares.
 #
 # Fixed before any training, per MVP.md section 4. Split by well and by depth
 # block, never randomly: neighbouring image rows overlap, so a random split
@@ -20,6 +19,18 @@ train:
     here.
   synthetic: true
   unlabelled_wells: ["58-32", "16A(78)-32"]
+  # ADR 0005: labelled real depth, from wells whose image axis is established
+  # (GE-0072). Drawn as masks by dipnet.model.real_data; configs/finetune.yaml
+  # must name the same intervals, and a test holds the two together.
+  labelled:
+    "58-32": [[674.9, 2150.0]]
+
+validation:
+  description: >-
+    Real held-out depth from a training well, never trained on: where the
+    fine-tuned model's kept step and threshold are chosen, so neither is
+    chosen on a test well (ADR 0005).
+  "58-32": [2150.0, 2307.0]
 
 fine_tune:
   description: >-
