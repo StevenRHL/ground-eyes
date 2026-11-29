@@ -498,3 +498,72 @@ class TestResume:
         download(plan_downloads(registry, dest_root=dest))
         assert (dest / "demo" / "well.dlis").read_bytes() == CONTENT
         assert not partial.exists()
+
+
+class TestByteRange:
+    """A file that is one stored member of a much larger published archive (GE-0071)."""
+
+    PREFIX = b"P" * 37
+    SUFFIX = b"S" * 53
+
+    @pytest.fixture
+    def sliced(
+        self, ranged_server: tuple[str, type[RangeHandler]]
+    ) -> tuple[str, type[RangeHandler]]:
+        url, handler = ranged_server
+        handler.body = self.PREFIX + CONTENT + self.SUFFIX
+        return url, handler
+
+    def _registry(self, tmp_path: Path, url: str) -> Path:
+        return registry_file(tmp_path, url=url, byte_range=[len(self.PREFIX), len(CONTENT)])
+
+    def test_only_the_slice_is_saved_even_when_the_server_sends_more(
+        self, tmp_path: Path, sliced: tuple[str, type[RangeHandler]]
+    ) -> None:
+        url, _ = sliced
+        registry = load_registry(self._registry(tmp_path, url))
+        dest = tmp_path / "data"
+        results = download(plan_downloads(registry, dest_root=dest))
+        assert results[0].sha256 == DIGEST
+        assert (dest / "demo" / "well.dlis").read_bytes() == CONTENT
+
+    def test_an_interrupted_slice_resumes_inside_the_slice(
+        self,
+        tmp_path: Path,
+        sliced: tuple[str, type[RangeHandler]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        url, handler = sliced
+        monkeypatch.setattr(download_module, "RETRY_BACKOFF_S", 0.0)
+        handler.stall_after = 60
+        registry = load_registry(self._registry(tmp_path, url))
+        dest = tmp_path / "data"
+        download(plan_downloads(registry, dest_root=dest))
+        assert (dest / "demo" / "well.dlis").read_bytes() == CONTENT
+
+    def test_a_server_that_ignores_range_is_refused_rather_than_saved_whole(
+        self, tmp_path: Path
+    ) -> None:
+        # file:// URLs have no Range support at all, which is the case to refuse.
+        source = write_source(tmp_path, data=self.PREFIX + CONTENT + self.SUFFIX)
+        config = registry_file(
+            tmp_path, url=source.as_uri(), byte_range=[len(self.PREFIX), len(CONTENT)]
+        )
+        dest = tmp_path / "data"
+        with pytest.raises(RuntimeError, match="Range"):
+            download(plan_downloads(load_registry(config), dest_root=dest))
+        assert not (dest / "demo" / "well.dlis").exists()
+
+    @pytest.mark.parametrize(
+        "bad", [[-1, len(CONTENT)], [0, 0], [0], "0-10", [0, len(CONTENT) + 1], [True, 3]]
+    )
+    def test_a_malformed_range_is_rejected(self, tmp_path: Path, bad: object) -> None:
+        with pytest.raises(RegistryError, match="byte_range"):
+            load_registry(registry_file(tmp_path, byte_range=bad))
+
+    def test_the_registered_16b_slice_is_the_size_it_claims(self) -> None:
+        sliced = [file for _, file in load_registry().iter_files() if file.byte_range is not None]
+        assert sliced, "16B's processed image should be registered as a byte range"
+        assert all(
+            file.byte_range is not None and file.byte_range[1] == file.size_bytes for file in sliced
+        )

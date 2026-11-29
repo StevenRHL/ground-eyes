@@ -41,12 +41,13 @@ datasets:
       sha256: "f4b2cfcc0311e3744662aeefd6658efd78cc4c46cab111228306e2f7d19edf48"
       required: true
     - name: 58-32FMI_DLIS_XML2.zip
-      description: 'FMI runs 1 and 2 logs (DLIS + XML). Where the rest of the hole is: run 3
-        alone is 41.76 m. Needed by GE-0020 for pretraining volume, not by the domain-gap
-        measurement, which wants a population and has 20 blocks without it.'
+      description: 'FMI runs 1 and 2 logs (DLIS + XML). Run 1 (2226-7550 ft, 1.9 GB
+        unpacked, `FMI_DYN` 360 columns) is the image under every pick of the first-run dip
+        log below, so this is the labelled 58-32 image (GE-0071), not only GE-0020''s
+        pretraining volume. Unpack with `uv run python -m dipnet.io.wells`.'
       url: https://gdr.openei.org/files/1076/58-32FMI_DLIS_XML2.zip
       size_bytes: 2140000000
-      sha256: null
+      sha256: "87df21def0c6c88a3f77354797f8c8fa33e5503b1a01684f47072f0e341e8dd0"
       required: false
     - name: University_of_Utah_MU_ESW1_FMI_HD_2226_7550ft_Dip_1stRun_Final.las
       description: 'FMI dip log, first run, LAS format, 2226-7550 ft. Dips, not an image: the
@@ -124,33 +125,45 @@ datasets:
   forge-16b-logs:
     title: 'Utah FORGE: Well 16B(78)-32 Logs from Schlumberger Technologies'
     well: 16B(78)-32
-    use: Candidate FMI image product for the cross-well test set (GE-0021)
+    use: Processed FMI image for the cross-well test set (GE-0021)
     licence: CC BY 4.0
     doi: 10.15121/2001059
     landing_page: https://gdr.openei.org/submissions/1531
     citation: 'May, D., & Jones, D. (2023). Utah FORGE: Well 16B(78)-32 Logs from Schlumberger
       Technologies [Data set]. Geothermal Data Repository. Energy and Geoscience Institute at the
       University of Utah. https://doi.org/10.15121/2001059'
-    # Registered by GE-0066, downloaded by nobody yet - every `sha256` here is
-    # null and every file is optional, because the question GE-0021 asked was
-    # whether a 16B image exists at all. It does, in this submission, which is
-    # not the one the picks come from (1727 publishes the dip log only). Which
-    # archive holds a readable image DLIS is still unverified: the landing page
-    # does not list inner filenames, and on 16A the processed deliverable turned
-    # out to be a zip within a zip. Expect the same shape here.
+    # Registered by GE-0066, which found that a 16B image exists - in this
+    # submission, not in 1727, which publishes the dip log only. GE-0071 found
+    # where: not in the "halfway" log, which is raw button data only (pads and
+    # flaps of 12 buttons each, no processed channel), but in a zip stored
+    # inside the processed archive. Its central directory was read by range
+    # requests, so the 740 MB member is fetched alone (`byte_range`).
     files:
     - name: Log halfway down tangent at 8585 ft.zip
-      description: 'FMI and UBI logs to 8585 ft. **The one to try first**: it is the only
-        candidate under the 2 GB guardrail, and 6254-8585 ft overlaps the picks by about
-        710 m of hole - more than enough for a cross-well row.'
+      description: 'FMI and UBI field logs to 8585 ft. **Not an image**: GE-0071 downloaded
+        it and its FMI DLIS (`Trip2_FMI-Main.dlis`) holds raw button currents and
+        accelerometry only, no processed 360-column channel. Kept registered so the
+        negative result is reproducible.'
       url: https://gdr.openei.org/files/1531/Log halfway down tangent at 8585 ft.zip
       size_bytes: 1810000000
       sha256: null
       required: false
+    - name: 16B TBFMI Processed Images T3 TOH 6252-10914.zip
+      description: 'The processed 16B image, and the one this project uses: a zip *stored*
+        uncompressed inside `Processed FMI and UBI.zip` below, holding one 1.69 GB DLIS
+        over 6252-10914 ft - the same tool, trip and interval as the 1727 picks
+        (`TBFMI T3 TOH 6252-10914 DIPS`). Fetched as a byte range of that 9.07 GB archive
+        rather than the whole of it (GE-0071), whose other members are PDFs, UBI images
+        and a meeting recording. Unpack with `uv run python -m dipnet.io.wells`.'
+      url: https://gdr.openei.org/files/1531/Processed FMI and UBI.zip
+      byte_range: [4511099775, 740564800]
+      size_bytes: 740564800
+      sha256: "61e2f760b5380cb8aee3de9b5d5ee12783325e5c9c4da14ace71ac6e2160a8b2"
+      required: true
     - name: Processed FMI and UBI.zip
-      description: 'Processed FMI and UBI deliverables. Most likely to hold a 360-column
-        processed image like 16A''s, and the largest file here - over the 2 GB guardrail, so
-        fetching it is a recorded decision (MVP.md section 11).'
+      description: 'Processed FMI and UBI deliverables, 9.07 GB: PDFs, UBI images, a meeting
+        recording and the processed FMI zip registered above as a byte range. Not needed
+        whole.'
       url: https://gdr.openei.org/files/1531/Processed FMI and UBI.zip
       size_bytes: 9070000000
       sha256: null

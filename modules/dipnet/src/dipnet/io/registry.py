@@ -9,7 +9,7 @@ apart (MVP.md section 4).
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -84,6 +84,16 @@ class DataFile:
 
     required: bool
     """Whether the MVP needs this file, or it is extra."""
+
+    byte_range: tuple[int, int] | None = None
+    """``(start, length)`` when the file is a slice of ``url`` rather than all of it.
+
+    For one member *stored* (uncompressed) inside a much larger published zip:
+    16B's processed image is a 740 MB zip stored inside a 9.07 GB archive of
+    PDFs and recordings, and fetching just its bytes is what makes it fit on a
+    laptop (GE-0071). The slice is itself a complete file, so its digest is
+    recorded and checked like any other.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +173,11 @@ def _parse_file(raw: Any, where: str) -> DataFile:
     size = raw["size_bytes"]
     if not isinstance(size, int) or size <= 0:
         raise RegistryError(f"{where}: size_bytes must be a positive integer, got {size!r}")
+    byte_range = _parse_byte_range(raw.get("byte_range"), where)
+    if byte_range is not None and byte_range[1] != size:
+        raise RegistryError(
+            f"{where}: byte_range length {byte_range[1]} must equal size_bytes {size}"
+        )
     return DataFile(
         name=str(raw["name"]),
         description=" ".join(str(raw["description"]).split()),
@@ -170,7 +185,26 @@ def _parse_file(raw: Any, where: str) -> DataFile:
         size_bytes=size,
         sha256=None if digest is None else str(digest),
         required=bool(raw["required"]),
+        byte_range=byte_range,
     )
+
+
+def _parse_byte_range(raw: Any, where: str) -> tuple[int, int] | None:
+    if raw is None:
+        return None
+    if (
+        not isinstance(raw, Sequence)
+        or isinstance(raw, str)
+        or len(raw) != 2  # noqa: PLR2004
+        or not all(isinstance(v, int) and not isinstance(v, bool) for v in raw)
+        or raw[0] < 0
+        or raw[1] <= 0
+    ):
+        raise RegistryError(
+            f"{where}: byte_range must be [start, length] with start >= 0 and length > 0, "
+            f"got {raw!r}"
+        )
+    return int(raw[0]), int(raw[1])
 
 
 def _parse_dataset(key: str, raw: Any) -> Dataset:

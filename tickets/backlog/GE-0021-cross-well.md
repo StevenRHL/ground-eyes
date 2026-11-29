@@ -17,9 +17,10 @@ that means something.
       `configs/data.yaml` + `data/MANIFEST.md`, or the search written up as a
       negative result and this ticket closed on that - **located**, GE-0066,
       see the handoff below
-- [ ] One of the registered archives fetched and proved to contain a readable
+- [x] One of the registered archives fetched and proved to contain a readable
       image: which one holds a 360-column processed deliverable is still
-      unverified, because the landing page lists no inner filenames
+      unverified, because the landing page lists no inner filenames - **done in
+      GE-0071**: `TBI_DYN_TOH_FINAL`, read through `dipnet.io.wells`
 - [ ] Experiment 6: tune on 16A, test on all of 16B
 - [ ] Orientation scored against 16B's published true orientations, which is
       the one real-well orientation number this project can honestly report

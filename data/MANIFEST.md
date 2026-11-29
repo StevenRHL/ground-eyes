@@ -43,7 +43,7 @@ and prints the result rather than assuming it is intact. Record digests with
 | File | Size | Required | sha256 | Contents |
 |---|---|---|---|---|
 | `SchlumbergerData.zip` | 267.72 MB | yes | `f4b2cfcc0311e3744662aeefd6658efd78cc4c46cab111228306e2f7d19edf48` | FMI run 3 logs (DLIS + XML). The processed image covers 7390-7527 ft only - 41.76 m of hole - which is the whole of the unlabelled image data in the required files. Not 2226-7550 ft: that is the first run's dip log, below. |
-| `58-32FMI_DLIS_XML2.zip` | 2.14 GB | optional | not recorded | FMI runs 1 and 2 logs (DLIS + XML). Where the rest of the hole is: run 3 alone is 41.76 m. Needed by GE-0020 for pretraining volume, not by the domain-gap measurement, which wants a population and has 20 blocks without it. |
+| `58-32FMI_DLIS_XML2.zip` | 2.14 GB | optional | `87df21def0c6c88a3f77354797f8c8fa33e5503b1a01684f47072f0e341e8dd0` | FMI runs 1 and 2 logs (DLIS + XML). Run 1 (2226-7550 ft, 1.9 GB unpacked, `FMI_DYN` 360 columns) is the image under every pick of the first-run dip log below, so this is the labelled 58-32 image (GE-0071), not only GE-0020's pretraining volume. Unpack with `uv run python -m dipnet.io.wells`. |
 | `University_of_Utah_MU_ESW1_FMI_HD_2226_7550ft_Dip_1stRun_Final.las` | 874.13 kB | yes | `6b68350baf60bd81abd907e4ea20af7ce10dcbc46fbc3241ea2189ea219f63e9` | FMI dip log, first run, LAS format, 2226-7550 ft. Dips, not an image: the depth range here is the widest in this dataset and belongs to no image file. |
 
 
@@ -107,7 +107,7 @@ and prints the result rather than assuming it is intact. Record digests with
 
 - **Key:** `forge-16b-logs`
 - **Well:** 16B(78)-32
-- **Use:** Candidate FMI image product for the cross-well test set (GE-0021)
+- **Use:** Processed FMI image for the cross-well test set (GE-0021)
 - **Licence:** CC BY 4.0
 - **Source:** https://gdr.openei.org/submissions/1531
 - **DOI:** https://doi.org/10.15121/2001059
@@ -118,8 +118,9 @@ and prints the result rather than assuming it is intact. Record digests with
 
 | File | Size | Required | sha256 | Contents |
 |---|---|---|---|---|
-| `Log halfway down tangent at 8585 ft.zip` | 1.81 GB | optional | not recorded | FMI and UBI logs to 8585 ft. **The one to try first**: it is the only candidate under the 2 GB guardrail, and 6254-8585 ft overlaps the picks by about 710 m of hole - more than enough for a cross-well row. |
-| `Processed FMI and UBI.zip` | 9.07 GB | optional | not recorded | Processed FMI and UBI deliverables. Most likely to hold a 360-column processed image like 16A's, and the largest file here - over the 2 GB guardrail, so fetching it is a recorded decision (MVP.md section 11). |
+| `Log halfway down tangent at 8585 ft.zip` | 1.81 GB | optional | not recorded | FMI and UBI field logs to 8585 ft. **Not an image**: GE-0071 downloaded it and its FMI DLIS (`Trip2_FMI-Main.dlis`) holds raw button currents and accelerometry only, no processed 360-column channel. Kept registered so the negative result is reproducible. |
+| `16B TBFMI Processed Images T3 TOH 6252-10914.zip` | 740.56 MB | yes | `61e2f760b5380cb8aee3de9b5d5ee12783325e5c9c4da14ace71ac6e2160a8b2` | The processed 16B image, and the one this project uses: a zip *stored* uncompressed inside `Processed FMI and UBI.zip` below, holding one 1.69 GB DLIS over 6252-10914 ft - the same tool, trip and interval as the 1727 picks (`TBFMI T3 TOH 6252-10914 DIPS`). Fetched as a byte range of that 9.07 GB archive rather than the whole of it (GE-0071), whose other members are PDFs, UBI images and a meeting recording. Unpack with `uv run python -m dipnet.io.wells`. |
+| `Processed FMI and UBI.zip` | 9.07 GB | optional | not recorded | Processed FMI and UBI deliverables, 9.07 GB: PDFs, UBI images, a meeting recording and the processed FMI zip registered above as a byte range. Not needed whole. |
 | `Log though the end of build at 6938 ft.zip` | 2.05 GB | optional | not recorded | FMI and UBI logs to 6938 ft (the landing page spells "though"). Overlaps the picks by only about 210 m, so it is the fallback rather than the target. |
 
 
