@@ -27,8 +27,9 @@ DipNet finds planar features (fractures, bed boundaries) on SLB FMI borehole ima
 
 ### Definition of done (MVP)
 
-**Six of ten.** Audited on 2026-11-28 by GE-0065, corrected by GE-0066 (which
-unticked the orientation half of line 5), and line 9 then closed by GE-0067.
+**Seven of ten.** Audited on 2026-11-28 by GE-0065, corrected by GE-0066 (which
+unticked the orientation half of line 5), line 9 then closed by GE-0067, and
+line 5 by GE-0075 on 16B(78)-32.
 The box text below is verbatim and must stay that way; what follows each box is
 the evidence for a tick or the reason for a miss. Every figure quoted is
 already in `docs/results.md` - this list introduces no number of its own.
@@ -65,7 +66,16 @@ already in `docs/results.md` - this list introduces no number of its own.
     GE-0058 then found that fit ran through an emission defect that clipped
     64.8% of live synthetic pixels to one constant. GE-0062 re-fits on
     correctly scaled strips.
-- [ ] Trained model + sinusoid fitting beats the Hough baseline on the held-out FORGE well (pick F1 and orientation error)
+- [x] Trained model + sinusoid fitting beats the Hough baseline on the held-out FORGE well (pick F1 and orientation error)
+  - **Met on 16B(78)-32, the well held out entirely** (GE-0075). Nothing from
+    16B was trained or tuned on: the model is fine-tuned on 58-32's picks
+    (ADR 0005) and read at a threshold chosen on 58-32's validation block. On
+    120 blocks and 346 published picks, `16-finetuned-16b` against
+    `16-hough-16b`: pick F1 **0.563 against 0.225**, orientation median
+    **25.3 against 40.9 degrees**, within 10 degrees **0.234 against 0.074**.
+    Orientation is a measurement on this well because GE-0072 established its
+    image axis. The 16A notes below are kept as the record of why the box
+    stayed open on 16A.
   - **Pick F1: met.** `05-model-real` against `05-hough-real` and
     `05-edge-ransac-real` on 16A(78)-32 at +/-0.2 m: F1 **0.228 against 0.095
     and 0.179** (0.237 before GE-0073 corrected the image polarity), all three on the same 121 published picks and the same

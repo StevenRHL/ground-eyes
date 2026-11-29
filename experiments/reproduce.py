@@ -119,6 +119,14 @@ PLAN: Final = (
         note="whether the network reads real images the way up it was trained on",
     ),
     Step(
+        name="real-labels",
+        script="16_real_labels.py",
+        writes="rows: 16-*-16a, 16-*-16b; section: 16-real-labels",
+        datasets=("forge-16a-logs", "forge-16a-picks", "forge-16b-logs", "forge-16b-picks"),
+        checkpoints=("models/dipnet-synthetic.pt", "models/dipnet-real-5832.pt"),
+        note="the fine-tuned checkpoint comes from `uv run python -m dipnet.model.finetune`",
+    ),
+    Step(
         name="depth-tolerance",
         script="03_depth_tolerance.py",
         writes="section: depth matching tolerance",

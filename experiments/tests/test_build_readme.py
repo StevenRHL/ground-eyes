@@ -28,6 +28,7 @@ def test_check_fails_on_a_stale_block(tmp_path: Path) -> None:
     """The guard has to be able to fail, or it is not a guard."""
     stale = tmp_path / "README.md"
     stale.write_text(
+        f"{build_readme.CROSS_WELL_BEGIN}\nwrong\n{build_readme.CROSS_WELL_END}\n"
         f"{build_readme.RESULTS_BEGIN}\nwrong\n{build_readme.RESULTS_END}\n"
         f"{build_readme.CITATIONS_BEGIN}\nwrong\n{build_readme.CITATIONS_END}\n",
         encoding="utf-8",
@@ -38,6 +39,7 @@ def test_check_fails_on_a_stale_block(tmp_path: Path) -> None:
 def test_writing_then_checking_is_idempotent(tmp_path: Path) -> None:
     target = tmp_path / "README.md"
     target.write_text(
+        f"{build_readme.CROSS_WELL_BEGIN}\n{build_readme.CROSS_WELL_END}\n"
         f"{build_readme.RESULTS_BEGIN}\n{build_readme.RESULTS_END}\n"
         f"{build_readme.CITATIONS_BEGIN}\n{build_readme.CITATIONS_END}\n",
         encoding="utf-8",
@@ -56,7 +58,12 @@ class TestHeadline:
         because the higher number is the tempting one.
         """
         names = [name for name, _label, _kind in build_readme.HEADLINE]
-        assert names == ["05-hough-real", "05-edge-ransac-real", "05-model-real"]
+        assert names == [
+            "05-hough-real",
+            "05-edge-ransac-real",
+            "05-model-real",
+            "16-finetuned-16a",
+        ]
         assert "08-real-threshold" not in names
 
     def test_every_headline_row_scores_the_same_pick_population(self) -> None:
@@ -67,6 +74,12 @@ class TestHeadline:
     def test_every_headline_row_is_the_same_well_and_tolerance(self) -> None:
         rows = [read_result(name) for name, _label, _kind in build_readme.HEADLINE]
         assert len({row.well for row in rows}) == 1
+        assert len({row.tolerance_m for row in rows}) == 1
+
+    def test_the_cross_well_table_is_one_population_on_16b(self) -> None:
+        rows = [read_result(name) for name, _label, _kind in build_readme.CROSS_WELL]
+        assert {row.well for row in rows} == {"16B(78)-32"}
+        assert len({row.n_expert for row in rows}) == 1
         assert len({row.tolerance_m for row in rows}) == 1
 
 

@@ -21,13 +21,21 @@ that means something.
       image: which one holds a 360-column processed deliverable is still
       unverified, because the landing page lists no inner filenames - **done in
       GE-0071**: `TBI_DYN_TOH_FINAL`, read through `dipnet.io.wells`
-- [ ] Experiment 6: tune on 16A, test on all of 16B
-- [ ] Orientation scored against 16B's published true orientations, which is
-      the one real-well orientation number this project can honestly report
+- [x] Experiment 6: tune on 16A, test on all of 16B - **done by GE-0075 with
+      58-32 as the tuning well** (16A's axis cannot be drawn on; ADR 0005):
+      `16-*-16b`, 120 blocks of 16B
+- [x] Orientation scored against 16B's published true orientations, which is
+      the one real-well orientation number this project can honestly report -
+      **GE-0075**: median 25.3 deg, 0.234 within 10 deg (fine-tuned)
 - [ ] Stereonet fracture-set comparison vs expert picks
 - [ ] Rows and figures in `docs/results.md`; reviewed by `geo-advisor`
 
 ## Notes / handoff
+**GE-0070 to GE-0075 delivered most of this ticket** (2026-11-30): 16B's
+image fetched (GE-0071), its axis established (GE-0072), experiment 6 and the
+orientation number recorded (GE-0075). **Left:** the stereonet fracture-set
+comparison and a `geo-advisor` review of the 16B rows.
+
 **Experiment 3 moved out on 2026-11-24.** The realism ablation is now part of
 GE-0036, where it has a measured sim-to-real gap to be ablated against instead
 of being a list of knobs with no target. It also no longer has to wait behind
