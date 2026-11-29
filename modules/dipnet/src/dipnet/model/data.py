@@ -207,13 +207,36 @@ def batches(
     Deterministic for a given ``seed``: the draw order is fixed, so two runs
     with the same config see the same batches.
     """
+    return tensor_batches(
+        (to_tensors(strip) for strip in strips),
+        tile_height=tile_height,
+        batch_size=batch_size,
+        shuffle_buffer=shuffle_buffer,
+        seed=seed,
+    )
+
+
+def tensor_batches(
+    strips: Iterator[StripTensors],
+    *,
+    tile_height: int,
+    batch_size: int,
+    shuffle_buffer: int = 0,
+    seed: int = 0,
+) -> Iterator[StripTensors]:
+    """:func:`batches` for strips already in tensor form - real labelled ones (GE-0074).
+
+    The tiling, buffering and seeded draw are the same code, so a real batch is
+    mixed across windows for exactly the reason a synthetic one is mixed across
+    strips.
+    """
     if shuffle_buffer < 0:
         raise ValueError(f"shuffle_buffer must not be negative, got {shuffle_buffer}")
     rng = np.random.default_rng(seed)
     target = max(shuffle_buffer, batch_size)
     pending: list[StripTensors] = []
-    for strip in strips:
-        pending += tile(to_tensors(strip), tile_height)
+    for tensors in strips:
+        pending += tile(tensors, tile_height)
         while len(pending) >= target:
             chosen = rng.choice(len(pending), size=batch_size, replace=False)
             yield collate([pending[index] for index in sorted(chosen, reverse=True)])
