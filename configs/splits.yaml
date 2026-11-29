@@ -58,3 +58,9 @@ observed:
     usable_picks: 2087
     md_range_m: [1906.3, 3303.7]
     excluded: {}
+  # First-run dip log, loaded since GE-0070. Not yet in any split above:
+  # GE-0073 decides where its labels go.
+  "58-32":
+    usable_picks: 2312
+    md_range_m: [679.7, 2299.5]
+    excluded: {"MicroFault": 23, "Fault": 18}

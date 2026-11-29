@@ -8,25 +8,29 @@ logs are marked and skip when the data is absent.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 from dipnet.geometry import FULL_TURN_DEG, MAX_DIP_DEG, apparent_to_true
-from dipnet.io.las import LasError, read_las
+from dipnet.io.fixtures import IMAGE_5832_WINDOW_M
+from dipnet.io.las import LasError, LasFile, read_las
 from dipnet.io.picks import (
     FEET_TO_M,
     LABEL_MAP,
+    WELL_LABELS,
     Pick,
     UnmappedLabelError,
     load_16a_picks,
     load_16b_picks,
+    load_5832_picks,
     load_picks,
 )
 from dipnet.io.registry import repo_root
 from ge_contract import UncertaintyRecord
 from openpyxl import Workbook
 
-from .conftest import requires_16a, requires_16b
+from .conftest import requires_16a, requires_16b, requires_5832
 
 SPLITS_PATH = repo_root() / "configs" / "splits.yaml"
 
@@ -40,7 +44,17 @@ FEET_TO_M_EXACT = 0.3048
 SHALLOWEST_M, DEEPEST_M = 1000.0, 4000.0
 # 16B was drilled with a 9.5 in bit, so the calliper reads about 0.24 m.
 MIN_HOLE_D_M, MAX_HOLE_D_M = 0.2, 0.25
+# 58-32's calliper runs 8.6 to 11.5 in over the dip log, washouts included.
+MAX_5832_HOLE_D_M = 0.3
 MIN_INDUCED_DIP_RESIDUAL_DEG = 1.0
+# 58-32 reproduces its true pair less tightly than 16B: the worst fixture row
+# is 0.001 degrees, and over the whole log 2,071 of 2,074 natural picks sit
+# inside half a degree (the other three are steep, above 75 degrees).
+MAX_5832_FIXTURE_RESIDUAL_DEG = 1e-2
+MAX_5832_LOG_RESIDUAL_DEG = 0.5
+MIN_5832_SHARE_WITHIN = 0.998
+FIXTURE_5832_PICKS = 5
+FIXTURE_5832_EXCLUDED = {"MicroFault": 1, "Fault": 1}
 
 
 def _true_attitude(pick: Pick) -> tuple[float, float]:
@@ -77,6 +91,11 @@ def write_16a_workbook(path: Path, rows: list[list[object]], *, header: bool = T
 @pytest.fixture
 def las_16b(fixtures_dir: Path) -> Path:
     return fixtures_dir / "16b_picks_head.las"
+
+
+@pytest.fixture
+def las_5832(fixtures_dir: Path) -> Path:
+    return fixtures_dir / "5832_picks_sample.las"
 
 
 @pytest.fixture
@@ -249,6 +268,109 @@ class TestLoad16B:
             load_16b_picks(path)
 
 
+class TestLoad5832:
+    def test_loads_the_fixture_with_both_exclusions_counted(self, las_5832: Path) -> None:
+        table = load_5832_picks(las_5832)
+        assert table.well == "58-32"
+        assert len(table) == FIXTURE_5832_PICKS
+        assert table.excluded == FIXTURE_5832_EXCLUDED
+
+    def test_every_class_including_bed_boundary_is_present(self, las_5832: Path) -> None:
+        classes = {pick.feature_type for pick in load_5832_picks(las_5832)}
+        assert classes == {
+            "bed_boundary",
+            "conductive_fracture",
+            "resistive_fracture",
+            "induced_fracture",
+        }
+
+    def test_published_labels_are_kept_verbatim(self, las_5832: Path) -> None:
+        labels = {pick.label for pick in load_5832_picks(las_5832)}
+        assert "Conductive_Part_Resistive_Fracture" in labels
+
+    def test_apparent_azimuth_is_stored_from_highside_not_north(self, las_5832: Path) -> None:
+        """The check that proves the convention (docs/pick-conventions.md).
+
+        58-32 publishes its apparent azimuth clockwise from north. The loader
+        stores it from highside, so the same rotation as 16B's must reproduce
+        the published true pair. Dip is checked for natural fractures only.
+        """
+        for pick in load_5832_picks(las_5832):
+            dip, azimuth = _true_attitude(pick)
+            delta = (azimuth - pick.azimuth_deg + 180.0) % 360.0 - 180.0
+            if pick.feature_type != "induced_fracture":
+                assert abs(delta) < MAX_5832_FIXTURE_RESIDUAL_DEG, pick.label
+                assert dip == pytest.approx(pick.dip_deg, abs=MAX_5832_FIXTURE_RESIDUAL_DEG)
+
+    def test_reading_the_apparent_azimuth_from_highside_would_be_wrong(
+        self, las_5832: Path
+    ) -> None:
+        """The 16B reading, applied unconverted, misses - which is why it is converted."""
+        las = read_las(las_5832)
+        raw = las.floats("FMI_STAT_Azimuth")
+        misses = []
+        for pick, published in zip(load_5832_picks(las_5832), _kept_rows(las), strict=True):
+            assert pick.apparent_dip_deg is not None
+            assert pick.hole_deviation_deg is not None
+            assert pick.hole_azimuth_deg is not None
+            north = raw[published]
+            assert north is not None
+            _, azimuth = apparent_to_true(
+                pick.apparent_dip_deg, north, pick.hole_deviation_deg, pick.hole_azimuth_deg
+            )
+            misses.append(abs((azimuth - pick.azimuth_deg + 180.0) % 360.0 - 180.0))
+        assert max(misses) > 1.0
+
+    def test_hole_diameter_is_in_metres(self, las_5832: Path) -> None:
+        for pick in load_5832_picks(las_5832):
+            assert pick.hole_diameter_m is not None
+            assert MIN_HOLE_D_M < pick.hole_diameter_m < MAX_5832_HOLE_D_M
+
+    def test_wrong_depth_unit_is_rejected(self, tmp_path: Path, las_5832: Path) -> None:
+        text = las_5832.read_text().replace("TDEP               .ft ", "TDEP               .m  ")
+        path = tmp_path / "metres.las"
+        path.write_text(text)
+        with pytest.raises(ValueError, match="expected 'ft'"):
+            load_5832_picks(path)
+
+    def test_a_pick_becomes_a_valid_plane(self, las_5832: Path) -> None:
+        for pick in load_5832_picks(las_5832):
+            plane = pick.as_plane()
+            assert plane.dip_deg < MAX_DIP_DEG
+            assert 0.0 <= plane.azimuth_deg < FULL_TURN_DEG
+
+
+def _kept_rows(las: LasFile) -> list[int]:
+    """Row indices of the fixture's picks that the loader keeps, in order."""
+    return [
+        index
+        for index, label in enumerate(las.strings("Type"))
+        if LABEL_MAP[" ".join(label.replace("_", " ").split()).lower()] is not None
+    ]
+
+
+class TestWellLabels:
+    def test_every_well_label_is_in_the_map_and_every_map_key_has_a_well(self) -> None:
+        listed = set().union(*WELL_LABELS.values())
+        assert listed == set(LABEL_MAP)
+
+    @pytest.mark.parametrize(
+        ("well", "fixture", "loader"),
+        [
+            ("16A(78)-32", "16a_picks_sample.xlsx", load_16a_picks),
+            ("16B(78)-32", "16b_picks_head.las", load_16b_picks),
+            ("58-32", "5832_picks_sample.las", load_5832_picks),
+        ],
+    )
+    def test_every_label_a_well_publishes_is_listed_for_it(
+        self, fixtures_dir: Path, well: str, fixture: str, loader: Any
+    ) -> None:
+        table = loader(fixtures_dir / fixture)
+        seen = {" ".join(p.label.replace("_", " ").split()).lower() for p in table}
+        seen |= {" ".join(k.replace("_", " ").split()).lower() for k in table.excluded}
+        assert seen <= WELL_LABELS[well]
+
+
 class TestContractIntegration:
     def test_a_pick_becomes_a_valid_contract_record(self, las_16b: Path) -> None:
         records = load_16b_picks(las_16b).as_records()
@@ -408,3 +530,35 @@ class TestLoadPicks:
     def test_unknown_well_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="no pick loader"):
             load_picks("42-7")
+
+
+@requires_5832
+class TestReal5832:
+    def test_loads_the_published_log(self) -> None:
+        table = load_picks("58-32")
+        observed = yaml.safe_load(SPLITS_PATH.read_text(encoding="utf-8"))["observed"]["58-32"]
+        assert len(table) == observed["usable_picks"]
+        assert table.excluded == observed["excluded"]
+        low, high = table.md_range_m
+        assert (round(low, 1), round(high, 1)) == tuple(observed["md_range_m"])
+
+    def test_has_bed_boundaries_and_all_lie_above_the_run_3_image(self) -> None:
+        """The only real bed-boundary labels, and all in the sediment cover.
+
+        Experiment 09 measures 58-32's run 3 as granite; this is what entitles
+        it to (`experiments/09_domain_gap.py` `GRANITE_WELLS`).
+        """
+        beds = load_picks("58-32").of_type("bed_boundary")
+        assert beds
+        assert max(pick.md_m for pick in beds) < IMAGE_5832_WINDOW_M[0]
+
+    def test_the_convention_holds_for_almost_every_natural_pick(self) -> None:
+        residuals = []
+        for pick in load_picks("58-32"):
+            if pick.feature_type == "induced_fracture":
+                continue
+            dip, azimuth = _true_attitude(pick)
+            delta = abs((azimuth - pick.azimuth_deg + 180.0) % 360.0 - 180.0)
+            residuals.append(max(abs(dip - pick.dip_deg), delta))
+        within = sum(r < MAX_5832_LOG_RESIDUAL_DEG for r in residuals) / len(residuals)
+        assert within >= MIN_5832_SHARE_WITHIN, within

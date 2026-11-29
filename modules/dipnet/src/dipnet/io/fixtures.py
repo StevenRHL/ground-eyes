@@ -24,6 +24,9 @@ Four fixtures, and why each is the shape it is:
 * ``16a_window_picks.xlsx`` - the published picks inside exactly that window,
   in the 16A spreadsheet format, so a test can score real picks against real
   pixels.
+* ``5832_picks_sample.las`` - the 58-32 dip log's full header plus the first
+  data row of each published label, so every mapping in ``LABEL_MAP`` for that
+  well, both exclusions included, is exercised on real bytes.
 """
 
 from __future__ import annotations
@@ -59,6 +62,7 @@ __all__ = [
     "main",
     "write_16a_fixture",
     "write_16b_fixture",
+    "write_5832_fixture",
     "write_5832_image_fixture",
     "write_image_fixture",
     "write_window_picks_fixture",
@@ -93,6 +97,7 @@ Pinned rather than recomputed, so regenerating the fixture gives the same bytes.
 
 _WELL_16A: Final = "16A(78)-32"
 _WELL_16B: Final = "16B(78)-32"
+_WELL_5832: Final = "58-32"
 _IMAGE_CHANNEL: Final = "TB_IMAGE_DYNAMIC_FINAL"
 
 _FIXTURE_EPOCH: Final = datetime.datetime(2020, 1, 1, tzinfo=datetime.UTC)
@@ -190,6 +195,27 @@ def write_16b_fixture(target: Path) -> Path:
     data = [line for line in lines[start + 1 :] if line.strip()][:LAS_DATA_ROWS]
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("".join(header + data), encoding="utf-8")
+    return target
+
+
+def write_5832_fixture(target: Path) -> Path:
+    """The full LAS header plus the first data row of each published ``Type``.
+
+    ``Type`` is the last column of the log, so it is read as the row's final
+    field rather than through the parser, which keeps the written rows byte for
+    byte what was published.
+    """
+    source = load_picks(_WELL_5832).source_path
+    lines = source.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    start = next(index for index, line in enumerate(lines) if line.startswith("~A"))
+    header = lines[: start + 1]
+    per_label: dict[str, str] = {}
+    for line in lines[start + 1 :]:
+        fields = line.split()
+        if fields:
+            per_label.setdefault(fields[-1], line)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("".join(header + list(per_label.values())), encoding="utf-8")
     return target
 
 
@@ -341,6 +367,7 @@ def main() -> int:
     for target in (
         write_16a_fixture(FIXTURE_DIR / "16a_picks_sample.xlsx"),
         write_16b_fixture(FIXTURE_DIR / "16b_picks_head.las"),
+        write_5832_fixture(FIXTURE_DIR / "5832_picks_sample.las"),
         write_window_picks_fixture(),
         write_image_fixture(),
         write_5832_image_fixture(),

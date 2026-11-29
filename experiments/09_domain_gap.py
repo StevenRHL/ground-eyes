@@ -61,7 +61,7 @@ from dipnet.eval.splits import (  # noqa: E402
 from dipnet.io import forge, unlabelled  # noqa: E402
 from dipnet.io.dlis import ABSENT_VALUES, FmiImage, ReadOptions, read_fmi  # noqa: E402
 from dipnet.io.forge import ForgeDataError  # noqa: E402
-from dipnet.io.picks import LABEL_MAP, load_picks  # noqa: E402
+from dipnet.io.picks import LABEL_MAP, WELL_16A, WELL_16B, WELL_LABELS, load_picks  # noqa: E402
 from dipnet.io.registry import repo_root  # noqa: E402
 from dipnet.io.survey import Survey, read_survey  # noqa: E402
 from dipnet.model.predict import Thresholds, predict  # noqa: E402
@@ -905,15 +905,27 @@ def _outlier_warning(samples: Sequence[Sample]) -> str:
     )
 
 
+GRANITE_WELLS: Final = (WELL_16A, WELL_16B)
+"""The wells whose published labels describe the rock measured here.
+
+58-32's run 3 is measured too, but its dip log also covers the sediment cover
+far above that image, and that is where its 71 bed boundaries are (680-939 m
+against run 3's 2252-2294 m; `docs/pick-conventions.md`). Counting its whole
+log would say this granite has bedding because a different interval of the
+same hole does.
+"""
+
+
 def published_classes() -> set[str]:
-    """The classes the published pick logs actually contain, from `LABEL_MAP`.
+    """The classes the granite wells' pick logs contain, from `LABEL_MAP`.
 
     Derived rather than stated. Whether the network *should* predict a class on
     real rock depends on whether the rock has any, and that is a property of
     the committed label mapping - not something a write-up should assert and
     then go stale about.
     """
-    return {str(value) for value in LABEL_MAP.values() if value is not None}
+    labels = set().union(*(WELL_LABELS[well] for well in GRANITE_WELLS))
+    return {str(LABEL_MAP[label]) for label in labels if LABEL_MAP[label] is not None}
 
 
 def _never_predicted(samples: Sequence[Sample]) -> list[str]:
@@ -950,7 +962,7 @@ def _silence_sentence(samples: Sequence[Sample], *, synth: SynthConfig | None = 
 
     Four different things, and only the data can say which. A class the real
     rock does not have is one the head is *right* to refuse - `LABEL_MAP` maps
-    no published label to `bed_boundary` for either well, because this is
+    no label either granite well publishes to `bed_boundary`, because this is
     granite. But refusing it everywhere, synthetic included, is not the same
     achievement: then the head is not recognising the domain, it simply never
     predicts that class, and being right on granite is a coincidence that would
@@ -1001,10 +1013,10 @@ def _silence_sentence(samples: Sequence[Sample], *, synth: SynthConfig | None = 
                 f"`{name}` is never predicted on real rock - and it is never predicted on "
                 f"**synthetic** either, where the generator draws it at a class weight of "
                 f"{drawn:g}. So this is not the head recognising granite. `LABEL_MAP` maps no "
-                f"published label to `{name}` for either well, so refusing it happens to be "
-                f"correct here, but the head refuses it everywhere: it would be equally silent "
-                f"on a sedimentary well where bedding is most of the log. A right answer for "
-                f"no reason, and a thing the generator is failing to teach."
+                f"published label to `{name}` for either granite well, so refusing it happens "
+                f"to be correct here, but the head refuses it everywhere: it would be equally "
+                f"silent on a sedimentary well where bedding is most of the log. A right answer "
+                f"for no reason, and a thing the generator is failing to teach."
             )
         else:
             parts.append(
