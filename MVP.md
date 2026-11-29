@@ -67,20 +67,20 @@ already in `docs/results.md` - this list introduces no number of its own.
     correctly scaled strips.
 - [ ] Trained model + sinusoid fitting beats the Hough baseline on the held-out FORGE well (pick F1 and orientation error)
   - **Pick F1: met.** `05-model-real` against `05-hough-real` and
-    `05-edge-ransac-real` on 16A(78)-32 at +/-0.2 m: F1 **0.237 against 0.095
-    and 0.179**, all three on the same 121 published picks and the same
+    `05-edge-ransac-real` on 16A(78)-32 at +/-0.2 m: F1 **0.228 against 0.095
+    and 0.179** (0.237 before GE-0073 corrected the image polarity), all three on the same 121 published picks and the same
     `dipnet.eval` code. Held out as section 4 requires - `05-model-real` is
     "the first time a trained checkpoint has been scored on the real 16A
     **test** blocks".
   - **Do not cite `08-real-threshold` here, which GE-0065 did.** Its F1 is
-    higher (0.273) and it is the wrong row twice: `docs/results.md` says of it
+    higher (0.218; 0.273 before GE-0073) and it is the wrong row twice: `docs/results.md` says of it
     "This is an in-sample fit, not a test score" - it chose its threshold on
     the 47 reserved fine-tune blocks and scored those same blocks, and
     `13-fitter-gates` adds "No test depth was read" - and it scores 53 picks
     where the baselines score 121, so placing it beside them would compare
     different depth intervals. Corrected by GE-0025.
   - **Orientation error: not met, and not measurable on this well.** On the
-    test blocks the medians barely differ at all - 59.7 against the baseline's
+    test blocks both medians sit at chance - 64.7 against the baseline's
     60.8 degrees - and GE-0026 swept
     every candidate reading of 16A's image azimuth axis - three references,
     both handednesses, all 360 offsets, two kernels - and none clears the
@@ -90,9 +90,11 @@ already in `docs/results.md` - this list introduces no number of its own.
     degrees on synthetic strips. So `16A(78)-32 image azimuth reference` ends:
     *"no orientation may be reported as validated against the image."* Both
     numbers sit in an unestablished frame and both are near chance; the share
-    of picks within 10 degrees is 0.048 against the baseline's 0.029. A
-    one-degree gap between two chance-level medians in a frame nobody could
-    establish is not a result, and this box cannot be ticked on it.
+    of picks within 10 degrees is 0.024 against the baseline's 0.029. A gap
+    between two chance-level medians in a frame nobody could establish is not
+    a result, and this box cannot be ticked on it. **16B now can establish
+    one** (GE-0072: highside, clockwise, +1 deg), so the orientation half is
+    measurable there; GE-0075 measures it.
   - **The route to it exists and is now registered.** 16B(78)-32 is the only
     FORGE well publishing both apparent and true orientations, so it is the one
     real-data orientation number this project can honestly report, and GE-0066

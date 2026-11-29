@@ -166,7 +166,7 @@ def overlay_figure(
         axis.imshow(
             np.ma.masked_invalid(shown),
             aspect="auto",
-            cmap="YlOrBr",
+            cmap="YlOrBr_r",  # resistivity since GE-0073: conductive is dark
             extent=(0.0, 360.0, stop, start),
             vmin=float(np.nanpercentile(shown, 2)),
             vmax=float(np.nanpercentile(shown, 98)),

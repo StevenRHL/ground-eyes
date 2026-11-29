@@ -94,7 +94,13 @@ z
 " style="stroke: #1f77b4; stroke-opacity: 0.75"/>
     </defs>
     <g clip-path="url(#p1a6c2e504b)">
-     <use xlink:href="#m38d28aee25" x="201.450148" y="125.837936" style="fill: #1f77b4; fill-opacity: 0.75; stroke: #1f77b4; stroke-opacity: 0.75"/>
+     <use xlink:href="#m38d28aee25" x="236.736509" y="108.782877" style="fill: #1f77b4; fill-opacity: 0.75; stroke: #1f77b4; stroke-opacity: 0.75"/>
+     <use xlink:href="#m38d28aee25" x="299.89924" y="215.669139" style="fill: #1f77b4; fill-opacity: 0.75; stroke: #1f77b4; stroke-opacity: 0.75"/>
+     <use xlink:href="#m38d28aee25" x="267.794397" y="125.054396" style="fill: #1f77b4; fill-opacity: 0.75; stroke: #1f77b4; stroke-opacity: 0.75"/>
+     <use xlink:href="#m38d28aee25" x="275.122941" y="178.560129" style="fill: #1f77b4; fill-opacity: 0.75; stroke: #1f77b4; stroke-opacity: 0.75"/>
+     <use xlink:href="#m38d28aee25" x="224.321384" y="306.230779" style="fill: #1f77b4; fill-opacity: 0.75; stroke: #1f77b4; stroke-opacity: 0.75"/>
+     <use xlink:href="#m38d28aee25" x="66.566037" y="249.483979" style="fill: #1f77b4; fill-opacity: 0.75; stroke: #1f77b4; stroke-opacity: 0.75"/>
+     <use xlink:href="#m38d28aee25" x="191.438047" y="267.768451" style="fill: #1f77b4; fill-opacity: 0.75; stroke: #1f77b4; stroke-opacity: 0.75"/>
     </g>
    </g>
    <g id="matplotlib.axis_1">

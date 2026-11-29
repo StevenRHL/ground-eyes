@@ -32,7 +32,13 @@ __all__ = ["CLIP_PERCENTILES", "COLOUR_MAP", "StripImage", "render_strip"]
 
 log = logging.getLogger(__name__)
 
-COLOUR_MAP: Final = "YlOrBr"
+COLOUR_MAP: Final = "YlOrBr_r"
+"""Conductive dark, resistive light: the FMI display convention.
+
+Reversed because `FmiImage` is resistivity. Until GE-0073 the reader returned
+the published conductivity, and the plain map drew that the conventional way
+round by accident of the inversion; with the reader corrected, the map is.
+"""
 CLIP_PERCENTILES: Final = (2.0, 98.0)
 """Where the colour scale starts and stops.
 

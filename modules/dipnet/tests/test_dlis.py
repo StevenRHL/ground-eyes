@@ -16,15 +16,19 @@ import pytest
 from dipnet.geometry import FULL_TURN_DEG
 from dipnet.io.dlis import (
     DLIS_ABSENT_VALUE,
+    DYNAMIC_FULL_SCALE,
     FEET_TO_M,
     INCH_TO_M,
     AzimuthReference,
     ChannelLike,
     DlisError,
     FmiImage,
+    ImagePolarity,
     assemble_image,
     depth_to_metres,
+    polarity_from_units,
     read_fmi,
+    to_resistivity,
 )
 
 ROWS, BUTTONS = 40, 16
@@ -299,3 +303,49 @@ class TestRealDlis:
         image = real_16a_image
         # 0.1 in sampling: about 2.5 mm per row.
         assert image.sample_spacing_m == pytest.approx(0.1 * INCH_TO_M, rel=0.2)
+
+
+class TestPolarity:
+    """GE-0073: FmiImage is resistivity, whatever the channel was published as."""
+
+    def test_units_declare_conductivity_and_resistivity(self) -> None:
+        assert polarity_from_units(" 1/OHMM ") is ImagePolarity.CONDUCTIVITY
+        assert polarity_from_units("mmho/m") is ImagePolarity.CONDUCTIVITY
+        assert polarity_from_units("ohm.m") is ImagePolarity.RESISTIVITY
+        assert polarity_from_units("") is None
+
+    def test_the_dynamic_scale_is_reflected_so_ranks_reverse_exactly(self) -> None:
+        values = np.array([[1.0, 128.0, 255.0], [0.0, np.nan, 64.0]])
+        out = to_resistivity(values)
+        assert out[0].tolist() == [255.0, 128.0, 1.0]
+        assert out[1, 0] == DYNAMIC_FULL_SCALE + 1.0
+        assert np.isnan(out[1, 1])
+        live = np.isfinite(values)
+        assert np.array_equal(np.argsort(values[live]), np.argsort(-out[live]))
+
+    def test_float32_rounding_at_full_scale_stays_on_the_dynamic_scale(self) -> None:
+        # 58-32 stores 255 as 255.00002; that must not flip the whole image onto
+        # the reciprocal branch, which would turn its zeros into gaps.
+        values = np.array([0.0, 128.0, np.float32(255.00002)], dtype=np.float64)
+        out = to_resistivity(values)
+        assert np.all(np.isfinite(out))
+        assert out[0] == pytest.approx(DYNAMIC_FULL_SCALE + 1.0)
+
+    def test_a_physical_conductivity_is_reciprocated(self) -> None:
+        out = to_resistivity(np.array([0.5, 1000.0, -1.0]))
+        assert out[0] == pytest.approx(2.0)
+        assert out[1] == pytest.approx(1e-3)
+        assert np.isnan(out[2]), "a non-positive conductivity has no resistivity"
+
+    def test_converting_keeps_every_value_positive_for_the_log(self) -> None:
+        assert float(np.nanmin(to_resistivity(np.arange(0.0, 256.0)))) >= 1.0
+
+    def test_the_committed_windows_arrive_as_resistivity(self) -> None:
+        from dipnet.io.fixtures import load_image_fixture  # noqa: PLC0415
+
+        image = load_image_fixture()
+        published = np.load(
+            Path(__file__).parent / "fixtures" / "16a_image_window.npz", allow_pickle=False
+        )["image"].astype(np.float64)
+        live = image.pad_mask
+        assert np.allclose(image.image[live], DYNAMIC_FULL_SCALE + 1.0 - published[live])
