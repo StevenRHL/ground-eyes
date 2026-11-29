@@ -72,6 +72,13 @@ re-measured and current.
 | 07-model-synthetic | synthetic | borehole | 0.2 | 1.000 | 0.599 | 0.749 | 0.900 | 1.1 | 7.1 | 0.760 | 0.710 | 100 / 167 |
 | 08-real-threshold | 16A(78)-32 | borehole | 0.2 | 0.144 | 0.453 | 0.218 | 0.000 | 53.5 | 76.2 | 0.417 | 0.055 | 24 / 53 |
 | 13-fitter-gates | 16A(78)-32 | borehole | 0.2 | 0.144 | 0.453 | 0.218 | 0.000 | 53.5 | 76.2 | 0.417 | 0.055 | 24 / 53 |
+| 16-edge-ransac-16b | 16B(78)-32 | borehole | 0.2 | 0.342 | 0.341 | 0.342 | 0.034 | 53.1 | 84.2 | 0.000 | 0.291 | 118 / 346 |
+| 16-finetuned-16a | 16A(78)-32 | borehole | 0.2 | 0.238 | 0.281 | 0.258 | 0.000 | 67.3 | 83.5 | 0.647 | 0.091 | 34 / 121 |
+| 16-finetuned-16b | 16B(78)-32 | borehole | 0.2 | 0.528 | 0.604 | 0.563 | 0.234 | 25.3 | 76.6 | 0.952 | 0.393 | 209 / 346 |
+| 16-finetuned-pixelcut-16a | 16A(78)-32 | borehole | 0.2 | 0.080 | 0.826 | 0.146 | 0.020 | 63.1 | 87.2 | 0.520 | 0.011 | 100 / 121 |
+| 16-finetuned-pixelcut-16b | 16B(78)-32 | borehole | 0.2 | 0.152 | 0.945 | 0.262 | 0.318 | 22.4 | 74.7 | 0.914 | 0.088 | 327 / 346 |
+| 16-hough-16b | 16B(78)-32 | borehole | 0.2 | 0.129 | 0.893 | 0.225 | 0.074 | 40.9 | 79.5 | 0.929 | 0.629 | 309 / 346 |
+| 16-synthetic-16b | 16B(78)-32 | borehole | 0.2 | 0.342 | 0.564 | 0.426 | 0.021 | 49.2 | 82.0 | 0.913 | 0.262 | 195 / 346 |
 
 <!-- results-detail -->
 
@@ -1828,3 +1835,268 @@ establish any of them, so the azimuth half of every orientation number here
 carries an unmeasured constant rotation. 16B is the only well in this program
 whose pick convention is proved (GE-0021).
 
+### 16-finetuned-pixelcut-16a
+
+Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.066 | 0.678 | 0.120 | 82 / 121 |
+| 0.15 | 0.070 | 0.727 | 0.128 | 88 / 121 |
+| 0.2 | 0.080 | 0.826 | 0.146 | 100 / 121 |
+| 0.3 | 0.084 | 0.868 | 0.153 | 105 / 121 |
+| 0.5 | 0.088 | 0.909 | 0.161 | 110 / 121 |
+| 1 | 0.094 | 0.975 | 0.172 | 118 / 121 |
+
+Orientation error: median 63.1 deg, P90 87.2 deg over 100 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.010 within 5 deg, 0.020 within 10 deg, 0.070 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.011.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 49 | 0 | 0 |
+| resistive_fracture | 0 | 14 | 0 | 0 |
+| induced_fracture | 0 | 34 | 0 | 3 |
+
+_Run 2026-11-29._
+
+### 16-finetuned-16a
+
+Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.210 | 0.248 | 0.227 | 30 / 121 |
+| 0.15 | 0.238 | 0.281 | 0.258 | 34 / 121 |
+| 0.2 | 0.238 | 0.281 | 0.258 | 34 / 121 |
+| 0.3 | 0.301 | 0.355 | 0.326 | 43 / 121 |
+| 0.5 | 0.322 | 0.380 | 0.348 | 46 / 121 |
+| 1 | 0.406 | 0.479 | 0.439 | 58 / 121 |
+
+Orientation error: median 67.3 deg, P90 83.5 deg over 34 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.000 within 10 deg, 0.000 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.091.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 22 | 0 | 0 |
+| resistive_fracture | 0 | 3 | 0 | 0 |
+| induced_fracture | 0 | 9 | 0 | 0 |
+
+_Run 2026-11-29._
+
+### 16-hough-16b
+
+Well 16B(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.117 | 0.812 | 0.205 | 281 / 346 |
+| 0.15 | 0.126 | 0.870 | 0.220 | 301 / 346 |
+| 0.2 | 0.129 | 0.893 | 0.225 | 309 / 346 |
+| 0.3 | 0.138 | 0.954 | 0.241 | 330 / 346 |
+| 0.5 | 0.142 | 0.986 | 0.249 | 341 / 346 |
+| 1 | 0.144 | 1.000 | 0.252 | 346 / 346 |
+
+Orientation error: median 40.9 deg, P90 79.5 deg over 309 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.023 within 5 deg, 0.074 within 10 deg, 0.214 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.629.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 287 | 0 | 0 |
+| resistive_fracture | 0 | 0 | 0 | 0 |
+| induced_fracture | 0 | 22 | 0 | 0 |
+
+_Run 2026-11-29._
+
+### 16-edge-ransac-16b
+
+Well 16B(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.235 | 0.234 | 0.234 | 81 / 346 |
+| 0.15 | 0.301 | 0.301 | 0.301 | 104 / 346 |
+| 0.2 | 0.342 | 0.341 | 0.342 | 118 / 346 |
+| 0.3 | 0.388 | 0.387 | 0.388 | 134 / 346 |
+| 0.5 | 0.487 | 0.486 | 0.486 | 168 / 346 |
+| 1 | 0.574 | 0.572 | 0.573 | 198 / 346 |
+
+Orientation error: median 53.1 deg, P90 84.2 deg over 118 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.008 within 5 deg, 0.034 within 10 deg, 0.102 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.291.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 112 | 0 | 0 | 0 |
+| resistive_fracture | 0 | 0 | 0 | 0 |
+| induced_fracture | 6 | 0 | 0 | 0 |
+
+_Run 2026-11-29._
+
+### 16-synthetic-16b
+
+Well 16B(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.260 | 0.428 | 0.323 | 148 / 346 |
+| 0.15 | 0.302 | 0.497 | 0.376 | 172 / 346 |
+| 0.2 | 0.342 | 0.564 | 0.426 | 195 / 346 |
+| 0.3 | 0.361 | 0.595 | 0.450 | 206 / 346 |
+| 0.5 | 0.396 | 0.653 | 0.493 | 226 / 346 |
+| 1 | 0.439 | 0.723 | 0.546 | 250 / 346 |
+
+Orientation error: median 49.2 deg, P90 82.0 deg over 195 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.021 within 10 deg, 0.133 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.262.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 178 | 0 | 0 |
+| resistive_fracture | 0 | 0 | 0 | 0 |
+| induced_fracture | 0 | 17 | 0 | 0 |
+
+_Run 2026-11-29._
+
+### 16-finetuned-pixelcut-16b
+
+Well 16B(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.145 | 0.902 | 0.250 | 312 / 346 |
+| 0.15 | 0.150 | 0.934 | 0.259 | 323 / 346 |
+| 0.2 | 0.152 | 0.945 | 0.262 | 327 / 346 |
+| 0.3 | 0.156 | 0.971 | 0.269 | 336 / 346 |
+| 0.5 | 0.159 | 0.988 | 0.274 | 342 / 346 |
+| 1 | 0.159 | 0.991 | 0.275 | 343 / 346 |
+
+Orientation error: median 22.4 deg, P90 74.7 deg over 327 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.119 within 5 deg, 0.318 within 10 deg, 0.477 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.088.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 299 | 1 | 7 |
+| resistive_fracture | 0 | 0 | 0 | 0 |
+| induced_fracture | 0 | 20 | 0 | 0 |
+
+_Run 2026-11-29._
+
+### 16-finetuned-16b
+
+Well 16B(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.407 | 0.465 | 0.434 | 161 / 346 |
+| 0.15 | 0.485 | 0.555 | 0.518 | 192 / 346 |
+| 0.2 | 0.528 | 0.604 | 0.563 | 209 / 346 |
+| 0.3 | 0.568 | 0.650 | 0.606 | 225 / 346 |
+| 0.5 | 0.596 | 0.682 | 0.636 | 236 / 346 |
+| 1 | 0.639 | 0.731 | 0.682 | 253 / 346 |
+
+Orientation error: median 25.3 deg, P90 76.6 deg over 209 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.110 within 5 deg, 0.234 within 10 deg, 0.421 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.393.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 199 | 0 | 1 |
+| resistive_fracture | 0 | 0 | 0 | 0 |
+| induced_fracture | 0 | 9 | 0 | 0 |
+
+_Run 2026-11-29._
+
+### 16-real-labels
+
+What 58-32's expert picks, drawn onto its image as training labels, buy
+(`experiments/16_real_labels.py`). The fine-tuned model is GE-0074's; every
+row is scored by experiment 05's block machinery and the same `dipnet.eval`.
+
+**The operating point.** GE-0074 kept the threshold that maximised *pixel* F1
+on 58-32's validation block, 0.74 - and the first run of this experiment showed
+what that costs: about ten picks per 2 m block against roughly one expert pick,
+because pixel F1 against incomplete expert labels rewards a dense mask. So the
+fine-tuned model is read at the threshold that maximises *pick* F1 on the same
+never-trained-on block (78 blocks, 269 published picks),
+with experiment 08's sweep machinery. The pixel-chosen reading is kept as
+`finetuned-pixelcut` so the difference is on the record.
+
+| threshold | precision | recall | pick F1 | features / block |
+|---|---|---|---|---|
+| 0.5 | 0.086 | 0.970 | 0.158 | 39.0 |
+| 0.74 | 0.132 | 0.773 | 0.225 | 20.3 |
+| 0.8 | 0.177 | 0.770 | 0.288 | 15.0 |
+| 0.9 **<- chosen** | 0.385 | 0.480 | 0.427 | 4.3 |
+| 0.95 | 0.614 | 0.100 | 0.173 | 0.6 |
+| 0.97 | 0.750 | 0.011 | 0.022 | 0.1 |
+| 0.99 | 0.000 | 0.000 | 0.000 | 0.0 |
+| 0.995 | 0.000 | 0.000 | 0.000 | 0.0 |
+| 0.998 | 0.000 | 0.000 | 0.000 | 0.0 |
+| 0.999 | 0.000 | 0.000 | 0.000 | 0.0 |
+
+**16A(78)-32** - 120 blocks of 2 m over 1681-3310 m (120 with live samples), 121 published picks. Models read at: `finetuned-pixelcut`: dipnet-real-5832.pt at 0.74, the one it carries, swept by pixel F1 on 58-32's validation block; `finetuned`: dipnet-real-5832.pt at 0.9, swept by pick F1 on 58-32's validation block.
+
+| row | precision | recall | F1 | orientation median (deg) | within 10 deg | type accuracy | matched / expert |
+|---|---|---|---|---|---|---|---|
+| `16-finetuned-pixelcut-16a` | 0.080 | 0.826 | 0.146 | 63.1 | 0.020 | 0.520 | 100 / 121 |
+| `16-finetuned-16a` | 0.238 | 0.281 | 0.258 | 67.3 | 0.000 | 0.647 | 34 / 121 |
+
+**16B(78)-32** - 120 blocks of 2 m over 1906-3304 m (120 with live samples), 346 published picks. Models read at: `synthetic`: dipnet-synthetic.pt at 0.9995, configs/predict.yaml; `finetuned-pixelcut`: dipnet-real-5832.pt at 0.74, the one it carries, swept by pixel F1 on 58-32's validation block; `finetuned`: dipnet-real-5832.pt at 0.9, swept by pick F1 on 58-32's validation block.
+
+| row | precision | recall | F1 | orientation median (deg) | within 10 deg | type accuracy | matched / expert |
+|---|---|---|---|---|---|---|---|
+| `16-hough-16b` | 0.129 | 0.893 | 0.225 | 40.9 | 0.074 | 0.929 | 309 / 346 |
+| `16-edge-ransac-16b` | 0.342 | 0.341 | 0.342 | 53.1 | 0.034 | 0.000 | 118 / 346 |
+| `16-synthetic-16b` | 0.342 | 0.564 | 0.426 | 49.2 | 0.021 | 0.913 | 195 / 346 |
+| `16-finetuned-pixelcut-16b` | 0.152 | 0.945 | 0.262 | 22.4 | 0.318 | 0.914 | 327 / 346 |
+| `16-finetuned-16b` | 0.528 | 0.604 | 0.563 | 25.3 | 0.234 | 0.952 | 209 / 346 |
+
+**Orientation on 16B is a measurement.** GE-0072 established 16B's image axis
+as highside, clockwise, +1 deg, so the borehole frame the predictions are made
+in is the one the published true orientations rotate into. On 16A it is not,
+and its orientation columns stay what `05-*` says they are.
+
+**Nothing here was tuned on a scored well.** No 16B or 16A-test pick was
+trained on; the fine-tuned threshold was swept on 58-32's validation block and
+the synthetic model's on 16A's fine-tune block.
+
+_Run 2026-11-29._

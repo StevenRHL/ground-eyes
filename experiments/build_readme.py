@@ -39,6 +39,8 @@ README_PATH: Final = repo_root() / "README.md"
 
 RESULTS_BEGIN: Final = "<!-- begin:results -->"
 RESULTS_END: Final = "<!-- end:results -->"
+CROSS_WELL_BEGIN: Final = "<!-- begin:cross-well -->"
+CROSS_WELL_END: Final = "<!-- end:cross-well -->"
 CITATIONS_BEGIN: Final = "<!-- begin:citations -->"
 CITATIONS_END: Final = "<!-- end:citations -->"
 
@@ -51,9 +53,14 @@ GENERATED_NOTE: Final = (
 HEADLINE: Final = (
     ("05-hough-real", "Hough baseline", "classical"),
     ("05-edge-ransac-real", "Edge + RANSAC baseline", "classical"),
-    ("05-model-real", "DipNet", "model"),
+    ("05-model-real", "DipNet, synthetic only", "model"),
+    ("16-finetuned-16a", "DipNet + 58-32 labels", "model"),
 )
-"""The three real-16A rows the README compares, in the order it compares them.
+"""The real-16A test-block rows the README compares, in the order it compares them.
+
+`16-finetuned-16a` is experiment 16's, scored on the same 120 blocks and the
+same 121 published picks as the three `05-*` rows (it uses experiment 05's own
+block machinery and count), so it belongs in the same table.
 
 Two choices here are load-bearing, and both are about comparing like with like.
 
@@ -75,12 +82,22 @@ baselines. A smaller number that is actually a comparison.
 """
 
 
+CROSS_WELL: Final = (
+    ("16-hough-16b", "Hough baseline", "classical"),
+    ("16-edge-ransac-16b", "Edge + RANSAC baseline", "classical"),
+    ("16-synthetic-16b", "DipNet, synthetic only", "model"),
+    ("16-finetuned-16b", "DipNet + 58-32 labels", "model"),
+)
+"""The 16B(78)-32 cross-well rows: a well no pick or threshold was taken from,
+whose image axis is established (GE-0072), so orientation is a measurement."""
+
+
 def _cell(value: float | None, places: int = 3) -> str:
     return "n/a" if value is None else f"{value:.{places}f}"
 
 
 def render_results(rows: Sequence[tuple[RecordedRow, str, str]]) -> str:
-    """The README's results table, from rows read out of docs/results.md."""
+    """A README results table, from rows read out of docs/results.md."""
     lines = [
         GENERATED_NOTE,
         "",
@@ -96,15 +113,15 @@ def render_results(rows: Sequence[tuple[RecordedRow, str, str]]) -> str:
             f"| {row.n_matched} / {row.n_expert} |"
         )
     first = rows[0][0]
-    model = rows[-1][0]
+    model, label = rows[-1][0], rows[-1][1]
     lines += [
         "",
-        f"Well 16A(78)-32, depth tolerance +/-{model.tolerance_m:g} m, scored by the same "
+        f"Well {model.well}, depth tolerance +/-{model.tolerance_m:g} m, scored by the same "
         "`dipnet.eval` code for every row.",
     ]
     if first.f1 and model.f1:
         lines.append(
-            f"DipNet's F1 is **{model.f1 / first.f1:.1f}x** the Hough baseline's "
+            f"{label}: F1 **{model.f1 / first.f1:.1f}x** the Hough baseline's "
             f"({_cell(model.f1)} against {_cell(first.f1)})."
         )
     return "\n".join(lines)
@@ -139,6 +156,8 @@ def render(text: str) -> str:
     """The README as it should be, given today's results and registry."""
     rows = [(read_result(name), label, kind) for name, label, kind in HEADLINE]
     text = replace_block(text, RESULTS_BEGIN, RESULTS_END, render_results(rows))
+    cross = [(read_result(name), label, kind) for name, label, kind in CROSS_WELL]
+    text = replace_block(text, CROSS_WELL_BEGIN, CROSS_WELL_END, render_results(cross))
     return replace_block(text, CITATIONS_BEGIN, CITATIONS_END, render_citations())
 
 
