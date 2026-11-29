@@ -42,6 +42,9 @@ __all__ = [
     "ABSENT_VALUES",
     "DLIS_ABSENT_VALUE",
     "AzimuthReference",
+    "DYNAMIC_FULL_SCALE",
+    "ImagePolarity",
+    "to_resistivity",
     "ReadOptions",
     "ChannelLike",
     "DlisError",
@@ -122,6 +125,74 @@ _MIN_ROWS_FOR_SPACING: Final = 2
 
 class DlisError(ValueError):
     """The DLIS file is not what the reader needs, with a reason that says why."""
+
+
+class ImagePolarity(StrEnum):
+    """Which way an image channel's values run: up with resistivity, or with conductivity.
+
+    :class:`FmiImage` is resistivity, which is what the synthetic generator
+    draws and so what the network learns. A processed FORGE image is not: 16A's
+    channel is labelled ``1/OHMM`` and on all three labelled wells the picks
+    only land on the image if high values are read as conductive (GE-0010,
+    GE-0072). ``normalise`` takes a log and standardises, which removes scale
+    and offset but not sign - so an image read as it is published reaches the
+    network with every contrast inverted (GE-0073). The reader converts; this
+    says when.
+    """
+
+    RESISTIVITY = "resistivity"
+    CONDUCTIVITY = "conductivity"
+
+
+_CONDUCTIVITY_UNITS: Final = frozenset({"1/ohmm", "1/ohm.m", "mho/m", "mmho/m", "s/m", "ms/m"})
+_RESISTIVITY_UNITS: Final = frozenset({"ohmm", "ohm.m", "ohm-m", "ohm m"})
+
+DYNAMIC_FULL_SCALE: Final = 255.0
+"""Top of the 8-bit scale processed FMI deliverables are equalised onto.
+
+Every labelled FORGE image holds 0-255 (16A and 16B 1-255, 58-32 0-255): a
+histogram-equalised display product, not a physical conductivity. Equalising
+a resistivity image gives the reflection of the equalised conductivity one, so
+on this scale conversion is ``FULL + 1 - v`` - a rank reversal, nothing more.
+A reciprocal would be wrong here, turning a uniform scale into a hyperbola.
+"""
+
+_DYNAMIC_SCALE_SLACK: Final = 1e-3
+"""How far past 0-255 a value may sit and still be on the dynamic scale.
+
+58-32's deliverable tops out at 255.00002 once stored as float32. Without
+slack that one rounding sends a whole image down the reciprocal branch.
+"""
+
+
+def polarity_from_units(units: str) -> ImagePolarity | None:
+    """The polarity a channel's units declare, or ``None`` when they say nothing."""
+    key = units.strip().lower()
+    if key in _CONDUCTIVITY_UNITS:
+        return ImagePolarity.CONDUCTIVITY
+    if key in _RESISTIVITY_UNITS:
+        return ImagePolarity.RESISTIVITY
+    return None
+
+
+def to_resistivity(values: npt.ArrayLike) -> FloatArray:
+    """Turn a conductivity image into the resistivity :class:`FmiImage` promises.
+
+    Reflected on the dynamic scale when every finite value sits on it, else
+    reciprocated, with non-positive conductivities left absent (``NaN``)
+    because they have no resistivity. ``NaN`` gaps pass through unchanged.
+    """
+    array = np.asarray(values, dtype=np.float64)
+    finite = array[np.isfinite(array)]
+    if finite.size == 0:
+        return array.copy()
+    if (
+        float(finite.min()) >= -_DYNAMIC_SCALE_SLACK
+        and float(finite.max()) <= DYNAMIC_FULL_SCALE + _DYNAMIC_SCALE_SLACK
+    ):
+        return DYNAMIC_FULL_SCALE + 1.0 - array
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(array > 0.0, 1.0 / array, np.nan)
 
 
 class AzimuthReference(StrEnum):
@@ -332,6 +403,15 @@ class ReadOptions:
     hole_diameter_m: float | None = None
     """Bit or calliper diameter, needed to turn an amplitude into a dip."""
 
+    polarity: ImagePolarity | None = None
+    """How the image channel's values run. ``None`` reads it from the channel's units.
+
+    A file whose units say nothing (58-32's ``FMI_DYN``, 16B's
+    ``TBI_DYN_TOH_FINAL``) is read as resistivity with a warning unless this
+    is given: guessing conductivity would be as silent a choice as guessing
+    resistivity, and resistivity is at least the contract.
+    """
+
 
 def read_fmi(path: Path | str, options: ReadOptions | None = None) -> FmiImage:
     """Read one FMI image frame from a DLIS file.
@@ -393,8 +473,23 @@ def read_fmi(path: Path | str, options: ReadOptions | None = None) -> FmiImage:
         raw_image = image.curves()
         raw_depth = depth.curves()
         depth_unit = depth.units
+        image_units = image.units
 
     pixels, azimuth_axis, mask = assemble_image(raw_image, no_data=options.no_data)
+    polarity = options.polarity or polarity_from_units(image_units)
+    if polarity is None:
+        log.warning(
+            "%s: image channel %s has units %r, which do not say whether it is resistivity "
+            "or conductivity; reading it as resistivity. Pass ReadOptions(polarity=...) "
+            "if that is wrong - it inverts every contrast the network sees (GE-0073).",
+            path.name,
+            image.name,
+            image_units,
+        )
+    elif polarity is ImagePolarity.CONDUCTIVITY:
+        log.info("%s: converting conductivity to resistivity", path.name)
+        pixels = to_resistivity(pixels)
+        mask = mask & np.isfinite(pixels)
     depth_m = depth_to_metres(raw_depth, depth_unit)
     if depth_m.size > 1 and depth_m[0] > depth_m[-1]:
         # Logs recorded coming out of the hole run bottom-up. Depth increases

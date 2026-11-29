@@ -34,24 +34,33 @@ in.
 |---|---|---|---|---|---|---|---|
 | **Hough baseline** | 0.050 | 0.843 | **0.095** | 60.8 deg | 0.029 | 0.699 | 102 / 121 |
 | **Edge + RANSAC baseline** | 0.110 | 0.479 | **0.179** | 61.4 deg | 0.034 | 0.055 | 58 / 121 |
-| **DipNet** | 0.180 | 0.347 | **0.237** | 59.7 deg | 0.048 | 0.097 | 42 / 121 |
+| **DipNet** | 0.172 | 0.339 | **0.228** | 64.7 deg | 0.024 | 0.077 | 41 / 121 |
 
 Well 16A(78)-32, depth tolerance +/-0.2 m, scored by the same `dipnet.eval` code for every row.
-DipNet's F1 is **2.5x** the Hough baseline's (0.237 against 0.095).
+DipNet's F1 is **2.4x** the Hough baseline's (0.228 against 0.095).
 <!-- end:results -->
 
 **What this says.** On *finding* fractures at the right depth the model wins:
-2.5x the Hough baseline's F1 and about a third more than edge + RANSAC. The
+2.4x the Hough baseline's F1 and about a quarter more than edge + RANSAC. The
 Hough baseline's headline 0.843 recall costs it a precision of 0.050 - it marks
 very nearly everything, which is why recall alone is not the comparison.
 
 **On *orienting* them, the model does not win, and the column is not a result
-either way.** 59.7 degrees against the baseline's 60.8 is a difference of one
-degree between two numbers that are both at chance, in a frame that could not
-be established at all. Limitation 2 is the real statement.
+either way.** 64.7 degrees against the baseline's 60.8 are two numbers both at
+chance, in a frame that could not be established on this well at all.
+Limitation 2 is the real statement.
+
+**On *typing* them, the row reflects a fix rather than a retrain.** Until
+GE-0073 every real image reached the network upside down: the FORGE images are
+conductivity, the generator draws resistivity, and normalisation removes scale
+but not sign. Reading them the way up the network was trained on took the type
+head's call on expert conductive traces from 10% and 29% to 99% on 58-32 and
+16B (`image polarity` in `docs/results.md`), and type accuracy on these test
+blocks from 0.167 to 0.463, with the same weights. Detection barely moved: the
+polarity was not what keeps precision low.
 
 **A higher number exists and is deliberately not quoted here.**
-`08-real-threshold` reads F1 0.273, and `docs/results.md` says of it: *"This is
+`08-real-threshold` reads F1 0.218, and `docs/results.md` says of it: *"This is
 an in-sample fit, not a test score."* It chose its threshold on the 47 reserved
 fine-tune blocks and then scored those same blocks - 53 picks, not 121. Quoting
 it beside the baselines would compare different depth intervals and call the

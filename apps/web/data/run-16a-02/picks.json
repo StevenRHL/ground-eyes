@@ -41,7 +41,7 @@
   ],
   "records": [
     {
-      "confidence": 0.04632622398123717,
+      "confidence": 0.0633571854502087,
       "p10": null,
       "p50": null,
       "p90": null,
@@ -49,18 +49,18 @@
       "samples_uri": null,
       "source": "dipnet",
       "value": {
-        "azimuth_deg": 49.43907538119599,
-        "dip_deg": 39.95591085526496,
+        "azimuth_deg": 125.50122613431498,
+        "dip_deg": 72.57355686769525,
         "type": "conductive_fracture"
       },
       "version": "0.1.0",
       "where": {
-        "md_m": 2181.1923267087386,
+        "md_m": 2182.1324834374223,
         "well": "16A(78)-32"
       }
     },
     {
-      "confidence": 0.04845001741553465,
+      "confidence": 0.0661512027491409,
       "p10": null,
       "p50": null,
       "p90": null,
@@ -68,32 +68,32 @@
       "samples_uri": null,
       "source": "dipnet",
       "value": {
-        "azimuth_deg": 152.7780582737767,
-        "dip_deg": 78.2797901166008,
-        "type": "resistive_fracture"
-      },
-      "version": "0.1.0",
-      "where": {
-        "md_m": 2181.7719409030265,
-        "well": "16A(78)-32"
-      }
-    },
-    {
-      "confidence": 0.04831327717609306,
-      "p10": null,
-      "p50": null,
-      "p90": null,
-      "quantity": "dip_pick",
-      "samples_uri": null,
-      "source": "dipnet",
-      "value": {
-        "azimuth_deg": 253.92718506258143,
-        "dip_deg": 65.35593270581104,
+        "azimuth_deg": 355.15889044226986,
+        "dip_deg": 49.95955681759576,
         "type": "conductive_fracture"
       },
       "version": "0.1.0",
       "where": {
-        "md_m": 2181.9263334116035,
+        "md_m": 2182.3141149944345,
+        "well": "16A(78)-32"
+      }
+    },
+    {
+      "confidence": 0.04286417322834646,
+      "p10": null,
+      "p50": null,
+      "p90": null,
+      "quantity": "dip_pick",
+      "samples_uri": null,
+      "source": "dipnet",
+      "value": {
+        "azimuth_deg": 244.89394878107555,
+        "dip_deg": 61.92705066360099,
+        "type": "conductive_fracture"
+      },
+      "version": "0.1.0",
+      "where": {
+        "md_m": 2182.362416816386,
         "well": "16A(78)-32"
       }
     }

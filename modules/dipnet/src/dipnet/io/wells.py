@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Final
 
 from dipnet.io import forge
-from dipnet.io.dlis import ABSENT_VALUES, FmiImage, ReadOptions, read_fmi
+from dipnet.io.dlis import ABSENT_VALUES, FmiImage, ImagePolarity, ReadOptions, read_fmi
 from dipnet.io.forge import ForgeDataError, find_member
 from dipnet.io.picks import WELL_16A, WELL_16B, WELL_5832
 from dipnet.io.registry import Registry, load_registry, repo_root
@@ -79,6 +79,25 @@ class WellImage:
     covers: str
     """Plain words for the interval, for ``--list`` and the error messages."""
 
+    axis: tuple[str, str, float] | None = None
+    """``(frame, handedness, offset_deg)`` of the image's azimuth axis, when measured.
+
+    Plain values rather than a :class:`dipnet.eval.azimuth.ImageAxis`, so the
+    reader does not import the evaluation package; build one with
+    ``ImageAxis(ColumnFrame(f), Handedness(h), o)``. Each is the verdict of
+    `experiments/14_well_alignment.py` as recorded in `docs/results.md`, and a
+    test holds the two together.
+    """
+
+    polarity: ImagePolarity = ImagePolarity.CONDUCTIVITY
+    """How the channel's values run. Declared, because neither file's units say.
+
+    Measured rather than assumed: GE-0072's depth gate passes on both wells only
+    with high values read as conductive (16B t = +35.3 that way against +3.1
+    the other), and `read_fmi` converts to the resistivity the network was
+    trained on (GE-0073).
+    """
+
 
 WELL_IMAGES: Final[dict[str, WellImage]] = {
     WELL_5832: WellImage(
@@ -92,6 +111,7 @@ WELL_IMAGES: Final[dict[str, WellImage]] = {
             "run 1, 2226-7550 ft (674.9-2306.9 m): the whole first-run dip log "
             "lies inside it, every one of its 2,312 usable picks"
         ),
+        axis=("north", "clockwise", 359.0),
     ),
     WELL_16B: WellImage(
         well=WELL_16B,
@@ -104,6 +124,7 @@ WELL_IMAGES: Final[dict[str, WellImage]] = {
             "Thrubit FMI, trip 3, 6252-10914 ft: the tool, trip and interval of the 1727 "
             "picks. `TOH` is top of hole - the image is drawn from highside"
         ),
+        axis=("highside", "clockwise", 1.0),
     ),
 }
 """Every labelled well whose image this module can find.
@@ -168,8 +189,13 @@ def read_well_image(well: str, *, registry: Registry | None = None) -> FmiImage:
         raise ForgeDataError(
             f"no unpacked image for {well!r}. Produce it with: uv run python -m dipnet.io.wells"
         )
+    # 16A's channel is labelled 1/OHMM, so the reader infers its polarity; the
+    # other two declare it through their table entry.
     channel = None if well == WELL_16A else _spec(well).channel
-    image = read_fmi(path, ReadOptions(image_channel=channel, no_data=ABSENT_VALUES))
+    polarity = None if well == WELL_16A else _spec(well).polarity
+    image = read_fmi(
+        path, ReadOptions(image_channel=channel, no_data=ABSENT_VALUES, polarity=polarity)
+    )
     return image if image.well == well else dataclasses.replace(image, well=well)
 
 

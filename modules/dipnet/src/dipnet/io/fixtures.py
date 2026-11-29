@@ -37,13 +37,21 @@ import re
 import sys
 import zipfile
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 from openpyxl import Workbook, load_workbook
 
 from dipnet.io import forge, unlabelled
-from dipnet.io.dlis import ABSENT_VALUES, AzimuthReference, FmiImage, ReadOptions, read_fmi
+from dipnet.io.dlis import (
+    ABSENT_VALUES,
+    AzimuthReference,
+    FmiImage,
+    ImagePolarity,
+    ReadOptions,
+    read_fmi,
+    to_resistivity,
+)
 from dipnet.io.picks import FEET_TO_M, PickTable, load_16a_picks, load_picks
 from dipnet.io.registry import repo_root
 from dipnet.io.survey import Survey, read_survey
@@ -249,6 +257,7 @@ def write_image_fixture(target: Path = IMAGE_FIXTURE) -> Path:
         well=window.well,
         hole_diameter_m=np.array(diameter),
         azimuth_reference=str(window.azimuth_reference),
+        polarity=str(ImagePolarity.RESISTIVITY),
         survey_depth_m=survey.depth_m[inside],
         survey_deviation_deg=survey.deviation_deg[inside],
         survey_azimuth_deg=survey.azimuth_deg[inside],
@@ -280,17 +289,32 @@ def write_5832_image_fixture(target: Path = IMAGE_5832_FIXTURE) -> Path:
         pad_mask=window.pad_mask,
         well=window.well,
         azimuth_reference=str(window.azimuth_reference),
+        polarity=str(ImagePolarity.RESISTIVITY),
         source=unlabelled.IMAGE_NAME,
         licence="CC BY 4.0, Utah FORGE; see data/MANIFEST.md",
     )
     return target
 
 
+def _stored_as_resistivity(held: Any) -> np.ndarray:
+    """The fixture's pixels as resistivity, whatever it was written as.
+
+    The committed windows predate GE-0073 and hold the image as published -
+    conductivity on the 0-255 dynamic scale - and carry no ``polarity`` key.
+    A fixture regenerated since is already resistivity and says so. Reading the
+    key rather than assuming either way means regenerating a fixture cannot
+    convert it twice.
+    """
+    pixels = held["image"].astype(np.float64)
+    stored = str(held["polarity"]) if "polarity" in held.files else str(ImagePolarity.CONDUCTIVITY)
+    return to_resistivity(pixels) if stored == ImagePolarity.CONDUCTIVITY else pixels
+
+
 def load_5832_image_fixture(path: Path = IMAGE_5832_FIXTURE) -> FmiImage:
     """The committed 58-32 window, as :func:`dipnet.io.unlabelled.read_image` returns it."""
     with np.load(path, allow_pickle=False) as held:
         return FmiImage(
-            image=held["image"].astype(np.float64),
+            image=_stored_as_resistivity(held),
             depth_m=held["depth_m"],
             azimuth_deg=held["azimuth_deg"],
             pad_mask=held["pad_mask"],
@@ -335,7 +359,7 @@ def load_image_fixture(path: Path = IMAGE_FIXTURE) -> FmiImage:
     with np.load(path, allow_pickle=False) as held:
         diameter = float(held["hole_diameter_m"])
         return FmiImage(
-            image=held["image"].astype(np.float64),
+            image=_stored_as_resistivity(held),
             depth_m=held["depth_m"],
             azimuth_deg=held["azimuth_deg"],
             pad_mask=held["pad_mask"],

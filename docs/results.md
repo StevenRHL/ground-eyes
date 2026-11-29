@@ -31,6 +31,17 @@ which is why it is written here by hand rather than into
 `dipnet.eval.results.results_header()` - that only ever writes a fresh
 document.
 
+**Every real image was read upside down before GE-0073, and some rows still
+describe that.** The FORGE deliverables are conductivity; the generator draws
+resistivity; `normalise` removes scale and offset but not sign. `read_fmi` now
+converts (see `image polarity`). `05-model-real`, `08-real-threshold` and
+`13-fitter-gates` were re-run on the corrected images. `06-ensemble-test` (void
+anyway), `09-domain-gap`'s network responses and both `12-` probes read real
+blocks the old way round and have not been: read them as describing a network
+shown inverted contrast. The alignment sections are unaffected - on the 0-255
+dynamic scale the conversion is a rank reversal, and they score ranks with the
+polarity flipped to match.
+
 **And `11-generator-fit`'s four fitted values were fitted through a defect
 (GE-0058).** The generator was emitting its signed contrast field into
 `FmiImage.image`, which is documented as resistivity and is log-scaled by
@@ -56,11 +67,11 @@ re-measured and current.
 | 01-hough-synthetic | synthetic | borehole | 0.2 | 0.509 | 0.885 | 0.646 | 0.376 | 29.7 | 79.8 | 0.541 | 0.258 | 85 / 96 |
 | 05-edge-ransac-real | 16A(78)-32 | borehole | 0.2 | 0.110 | 0.479 | 0.179 | 0.034 | 61.4 | 85.1 | 0.000 | 0.055 | 58 / 121 |
 | 05-hough-real | 16A(78)-32 | borehole | 0.2 | 0.050 | 0.843 | 0.095 | 0.029 | 60.8 | 83.1 | 0.412 | 0.699 | 102 / 121 |
-| 05-model-real | 16A(78)-32 | borehole | 0.2 | 0.180 | 0.347 | 0.237 | 0.048 | 59.7 | 81.3 | 0.167 | 0.097 | 42 / 121 |
+| 05-model-real | 16A(78)-32 | borehole | 0.2 | 0.172 | 0.339 | 0.228 | 0.024 | 64.7 | 85.4 | 0.463 | 0.077 | 41 / 121 |
 | 06-ensemble-test | 16A(78)-32 | borehole | 0.2 | 0.113 | 0.925 | 0.202 | 0.000 | 61.2 | 85.7 | 0.407 | 0.093 | 86 / 93 |
 | 07-model-synthetic | synthetic | borehole | 0.2 | 1.000 | 0.599 | 0.749 | 0.900 | 1.1 | 7.1 | 0.760 | 0.710 | 100 / 167 |
-| 08-real-threshold | 16A(78)-32 | borehole | 0.2 | 0.184 | 0.528 | 0.273 | 0.036 | 49.7 | 84.7 | 0.286 | 0.093 | 28 / 53 |
-| 13-fitter-gates | 16A(78)-32 | borehole | 0.2 | 0.184 | 0.528 | 0.273 | 0.036 | 49.7 | 84.7 | 0.286 | 0.093 | 28 / 53 |
+| 08-real-threshold | 16A(78)-32 | borehole | 0.2 | 0.144 | 0.453 | 0.218 | 0.000 | 53.5 | 76.2 | 0.417 | 0.055 | 24 / 53 |
+| 13-fitter-gates | 16A(78)-32 | borehole | 0.2 | 0.144 | 0.453 | 0.218 | 0.000 | 53.5 | 76.2 | 0.417 | 0.055 | 24 / 53 |
 
 <!-- results-detail -->
 
@@ -504,116 +515,6 @@ So the fitter can reach recall 0.868 when the mask is right, and reaches 0.599 o
 
 The pixel-optimal 0.93 is also the best of these at the pick level, so the cheap pixel sweep is choosing the right point and the threshold in the checkpoint stands.
 
-### 08-real-threshold
-
-Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
-
-| tolerance (m) | precision | recall | F1 | matched / expert |
-|---|---|---|---|---|
-| 0.1 | 0.125 | 0.358 | 0.185 | 19 / 53 |
-| 0.15 | 0.151 | 0.434 | 0.224 | 23 / 53 |
-| 0.2 | 0.184 | 0.528 | 0.273 | 28 / 53 |
-| 0.3 | 0.217 | 0.623 | 0.322 | 33 / 53 |
-| 0.5 | 0.230 | 0.660 | 0.341 | 35 / 53 |
-| 1 | 0.276 | 0.792 | 0.410 | 42 / 53 |
-
-Orientation error: median 49.7 deg, P90 84.7 deg over 28 matched pick(s).
-
-Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.036 within 10 deg, 0.143 within 20 deg. These are the stable figures; the median above is indicative only.
-
-Expected calibration error: 0.093.
-
-Type confusion on matched picks:
-
-| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
-|---|---|---|---|---|
-| bed_boundary | 0 | 0 | 0 | 0 |
-| conductive_fracture | 0 | 0 | 12 | 0 |
-| resistive_fracture | 0 | 2 | 8 | 0 |
-| induced_fracture | 0 | 1 | 5 | 0 |
-
-_Run 2026-11-24._
-
-The on-feature threshold chosen on real rock instead of on synthetic strips, and what that is worth.
-
-**This is an in-sample fit, not a test score.** Every number here comes from the
-47 blocks of 1800-1900 m that `configs/splits.yaml` reserves for
-adaptation, holding 53 expert picks. The test blocks were never
-read: `Split.blocks` keeps only blocks lying entirely inside the split, and a
-test asserts that the sweep cannot reach a test depth. A threshold fitted here
-and then quoted on the test well is a legitimate adaptation; one fitted on the
-test well would not be, which is the whole reason this block is reserved.
-
-**Before and after.** Read from `ge0031-synthetic-seed0.pt`: the 0.93 the checkpoint carries scores F1 0.054 at precision 0.028, and
-the best of the swept values is **0.9995** at F1
-**0.273** (precision 0.184,
-recall 0.528).
-
-| threshold | masked share of live px | features / block | precision | recall | F1 |
-|---|---|---|---|---|---|
-| 0.5 | 28.4% | **40.0** (ceiling) | 0.028 | 0.981 | 0.054 |
-| 0.8 | 18.2% | **40.0** (ceiling) | 0.028 | 0.981 | 0.054 |
-| 0.93 | 11.6% | **40.0** (ceiling) | 0.028 | 0.981 | 0.054 |
-| 0.97 | 7.9% | 38.7 | 0.029 | 0.981 | 0.056 |
-| 0.99 | 4.6% | 33.0 | 0.032 | 0.943 | 0.062 |
-| 0.995 | 3.1% | 24.4 | 0.041 | 0.887 | 0.078 |
-| 0.998 | 1.8% | 12.5 | 0.075 | 0.830 | 0.138 |
-| 0.999 | 1.1% | 6.1 | 0.118 | 0.642 | 0.199 |
-| 0.9995 | 0.7% | 3.2 | 0.184 | 0.528 | 0.273 |
-| 0.9999 | 0.2% | 0.6 | 0.345 | 0.189 | 0.244 |
-| 0.99995 | 0.1% | 0.3 | 0.429 | 0.113 | 0.179 |
-
-**How dense the mask is, against what the model was trained to draw.** The
-generator's own class mask marks 3.8% of live
-pixels over 24 strips of the committed `configs/synth.yaml`. The
-real blocks are above that for most of the swept range, which is the sim-to-real
-gap showing up as a density rather than as a score.
-
-**The fitter's ceiling is doing the deciding, not the threshold.** `configs/fit.yaml`
-caps a block at 40 features, and the mask is dense enough on real
-granite to hit that cap across most of the swept range - the first threshold
-that comes off the cap is 0.97. While the cap binds, thinning
-the mask changes *which* 40 candidates survive rather than how
-many, so the pick count is a property of the fitter's configuration and not of
-the model or the cut. That is the shape of the result, and it is why the
-precision column moves as little as it does.
-
-**Split-half stability.** The block is 100 m and 53 picks, which
-is little to fit anything on, so every value fitted on it is reported with how
-well it holds across the block (ADR 0003 decision 4). The chosen
-0.9995 scores F1 0.200 on the shallow half
-against 0.303 on the deep half, a gap of
-0.103 - which is a large fraction of the F1 being reported, and
-the largest gap of any threshold that is not past the peak.
-
-| threshold | F1 shallow (< 1848 m) | F1 deep (>= 1848 m) | gap |
-|---|---|---|---|
-| 0.5 | 0.036 | 0.070 | 0.034 |
-| 0.8 | 0.036 | 0.070 | 0.034 |
-| 0.93 | 0.036 | 0.070 | 0.034 |
-| 0.97 | 0.037 | 0.074 | 0.037 |
-| 0.99 | 0.038 | 0.086 | 0.049 |
-| 0.995 | 0.049 | 0.105 | 0.056 |
-| 0.998 | 0.086 | 0.178 | 0.092 |
-| 0.999 | 0.160 | 0.222 | 0.062 |
-| 0.9995 | 0.200 | 0.303 | 0.103 |
-| 0.9999 | 0.087 | 0.305 | 0.218 |
-| 0.99995 | 0.000 | 0.245 | 0.245 |
-
-**The halves effectively agree.** 0.9995 beats the runner-up 0.9999 (0.200 against 0.087 shallow, 0.303 against 0.305 deep). The deep half prefers 0.9999, but by 0.002 of F1 - less than the 0.014 that **one** more matched pick would be worth on that half. A preference smaller than a single pick is not a disagreement, and on the other half the margin runs the other way by far more.
-
-**The type head has collapsed, and the accuracy above is that collapse.** Of the 28 matched picks it called 25 of them `resistive_fracture` (89%), so the type accuracy of 0.286 is close to that one class's prevalence among the matched picks rather than a four-class capability - the same caveat the Hough baseline's row carries, for the same reason. On held-out synthetic the same head reaches 0.694 (`07-fit-and-accuracy`), so this is a sim-to-real failure and not a weak head: it is what a classifier does when every input is out of its training distribution. It is also not addressable with a threshold, which only decides *where* the type head is read, never *what* it says. GE-0035 measures it.
-
-**What this does not address.** The sim-to-real gap itself. The mask is dense on
-real granite because the generator does not model the rock's texture, and a
-threshold can only choose where to cut probabilities that were learned from the
-wrong distribution. GE-0035 measures what differs, GE-0036 fits the generator to
-it, GE-0020 pretrains on unlabelled real FMI. Orientation is absent from this row
-deliberately: GE-0026 established no azimuth reference for this image, so a
-real-well orientation error carries an unmeasured rotation inside it.
-
-![Threshold on real rock](figures/real-threshold-sweep.png)
-
 ### 10-type-identifiability
 
 The best type accuracy `configs/synth.yaml` permits, whatever the network.
@@ -861,157 +762,6 @@ rotation. The gates chosen here are chosen on the depth columns.
 
 ![Fitter gates on a real mask](figures/fitter-gates.png)
 
-### 13-fitter-gates
-
-Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
-
-| tolerance (m) | precision | recall | F1 | matched / expert |
-|---|---|---|---|---|
-| 0.1 | 0.125 | 0.358 | 0.185 | 19 / 53 |
-| 0.15 | 0.151 | 0.434 | 0.224 | 23 / 53 |
-| 0.2 | 0.184 | 0.528 | 0.273 | 28 / 53 |
-| 0.3 | 0.217 | 0.623 | 0.322 | 33 / 53 |
-| 0.5 | 0.230 | 0.660 | 0.341 | 35 / 53 |
-| 1 | 0.276 | 0.792 | 0.410 | 42 / 53 |
-
-Orientation error: median 49.7 deg, P90 84.7 deg over 28 matched pick(s).
-
-Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.036 within 10 deg, 0.143 within 20 deg. These are the stable figures; the median above is indicative only.
-
-Expected calibration error: 0.093.
-
-Type confusion on matched picks:
-
-| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
-|---|---|---|---|---|
-| bed_boundary | 0 | 0 | 0 | 0 |
-| conductive_fracture | 0 | 0 | 12 | 0 |
-| resistive_fracture | 0 | 2 | 8 | 0 |
-| induced_fracture | 0 | 1 | 5 | 0 |
-
-_Run 2026-11-26._
-
-The two values `configs/fit.yaml` could not choose, chosen against a real
-predicted mask. GE-0033 found the first of them binding - the fitter returned
-its `max_features` ceiling of 40 in every block at every threshold from 0.50 to
-0.98 - which means the pick counts, and so the precision, of every real-data row
-published before this one were partly a property of that file. This run is the
-measurement that was missing.
-
-**What was read.** `dipnet-synthetic.pt` at a threshold of
-0.9995, from configs/predict.yaml's real-domain value, over 47
-blocks of the reserved fine-tune interval holding 53 published
-picks. The mask marks 0.66% of live pixels, and it is the
-*same* mask for every row below: the network runs once per strip and the gates
-differ only in what the fitter may do with those pixels.
-
-**No test depth was read.** Every block comes from `Split.blocks` on the
-`fine_tune` split, which keeps only blocks lying wholly inside it. The values
-chosen here are therefore fitted on depths that are never scored, and each
-carries the F1 of each half of the block separately below (ADR 0003 decision 4).
-
-| max_features | max_dip_deg | features / block | precision | recall | F1 | what stopped the fitter |
-|---|---|---|---|---|---|---|
-| 5 | 85 | 2.3 | 0.208 | 0.415 | 0.277 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
-| 10 | 85 | 3.0 | 0.190 | 0.509 | 0.277 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
-| 20 | 85 | 3.2 | 0.184 | 0.528 | 0.273 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
-| 40 | 85 | 3.2 | 0.184 | 0.528 | 0.273 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
-| 80 | 85 | 3.2 | 0.184 | 0.528 | 0.273 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
-| 200 | 85 | 3.2 | 0.184 | 0.528 | 0.273 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
-| 5 | 88 | 2.3 | 0.208 | 0.415 | 0.277 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
-| 10 | 88 | 3.0 | 0.190 | 0.509 | 0.277 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
-| 20 | 88 | 3.2 | 0.184 | 0.528 | 0.273 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
-| 40 | 88 | 3.2 | 0.184 | 0.528 | 0.273 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
-| 80 | 88 | 3.2 | 0.184 | 0.528 | 0.273 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
-| 200 | 88 | 3.2 | 0.184 | 0.528 | 0.273 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
-
-**The cap cannot be chosen on F1, and measuring that is half the result.**
-Across every cap from 5 to
-200 the headline F1 moves
-0.004 - against 0.010 for a single extra
-matched pick, and against a 0.117 disagreement between
-the two halves of the very block the value would be fitted on. The sweep is
-flat to well inside its own noise, so any cap picked by score here would be
-picked from nothing. ADR 0003 decision 4 asks for split-half stability so that
-this is caught rather than committed.
-
-**What the sweep does separate is where the ceiling stops costing anything.**
-Binding stops at 20: below it a cap removes features the
-fitter found - a cap of 5 returns
-2.3 features a block for recall
-0.415 against
-0.528 - and at or above it every
-setting returns the same candidates. So a real 2 m block of 16A holds
-**3.2 fitted features** at this operating point, which is the
-number `configs/fit.yaml` has never carried and the answer to the question it
-left open.
-
-**`max_features` stays at 40, and this is the first run entitled to say so.** It costs the fitter nothing: it returns the same 3.2 features a block as a cap of 200, for the same precision, recall and F1. Every non-binding cap is measurement-identical, so there is nothing to buy by moving it - and the committed value keeps headroom for the thinner masks GE-0049 and GE-0020 are meant to produce, where a tighter ceiling could start binding with nothing to notice it. What changes in `configs/fit.yaml` is the justification, from "Most features read off one strip" to this measurement.
-
-**What that means for the precision published before this run.** GE-0033's
-finding stands for the thresholds it swept - at 0.50 to 0.98 the mask is dense
-and the fitter does sit on its ceiling, so the 0.113 precision on 16A was
-indeed a count the cap chose. It does not stand at the threshold a real run now
-uses: at 0.9995 the mask is 0.66% of live
-pixels and the cap is irrelevant. The confound GE-0038 was opened to remove was
-real and is now bounded to the operating points where it applies.
-
-**The plateau is still three times the expert's count, and that is the real
-gap.** An unconstrained fitter reports 3.2 features a 2 m
-block against roughly 1.1 published picks
-per block. No setting of these two gates closes that: the mask is several times
-too dense on real granite because the generator does not model the texture the
-real image has (ADR 0003), and loosening a gate only lets the fitter report
-more of a mask that is still wrong. GE-0049 and GE-0020 are the two levers on
-it; this run's job was to stop the fitter's configuration from standing in
-front of the measurement, not to improve it.
-
-**`max_dip_deg`: 85 against 88 on a real mask, and the answer is that it does
-not matter here.** At every cap in the sweep the two ceilings return the same
-features a block and the same precision, recall and F1 - at the chosen cap of
-20, 3.2 features
-for F1 0.273 against
-3.2 for 0.273. No
-candidate with a dip between 85 and 88 degrees survives the other gates on this
-mask, so the ceiling is not load-bearing on real 16A at this operating point.
-
-`configs/fit.yaml` refused 88 on a prediction: at 88 degrees the amplitude is
-3.1 m, five times the height of the strip it is fitted in, against 120 degrees
-of required azimuth span, which "is exactly what would misfire on a real, noisy
-predicted mask - which cannot be tested until there is a model to produce one".
-The prediction is neither confirmed nor refuted: the misfire it feared cannot
-happen here because nothing reaches the ceiling at all. **85 stays**, which is
-the conservative reading, and the file now records that the revisit happened
-and what it found rather than still asking for it. On synthetic, where the mask
-is exact and features really do reach 85 degrees, 88 measured better (F1 0.880
-against 0.869) - so the two values remain separable there and not here, and a
-future mask dense enough to reach the ceiling should re-measure this.
-
-**This cap and that threshold were each chosen under the other, and that is a
-real limit on both.** GE-0033 swept the on-feature threshold with
-`max_features` pinned at 40, found the fitter at its ceiling from 0.50 to 0.98,
-and chose 0.9995 - a value that far out is partly a statement
-about the cap, as `configs/predict.yaml` says in writing. This run sweeps the
-cap at that threshold. So where the cap no longer binds, the reason is in part
-that the threshold was pushed until it stopped binding. The entanglement is not
-removed by either run on its own, and neither value should be read as
-independently optimal. What *is* established here is narrower and still worth
-having: at the operating point a real run actually uses, these are the gates'
-measured scores, and the gate that limits the picks is named rather than
-assumed. GE-0038's own note asks for the cap to be re-measured after a
-generator or pretraining change (GE-0049, GE-0020) rather than assumed to
-survive a better mask; `configs/predict.yaml` asks for the threshold to be
-re-fitted at the same time. They should be re-fitted together, and jointly,
-which neither ticket currently says.
-
-**The gate underneath.** A cap that stops binding exposes whichever gate is
-next, so the chosen setting's is named in the table above: at
-cap 20, dip 85 it was stopped by `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left, with
-572 masked pixels a block left unexplained against
-a `min_inliers` of 60 and a `min_azimuth_span_deg` of
-120. Those two values are unchanged by this run and
-are reported, not fitted.
-
 ### Split-half stability
 
 | setting | F1 shallow (< 1848 m) | F1 deep (>= 1848 m) | gap |
@@ -1049,264 +799,6 @@ azimuth half of every real-16A orientation number carries an unmeasured constant
 rotation. The gates chosen here are chosen on the depth columns.
 
 ![Fitter gates on a real mask](figures/fitter-gates.png)
-
-### 05-hough-real
-
-Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
-
-| tolerance (m) | precision | recall | F1 | matched / expert |
-|---|---|---|---|---|
-| 0.1 | 0.047 | 0.785 | 0.088 | 95 / 121 |
-| 0.15 | 0.048 | 0.810 | 0.091 | 98 / 121 |
-| 0.2 | 0.050 | 0.843 | 0.095 | 102 / 121 |
-| 0.3 | 0.052 | 0.876 | 0.098 | 106 / 121 |
-| 0.5 | 0.055 | 0.926 | 0.104 | 112 / 121 |
-| 1 | 0.060 | 1.000 | 0.112 | 121 / 121 |
-
-Orientation error: median 60.8 deg, P90 83.1 deg over 102 matched pick(s).
-
-Share of matched picks by orientation tolerance: 0.010 within 5 deg, 0.029 within 10 deg, 0.059 within 20 deg. These are the stable figures; the median above is indicative only.
-
-Expected calibration error: 0.699.
-
-Type confusion on matched picks:
-
-| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
-|---|---|---|---|---|
-| bed_boundary | 0 | 0 | 0 | 0 |
-| conductive_fracture | 0 | 42 | 0 | 0 |
-| resistive_fracture | 0 | 20 | 0 | 0 |
-| induced_fracture | 0 | 40 | 0 | 0 |
-
-_Run 2026-11-26._
-
-The first evaluation of anything against the real expert picks, and the gate
-MVP.md section 10 puts before Phase 4.
-
-**What this is and is not.** MVP.md section 6.6 experiment 2 is the
-synthetic-only *model* on real FMI - the sim-to-real gap. Since GE-0038 there is
-a `model` row beside the two baselines, read from a checkpoint at the
-real-domain threshold, so the gap **is** measured here - see `05-model-real`
-below for the weights and the cut it was read at. What the baselines deliver is
-the apparatus around it: the test-block selection, the mask-to-picks-to-score
-pipeline on real data, and the line to beat.
-
-**The baseline had never been scored on real data.** `docs/results.md` carried
-only `01-hough-synthetic`. The real path in `experiments/01_hough_baseline.py`
-reads the image through `ReadOptions` without a hole diameter, and neither the
-baseline nor the fitter can turn a sinusoid amplitude into a dip without one,
-so it raises before scoring anything. The processed file has six caliper curves
-rather than a single number, which is why the reader leaves it unset; here each
-block takes the median caliper across its own depths.
-
-**What was measured.** 120 blocks of
-2 m from the `test` split of 16A(78)-32 -
-240 m, 16% of the split's
-1526 m - holding 121 published picks. Blocks are evenly
-spaced across the whole interval and chosen before anything was run, never by
-what they contain. The fine-tune block (1800 to 1900 m) is
-excluded by the split, and no block straddles its edge. Picks are scored only
-inside the blocks that were actually run, so recall measures how well the wall
-was read and not how much of it was visited.
-
-Every predictor sees byte-identical strips and is scored by the same
-`configs/eval.yaml` as every other run, with the published picks rotated into
-the borehole frame first (GE-0028). One pass over the blocks, not one pass per
-predictor, so a difference between the rows is a difference between the
-predictors.
-
-**What GE-0026 means for the orientation column.** The depth columns are
-unaffected by it, but the orientation ones inherit an assumption it could not
-confirm. A predicted azimuth is the phase of a sinusoid in image columns; an
-expert azimuth is a geological attitude rotated onto borehole highside. Putting
-the two side by side assumes image column zero *is* highside, and GE-0026 swept
-every candidate reading of that axis and could not establish any of them. So a
-constant unknown rotation between the image's columns and highside would add a
-constant offset to every predicted azimuth and inflate the orientation error by
-an amount nobody has measured. This is not new to this run - every orientation
-number in this document rests on it - and GE-0026 did not create it; it tried
-to remove it and reported that it cannot be removed from these picks on this
-image. It belongs on the orientation figures until it can be.
-
-| predictor | picks | F1 | precision | recall | orientation within 10 deg | orientation median (deg) |
-|---|---|---|---|---|---|---|
-| `hough` | 102 / 121 | 0.095 | 0.050 | 0.843 | 0.029 | 60.8 |
-| `edge-ransac` | 58 / 121 | 0.179 | 0.110 | 0.479 | 0.034 | 61.4 |
-| `model` | 42 / 121 | 0.237 | 0.180 | 0.347 | 0.048 | 59.7 |
-
-**The baseline does not survive the trip to real rock.** Against its own
-synthetic row (`01-hough-synthetic`: F1 0.646, precision
-0.509, 0.376 of
-orientations within 10 degrees, median error
-29.7 degrees) it scores F1
-0.095 here, at precision 0.050. Recall is the part
-that holds up - 0.843 against 0.885 - so it
-still finds roughly where the features are; what collapses is everything about
-*which* feature.
-2,033 predictions for 121 published picks is a
-screening tool with the screen removed.
-
-**Orientation on real data is indistinguishable from chance, for both
-predictors.** The orientation error is the angle between plane normals, whose
-median is 60 degrees for randomly oriented planes. Both
-rows sit within a few degrees of that null (hough, edge-ransac, model), with
-0.029 to 0.048 of matched picks within 10 degrees,
-while the same baseline on synthetic strips reaches
-0.376 and a median of
-29.7.
-So neither of these recovers orientation on this well at all.
-
-That has a consequence for the gate worth stating plainly: **there is no
-standing orientation number for a model to beat.** MVP.md section 10 asks the
-model to beat Hough on orientation error, and Hough's real-data orientation is
-chance, so clearing that half of the gate will not by itself demonstrate
-anything. It is also the third independent place this has surfaced - GE-0028
-found the orientation errors sharply bimodal, GE-0026 could not establish the
-image's azimuth reference, and now the baseline reads orientation at chance on
-the same well. Whether these are one problem or three is not settled here, but
-a model that recovers depth and not orientation would be the expected outcome
-rather than a surprising one.
-
-**The gate: the pick half is met, the orientation half is not assessable.**
-MVP.md section 10 gates Phase 4 on the model beating the Hough baseline on pick
-F1 **and** orientation error, so the two halves are reported separately rather
-than averaged into one verdict.
-
-**On pick F1 the model beats the baseline**, 0.237 against
-0.095 at the headline tolerance - precision
-0.180 against 0.050, recall
-0.347 against 0.843. The baseline
-buys its recall with 2,033 predictions for
-121 published picks; the model makes
-233. Both are read at their own measured operating
-point; the model's threshold and weights are named in `05-model-real`.
-
-**The orientation half is not assessable on this well, and it is not the
-model's fault.** Both rows sit at the chance null: the model's median error is
-59.7 degrees and the baseline's
-60.8, against 60 degrees
-for randomly oriented planes, with 0.048 and
-0.029 of matched picks within 10 degrees. GE-0026 swept
-every candidate reading of this image's azimuth reference and established none,
-so a predicted azimuth here carries an unmeasured constant rotation and there
-is no standing orientation number for anything to beat. **This half of the gate
-cannot be cleared on 16A at all** - GE-0021 and well 16B, which publishes both
-apparent and true orientations, are the only route to it.
-
-**What this is not.** It is not a claim that DipNet works. The precision is
-0.180: roughly four in five of its picks are not
-matched to a published one, and the mask behind them is several times too dense
-on real granite because the generator does not model the texture the real image
-has (ADR 0003). Beating a baseline that is itself poor on this well is a low
-bar, cleared. `edge-ransac` is not a learned predictor and is not part of the
-gate either way.
-
-For the record, the two baselines against each other: `edge-ransac` scores
-headline F1 0.179 against `hough`'s
-0.095, by predicting far less for less recall. On orientation
-they are 0.034 and 0.029 within 10
-degrees, which is not a difference between them because both are at chance.
-Neither is the gate.
-
-**On `edge-ransac`.** This is the GE-0017 fitter on a real, noisy mask for the
-first time - `configs/fit.yaml` says in as many words that its 85 degree
-ceiling "would misfire on a real, noisy predicted mask, which cannot be tested
-until there is a model". GE-0038 is that test: the ceiling was re-measured on a
-real *predicted* mask, and `13-fitter-gates` carries the answer. Treat this row as a
-measurement of the fitter, not of a predictor: the edge map it is given marks
-the strongest 1 per cent of live pixels by depth gradient, which is where a
-contrast is, not where a feature is. Its type accuracy is 0 by construction and
-not a finding - a boolean mask carries no classes, so the fitter has nothing to
-take a class vote on and calls everything the same thing.
-
-![First real evaluation](figures/first-real-eval.png)
-
-### 05-edge-ransac-real
-
-Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
-
-| tolerance (m) | precision | recall | F1 | matched / expert |
-|---|---|---|---|---|
-| 0.1 | 0.074 | 0.322 | 0.121 | 39 / 121 |
-| 0.15 | 0.101 | 0.438 | 0.164 | 53 / 121 |
-| 0.2 | 0.110 | 0.479 | 0.179 | 58 / 121 |
-| 0.3 | 0.139 | 0.603 | 0.226 | 73 / 121 |
-| 0.5 | 0.167 | 0.727 | 0.272 | 88 / 121 |
-| 1 | 0.209 | 0.909 | 0.340 | 110 / 121 |
-
-Orientation error: median 61.4 deg, P90 85.1 deg over 58 matched pick(s).
-
-Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.034 within 10 deg, 0.034 within 20 deg. These are the stable figures; the median above is indicative only.
-
-Expected calibration error: 0.055.
-
-Type confusion on matched picks:
-
-| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
-|---|---|---|---|---|
-| bed_boundary | 0 | 0 | 0 | 0 |
-| conductive_fracture | 24 | 0 | 0 | 0 |
-| resistive_fracture | 10 | 0 | 0 | 0 |
-| induced_fracture | 24 | 0 | 0 | 0 |
-
-_Run 2026-11-26._
-
-### 05-model-real
-
-Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
-
-| tolerance (m) | precision | recall | F1 | matched / expert |
-|---|---|---|---|---|
-| 0.1 | 0.133 | 0.256 | 0.175 | 31 / 121 |
-| 0.15 | 0.155 | 0.298 | 0.203 | 36 / 121 |
-| 0.2 | 0.180 | 0.347 | 0.237 | 42 / 121 |
-| 0.3 | 0.210 | 0.405 | 0.277 | 49 / 121 |
-| 0.5 | 0.249 | 0.479 | 0.328 | 58 / 121 |
-| 1 | 0.305 | 0.587 | 0.401 | 71 / 121 |
-
-Orientation error: median 59.7 deg, P90 81.3 deg over 42 matched pick(s).
-
-Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.048 within 10 deg, 0.048 within 20 deg. These are the stable figures; the median above is indicative only.
-
-Expected calibration error: 0.097.
-
-Type confusion on matched picks:
-
-| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
-|---|---|---|---|---|
-| bed_boundary | 0 | 0 | 0 | 0 |
-| conductive_fracture | 0 | 5 | 16 | 0 |
-| resistive_fracture | 0 | 3 | 2 | 0 |
-| induced_fracture | 0 | 4 | 12 | 0 |
-
-_Run 2026-11-26._
-
-The first time a trained checkpoint has been scored on the real 16A **test**
-blocks against the published picks. GE-0031 trained it, `07-fit-and-accuracy`
-scored it on held-out synthetic and `08-real-threshold` swept it on the reserved
-fine-tune block - but this experiment's `predictors` map held only `hough` and
-`edge-ransac`, so no model number on the test depths existed to compare the
-baselines against. GE-0038 added the predictor.
-
-**What it was read at.** `dipnet-synthetic.pt` at a threshold of
-0.9995, taken from configs/predict.yaml's real-domain value. The checkpoint itself
-carries 0.93, swept against held-out synthetic strips,
-and that value is wrong on real rock by a wide margin - GE-0033 measured pick
-F1 0.054 at the carried value against 0.273 at the real-domain one on the
-fine-tune block. Quote this row with its threshold or not at all: GE-0035 read
-one checkpoint over one set of blocks at two cuts and the type head collapsed
-onto a different class at each, so a bare type accuracy here reports the
-operating point as much as the model.
-
-**The fitter's cap, which is what GE-0038 is about.** 233 picks over
-120 blocks that held live samples is 1.9 features a
-block, below the fitter's ceiling of 40, so the count is the model's and not the cap's.
-
-**Orientation on this well is at chance and not a model result.** GE-0026 swept
-every candidate reading of this image's azimuth reference and could not
-establish any of them, so the azimuth half of every orientation number here
-carries an unmeasured constant rotation. 16B is the only well in this program
-whose pick convention is proved (GE-0021).
 
 ### 09-domain-gap
 
@@ -1746,3 +1238,593 @@ This is what GE-0074 reads when it turns picks into training targets.
 ![16B(78)-32 alignment](figures/well-alignment-16b-78--32.png)
 
 _Run 2026-11-29._
+
+### image polarity
+
+Whether the network reads real FMI with the polarity it was trained on - the
+type head's call on expert traces, with the image as published and as
+`read_fmi` returns it since GE-0073 (`experiments/15_polarity.py`).
+
+**How.** `dipnet-synthetic.pt`, unchanged and trained on synthetic resistivity
+only. Up to 400 picks per well, spread through the log; around
+each a 1.3 m strip is predicted and the pick's own sinusoid is drawn
+on it with the image axis GE-0072 established, so the pixels read are the ones
+the expert says the feature passes through. "Calls" count trace pixels the
+on-feature head marks at 0.9995 (`configs/predict.yaml`), split by what
+the type head says they are.
+
+| well | image read | expert class | picks | called conductive | called resistive | agreement | mean on-feature p on trace |
+|---|---|---|---|---|---|---|---|
+| 58-32 | as published | `conductive_fracture` | 388 | 2175 | 20337 | 0.097 | 0.655 |
+| 58-32 | as published | `resistive_fracture` | 12 | 352 | 177 | 0.335 | 0.678 |
+| 58-32 | as read since GE-0073 | `conductive_fracture` | 388 | 29118 | 284 | 0.990 | 0.679 |
+| 58-32 | as read since GE-0073 | `resistive_fracture` | 12 | 270 | 203 | 0.429 | 0.582 |
+| 16B(78)-32 | as published | `conductive_fracture` | 400 | 1852 | 4487 | 0.292 | 0.448 |
+| 16B(78)-32 | as read since GE-0073 | `conductive_fracture` | 400 | 4224 | 53 | 0.988 | 0.475 |
+
+On **58-32** the head calls the experts' conductive traces conductive 10% of the time as published and 99% as read now. On **16B(78)-32** the head calls the experts' conductive traces conductive 29% of the time as published and 99% as read now.
+
+**What it says.** Sign is the only thing the generator gives the type head to
+separate these two classes, so a head reading the image the right way up calls
+conductive traces conductive. The comparison is the same weights on the same
+pixels, read two ways; nothing was retrained.
+
+_Run 2026-11-29._
+
+### 08-real-threshold
+
+Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.108 | 0.340 | 0.164 | 18 / 53 |
+| 0.15 | 0.132 | 0.415 | 0.200 | 22 / 53 |
+| 0.2 | 0.144 | 0.453 | 0.218 | 24 / 53 |
+| 0.3 | 0.180 | 0.566 | 0.273 | 30 / 53 |
+| 0.5 | 0.216 | 0.679 | 0.327 | 36 / 53 |
+| 1 | 0.251 | 0.792 | 0.382 | 42 / 53 |
+
+Orientation error: median 53.5 deg, P90 76.2 deg over 24 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.000 within 10 deg, 0.083 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.055.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 10 | 0 | 0 |
+| resistive_fracture | 0 | 7 | 0 | 0 |
+| induced_fracture | 0 | 6 | 1 | 0 |
+
+_Run 2026-11-29._
+
+The on-feature threshold chosen on real rock instead of on synthetic strips, and what that is worth.
+
+**This is an in-sample fit, not a test score.** Every number here comes from the
+47 blocks of 1800-1900 m that `configs/splits.yaml` reserves for
+adaptation, holding 53 expert picks. The test blocks were never
+read: `Split.blocks` keeps only blocks lying entirely inside the split, and a
+test asserts that the sweep cannot reach a test depth. A threshold fitted here
+and then quoted on the test well is a legitimate adaptation; one fitted on the
+test well would not be, which is the whole reason this block is reserved.
+
+**Before and after.** Read from `dipnet-synthetic.pt`: the 0.93 the checkpoint carries scores F1 0.055 at precision 0.028, and
+the best of the swept values is **0.9995** at F1
+**0.218** (precision 0.144,
+recall 0.453).
+
+| threshold | masked share of live px | features / block | precision | recall | F1 |
+|---|---|---|---|---|---|
+| 0.5 | 23.6% | **40.0** (ceiling) | 0.028 | 1.000 | 0.055 |
+| 0.8 | 14.7% | **39.9** (ceiling) | 0.028 | 0.981 | 0.054 |
+| 0.93 | 9.6% | 38.6 | 0.028 | 0.962 | 0.055 |
+| 0.97 | 6.7% | 36.7 | 0.030 | 0.981 | 0.059 |
+| 0.99 | 4.1% | 30.0 | 0.035 | 0.943 | 0.068 |
+| 0.995 | 2.9% | 22.4 | 0.042 | 0.830 | 0.079 |
+| 0.998 | 1.7% | 12.4 | 0.067 | 0.736 | 0.123 |
+| 0.999 | 1.1% | 7.0 | 0.103 | 0.642 | 0.178 |
+| 0.9995 | 0.6% | 3.6 | 0.144 | 0.453 | 0.218 |
+| 0.9999 | 0.1% | 0.4 | 0.235 | 0.075 | 0.114 |
+| 0.99995 | 0.0% | 0.1 | 0.667 | 0.038 | 0.071 |
+
+**How dense the mask is, against what the model was trained to draw.** The
+generator's own class mask marks 3.8% of live
+pixels over 24 strips of the committed `configs/synth.yaml`. The
+real blocks are above that for most of the swept range, which is the sim-to-real
+gap showing up as a density rather than as a score.
+
+**The fitter's ceiling is doing the deciding, not the threshold.** `configs/fit.yaml`
+caps a block at 40 features, and the mask is dense enough on real
+granite to hit that cap across most of the swept range - the first threshold
+that comes off the cap is 0.93. While the cap binds, thinning
+the mask changes *which* 40 candidates survive rather than how
+many, so the pick count is a property of the fitter's configuration and not of
+the model or the cut. That is the shape of the result, and it is why the
+precision column moves as little as it does.
+
+**Split-half stability.** The block is 100 m and 53 picks, which
+is little to fit anything on, so every value fitted on it is reported with how
+well it holds across the block (ADR 0003 decision 4). The chosen
+0.9995 scores F1 0.226 on the shallow half
+against 0.215 on the deep half, a gap of
+0.011 - which is a large fraction of the F1 being reported, and
+the largest gap of any threshold that is not past the peak.
+
+| threshold | F1 shallow (< 1848 m) | F1 deep (>= 1848 m) | gap |
+|---|---|---|---|
+| 0.5 | 0.038 | 0.070 | 0.032 |
+| 0.8 | 0.036 | 0.071 | 0.034 |
+| 0.93 | 0.040 | 0.068 | 0.028 |
+| 0.97 | 0.040 | 0.076 | 0.036 |
+| 0.99 | 0.044 | 0.092 | 0.047 |
+| 0.995 | 0.054 | 0.102 | 0.047 |
+| 0.998 | 0.101 | 0.141 | 0.040 |
+| 0.999 | 0.102 | 0.220 | 0.118 |
+| 0.9995 | 0.226 | 0.215 | 0.011 |
+| 0.9999 | 0.091 | 0.125 | 0.034 |
+| 0.99995 | 0.000 | 0.105 | 0.105 |
+
+**The halves effectively agree.** 0.9995 beats the runner-up 0.999 (0.226 against 0.102 shallow, 0.215 against 0.220 deep). The deep half prefers 0.999, but by 0.005 of F1 - less than the 0.013 that **one** more matched pick would be worth on that half. A preference smaller than a single pick is not a disagreement, and on the other half the margin runs the other way by far more.
+
+**The type head has collapsed, and the accuracy above is that collapse.** Of the 24 matched picks it called 23 of them `conductive_fracture` (96%), so the type accuracy of 0.417 is close to that one class's prevalence among the matched picks rather than a four-class capability - the same caveat the Hough baseline's row carries, for the same reason. On held-out synthetic the same head reaches 0.694 (`07-fit-and-accuracy`), so this is a sim-to-real failure and not a weak head: it is what a classifier does when every input is out of its training distribution. It is also not addressable with a threshold, which only decides *where* the type head is read, never *what* it says. GE-0035 measures it.
+
+**What this does not address.** The sim-to-real gap itself. The mask is dense on
+real granite because the generator does not model the rock's texture, and a
+threshold can only choose where to cut probabilities that were learned from the
+wrong distribution. GE-0035 measures what differs, GE-0036 fits the generator to
+it, GE-0020 pretrains on unlabelled real FMI. Orientation is absent from this row
+deliberately: GE-0026 established no azimuth reference for this image, so a
+real-well orientation error carries an unmeasured rotation inside it.
+
+![Threshold on real rock](figures/real-threshold-sweep.png)
+
+### 13-fitter-gates
+
+Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.108 | 0.340 | 0.164 | 18 / 53 |
+| 0.15 | 0.132 | 0.415 | 0.200 | 22 / 53 |
+| 0.2 | 0.144 | 0.453 | 0.218 | 24 / 53 |
+| 0.3 | 0.180 | 0.566 | 0.273 | 30 / 53 |
+| 0.5 | 0.216 | 0.679 | 0.327 | 36 / 53 |
+| 1 | 0.251 | 0.792 | 0.382 | 42 / 53 |
+
+Orientation error: median 53.5 deg, P90 76.2 deg over 24 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.000 within 10 deg, 0.083 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.055.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 10 | 0 | 0 |
+| resistive_fracture | 0 | 7 | 0 | 0 |
+| induced_fracture | 0 | 6 | 1 | 0 |
+
+_Run 2026-11-29._
+
+The two values `configs/fit.yaml` could not choose, chosen against a real
+predicted mask. GE-0033 found the first of them binding - the fitter returned
+its `max_features` ceiling of 40 in every block at every threshold from 0.50 to
+0.98 - which means the pick counts, and so the precision, of every real-data row
+published before this one were partly a property of that file. This run is the
+measurement that was missing.
+
+**What was read.** `dipnet-synthetic.pt` at a threshold of
+0.9995, from configs/predict.yaml's real-domain value, over 47
+blocks of the reserved fine-tune interval holding 53 published
+picks. The mask marks 0.65% of live pixels, and it is the
+*same* mask for every row below: the network runs once per strip and the gates
+differ only in what the fitter may do with those pixels.
+
+**No test depth was read.** Every block comes from `Split.blocks` on the
+`fine_tune` split, which keeps only blocks lying wholly inside it. The values
+chosen here are therefore fitted on depths that are never scored, and each
+carries the F1 of each half of the block separately below (ADR 0003 decision 4).
+
+| max_features | max_dip_deg | features / block | precision | recall | F1 | what stopped the fitter |
+|---|---|---|---|---|---|---|
+| 5 | 85 | 2.3 | 0.194 | 0.396 | 0.261 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
+| 10 | 85 | 3.0 | 0.156 | 0.415 | 0.227 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
+| 20 | 85 | 3.6 | 0.144 | 0.453 | 0.218 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
+| 40 | 85 | 3.6 | 0.144 | 0.453 | 0.218 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
+| 80 | 85 | 3.6 | 0.144 | 0.453 | 0.218 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
+| 200 | 85 | 3.6 | 0.144 | 0.453 | 0.218 | `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left |
+| 5 | 88 | 2.3 | 0.194 | 0.396 | 0.261 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
+| 10 | 88 | 3.0 | 0.156 | 0.415 | 0.227 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
+| 20 | 88 | 3.6 | 0.144 | 0.453 | 0.218 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
+| 40 | 88 | 3.6 | 0.144 | 0.453 | 0.218 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
+| 80 | 88 | 3.6 | 0.144 | 0.453 | 0.218 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
+| 200 | 88 | 3.6 | 0.144 | 0.453 | 0.218 | `min_azimuth_span_deg` (120) or `max_dip_deg` (88), refusing the pixels left |
+
+**The cap cannot be chosen on F1, and measuring that is half the result.**
+Across every cap from 5 to
+200 the headline F1 moves
+0.043 - against 0.009 for a single extra
+matched pick, and against a 0.050 disagreement between
+the two halves of the very block the value would be fitted on. The sweep is
+flat to well inside its own noise, so any cap picked by score here would be
+picked from nothing. ADR 0003 decision 4 asks for split-half stability so that
+this is caught rather than committed.
+
+**What the sweep does separate is where the ceiling stops costing anything.**
+Binding stops at 20: below it a cap removes features the
+fitter found - a cap of 5 returns
+2.3 features a block for recall
+0.396 against
+0.453 - and at or above it every
+setting returns the same candidates. So a real 2 m block of 16A holds
+**3.6 fitted features** at this operating point, which is the
+number `configs/fit.yaml` has never carried and the answer to the question it
+left open.
+
+**`max_features` stays at 40, and this is the first run entitled to say so.** It costs the fitter nothing: it returns the same 3.6 features a block as a cap of 200, for the same precision, recall and F1. Every non-binding cap is measurement-identical, so there is nothing to buy by moving it - and the committed value keeps headroom for the thinner masks GE-0049 and GE-0020 are meant to produce, where a tighter ceiling could start binding with nothing to notice it. What changes in `configs/fit.yaml` is the justification, from "Most features read off one strip" to this measurement.
+
+**What that means for the precision published before this run.** GE-0033's
+finding stands for the thresholds it swept - at 0.50 to 0.98 the mask is dense
+and the fitter does sit on its ceiling, so the 0.113 precision on 16A was
+indeed a count the cap chose. It does not stand at the threshold a real run now
+uses: at 0.9995 the mask is 0.65% of live
+pixels and the cap is irrelevant. The confound GE-0038 was opened to remove was
+real and is now bounded to the operating points where it applies.
+
+**The plateau is still three times the expert's count, and that is the real
+gap.** An unconstrained fitter reports 3.6 features a 2 m
+block against roughly 1.1 published picks
+per block. No setting of these two gates closes that: the mask is several times
+too dense on real granite because the generator does not model the texture the
+real image has (ADR 0003), and loosening a gate only lets the fitter report
+more of a mask that is still wrong. GE-0049 and GE-0020 are the two levers on
+it; this run's job was to stop the fitter's configuration from standing in
+front of the measurement, not to improve it.
+
+**`max_dip_deg`: 85 against 88 on a real mask, and the answer is that it does
+not matter here.** At every cap in the sweep the two ceilings return the same
+features a block and the same precision, recall and F1 - at the chosen cap of
+20, 3.6 features
+for F1 0.218 against
+3.6 for 0.218. No
+candidate with a dip between 85 and 88 degrees survives the other gates on this
+mask, so the ceiling is not load-bearing on real 16A at this operating point.
+
+`configs/fit.yaml` refused 88 on a prediction: at 88 degrees the amplitude is
+3.1 m, five times the height of the strip it is fitted in, against 120 degrees
+of required azimuth span, which "is exactly what would misfire on a real, noisy
+predicted mask - which cannot be tested until there is a model to produce one".
+The prediction is neither confirmed nor refuted: the misfire it feared cannot
+happen here because nothing reaches the ceiling at all. **85 stays**, which is
+the conservative reading, and the file now records that the revisit happened
+and what it found rather than still asking for it. On synthetic, where the mask
+is exact and features really do reach 85 degrees, 88 measured better (F1 0.880
+against 0.869) - so the two values remain separable there and not here, and a
+future mask dense enough to reach the ceiling should re-measure this.
+
+**This cap and that threshold were each chosen under the other, and that is a
+real limit on both.** GE-0033 swept the on-feature threshold with
+`max_features` pinned at 40, found the fitter at its ceiling from 0.50 to 0.98,
+and chose 0.9995 - a value that far out is partly a statement
+about the cap, as `configs/predict.yaml` says in writing. This run sweeps the
+cap at that threshold. So where the cap no longer binds, the reason is in part
+that the threshold was pushed until it stopped binding. The entanglement is not
+removed by either run on its own, and neither value should be read as
+independently optimal. What *is* established here is narrower and still worth
+having: at the operating point a real run actually uses, these are the gates'
+measured scores, and the gate that limits the picks is named rather than
+assumed. GE-0038's own note asks for the cap to be re-measured after a
+generator or pretraining change (GE-0049, GE-0020) rather than assumed to
+survive a better mask; `configs/predict.yaml` asks for the threshold to be
+re-fitted at the same time. They should be re-fitted together, and jointly,
+which neither ticket currently says.
+
+**The gate underneath.** A cap that stops binding exposes whichever gate is
+next, so the chosen setting's is named in the table above: at
+cap 20, dip 85 it was stopped by `min_azimuth_span_deg` (120) or `max_dip_deg` (85), refusing the pixels left, with
+537 masked pixels a block left unexplained against
+a `min_inliers` of 60 and a `min_azimuth_span_deg` of
+120. Those two values are unchanged by this run and
+are reported, not fitted.
+
+### Split-half stability
+
+| setting | F1 shallow (< 1848 m) | F1 deep (>= 1848 m) | gap |
+|---|---|---|---|
+| cap 5, dip 85 | 0.230 | 0.280 | 0.050 |
+| cap 10, dip 85 | 0.226 | 0.227 | 0.001 |
+| cap 20, dip 85 | 0.226 | 0.215 | 0.011 |
+| cap 40, dip 85 | 0.226 | 0.215 | 0.011 |
+| cap 80, dip 85 | 0.226 | 0.215 | 0.011 |
+| cap 200, dip 85 | 0.226 | 0.215 | 0.011 |
+| cap 5, dip 88 | 0.230 | 0.280 | 0.050 |
+| cap 10, dip 88 | 0.226 | 0.227 | 0.001 |
+| cap 20, dip 88 | 0.226 | 0.215 | 0.011 |
+| cap 40, dip 88 | 0.226 | 0.215 | 0.011 |
+| cap 80, dip 88 | 0.226 | 0.215 | 0.011 |
+| cap 200, dip 88 | 0.226 | 0.215 | 0.011 |
+
+### The same gates on the generator's exact mask
+
+| setting | precision | recall | F1 | orientation within 10 deg |
+|---|---|---|---|---|
+| committed (cap 40, dip 85) | 0.980 | 0.868 | 0.921 | 0.959 |
+| chosen (cap 20, dip 85) | 0.980 | 0.868 | 0.921 | 0.959 |
+
+A real-data gain can be bought by loosening a gate until the fitter reports
+more of a mask that is still wrong, which is why any changed value is re-scored
+here on 24 held-out synthetic strips through
+`experiments/07_fit_and_accuracy.py`'s `fitter_ceiling` - the generator's exact
+class mask, where a wrong pick is unambiguous. Read this as the cost side of
+the choice above.
+
+**Orientation on 16A is not a result of this run.** GE-0026 swept every
+candidate reading of this image's azimuth reference and established none, so the
+azimuth half of every real-16A orientation number carries an unmeasured constant
+rotation. The gates chosen here are chosen on the depth columns.
+
+![Fitter gates on a real mask](figures/fitter-gates.png)
+
+### 05-hough-real
+
+Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.047 | 0.785 | 0.088 | 95 / 121 |
+| 0.15 | 0.048 | 0.810 | 0.091 | 98 / 121 |
+| 0.2 | 0.050 | 0.843 | 0.095 | 102 / 121 |
+| 0.3 | 0.052 | 0.876 | 0.098 | 106 / 121 |
+| 0.5 | 0.055 | 0.926 | 0.104 | 112 / 121 |
+| 1 | 0.060 | 1.000 | 0.112 | 121 / 121 |
+
+Orientation error: median 60.8 deg, P90 83.1 deg over 102 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.010 within 5 deg, 0.029 within 10 deg, 0.059 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.699.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 42 | 0 | 0 |
+| resistive_fracture | 0 | 20 | 0 | 0 |
+| induced_fracture | 0 | 40 | 0 | 0 |
+
+_Run 2026-11-29._
+
+The first evaluation of anything against the real expert picks, and the gate
+MVP.md section 10 puts before Phase 4.
+
+**What this is and is not.** MVP.md section 6.6 experiment 2 is the
+synthetic-only *model* on real FMI - the sim-to-real gap. Since GE-0038 there is
+a `model` row beside the two baselines, read from a checkpoint at the
+real-domain threshold, so the gap **is** measured here - see `05-model-real`
+below for the weights and the cut it was read at. What the baselines deliver is
+the apparatus around it: the test-block selection, the mask-to-picks-to-score
+pipeline on real data, and the line to beat.
+
+**The baseline had never been scored on real data.** `docs/results.md` carried
+only `01-hough-synthetic`. The real path in `experiments/01_hough_baseline.py`
+reads the image through `ReadOptions` without a hole diameter, and neither the
+baseline nor the fitter can turn a sinusoid amplitude into a dip without one,
+so it raises before scoring anything. The processed file has six caliper curves
+rather than a single number, which is why the reader leaves it unset; here each
+block takes the median caliper across its own depths.
+
+**What was measured.** 120 blocks of
+2 m from the `test` split of 16A(78)-32 -
+240 m, 16% of the split's
+1526 m - holding 121 published picks. Blocks are evenly
+spaced across the whole interval and chosen before anything was run, never by
+what they contain. The fine-tune block (1800 to 1900 m) is
+excluded by the split, and no block straddles its edge. Picks are scored only
+inside the blocks that were actually run, so recall measures how well the wall
+was read and not how much of it was visited.
+
+Every predictor sees byte-identical strips and is scored by the same
+`configs/eval.yaml` as every other run, with the published picks rotated into
+the borehole frame first (GE-0028). One pass over the blocks, not one pass per
+predictor, so a difference between the rows is a difference between the
+predictors.
+
+**What GE-0026 means for the orientation column.** The depth columns are
+unaffected by it, but the orientation ones inherit an assumption it could not
+confirm. A predicted azimuth is the phase of a sinusoid in image columns; an
+expert azimuth is a geological attitude rotated onto borehole highside. Putting
+the two side by side assumes image column zero *is* highside, and GE-0026 swept
+every candidate reading of that axis and could not establish any of them. So a
+constant unknown rotation between the image's columns and highside would add a
+constant offset to every predicted azimuth and inflate the orientation error by
+an amount nobody has measured. This is not new to this run - every orientation
+number in this document rests on it - and GE-0026 did not create it; it tried
+to remove it and reported that it cannot be removed from these picks on this
+image. It belongs on the orientation figures until it can be.
+
+| predictor | picks | F1 | precision | recall | orientation within 10 deg | orientation median (deg) |
+|---|---|---|---|---|---|---|
+| `hough` | 102 / 121 | 0.095 | 0.050 | 0.843 | 0.029 | 60.8 |
+| `edge-ransac` | 58 / 121 | 0.179 | 0.110 | 0.479 | 0.034 | 61.4 |
+| `model` | 41 / 121 | 0.228 | 0.172 | 0.339 | 0.024 | 64.7 |
+
+**The baseline does not survive the trip to real rock.** Against its own
+synthetic row (`01-hough-synthetic`: F1 0.646, precision
+0.509, 0.376 of
+orientations within 10 degrees, median error
+29.7 degrees) it scores F1
+0.095 here, at precision 0.050. Recall is the part
+that holds up - 0.843 against 0.885 - so it
+still finds roughly where the features are; what collapses is everything about
+*which* feature.
+2,033 predictions for 121 published picks is a
+screening tool with the screen removed.
+
+**Orientation on real data is indistinguishable from chance, for both
+predictors.** The orientation error is the angle between plane normals, whose
+median is 60 degrees for randomly oriented planes. Both
+rows sit within a few degrees of that null (hough, edge-ransac, model), with
+0.024 to 0.034 of matched picks within 10 degrees,
+while the same baseline on synthetic strips reaches
+0.376 and a median of
+29.7.
+So neither of these recovers orientation on this well at all.
+
+That has a consequence for the gate worth stating plainly: **there is no
+standing orientation number for a model to beat.** MVP.md section 10 asks the
+model to beat Hough on orientation error, and Hough's real-data orientation is
+chance, so clearing that half of the gate will not by itself demonstrate
+anything. It is also the third independent place this has surfaced - GE-0028
+found the orientation errors sharply bimodal, GE-0026 could not establish the
+image's azimuth reference, and now the baseline reads orientation at chance on
+the same well. Whether these are one problem or three is not settled here, but
+a model that recovers depth and not orientation would be the expected outcome
+rather than a surprising one.
+
+**The gate: the pick half is met, the orientation half is not assessable.**
+MVP.md section 10 gates Phase 4 on the model beating the Hough baseline on pick
+F1 **and** orientation error, so the two halves are reported separately rather
+than averaged into one verdict.
+
+**On pick F1 the model beats the baseline**, 0.228 against
+0.095 at the headline tolerance - precision
+0.172 against 0.050, recall
+0.339 against 0.843. The baseline
+buys its recall with 2,033 predictions for
+121 published picks; the model makes
+239. Both are read at their own measured operating
+point; the model's threshold and weights are named in `05-model-real`.
+
+**The orientation half is not assessable on this well, and it is not the
+model's fault.** Both rows sit at the chance null: the model's median error is
+64.7 degrees and the baseline's
+60.8, against 60 degrees
+for randomly oriented planes, with 0.024 and
+0.029 of matched picks within 10 degrees. GE-0026 swept
+every candidate reading of this image's azimuth reference and established none,
+so a predicted azimuth here carries an unmeasured constant rotation and there
+is no standing orientation number for anything to beat. **This half of the gate
+cannot be cleared on 16A at all** - GE-0021 and well 16B, which publishes both
+apparent and true orientations, are the only route to it.
+
+**What this is not.** It is not a claim that DipNet works. The precision is
+0.172: roughly four in five of its picks are not
+matched to a published one, and the mask behind them is several times too dense
+on real granite because the generator does not model the texture the real image
+has (ADR 0003). Beating a baseline that is itself poor on this well is a low
+bar, cleared. `edge-ransac` is not a learned predictor and is not part of the
+gate either way.
+
+For the record, the two baselines against each other: `edge-ransac` scores
+headline F1 0.179 against `hough`'s
+0.095, by predicting far less for less recall. On orientation
+they are 0.034 and 0.029 within 10
+degrees, which is not a difference between them because both are at chance.
+Neither is the gate.
+
+**On `edge-ransac`.** This is the GE-0017 fitter on a real, noisy mask for the
+first time - `configs/fit.yaml` says in as many words that its 85 degree
+ceiling "would misfire on a real, noisy predicted mask, which cannot be tested
+until there is a model". GE-0038 is that test: the ceiling was re-measured on a
+real *predicted* mask, and `13-fitter-gates` carries the answer. Treat this row as a
+measurement of the fitter, not of a predictor: the edge map it is given marks
+the strongest 1 per cent of live pixels by depth gradient, which is where a
+contrast is, not where a feature is. Its type accuracy is 0 by construction and
+not a finding - a boolean mask carries no classes, so the fitter has nothing to
+take a class vote on and calls everything the same thing.
+
+![First real evaluation](figures/first-real-eval.png)
+
+### 05-edge-ransac-real
+
+Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.074 | 0.322 | 0.121 | 39 / 121 |
+| 0.15 | 0.101 | 0.438 | 0.164 | 53 / 121 |
+| 0.2 | 0.110 | 0.479 | 0.179 | 58 / 121 |
+| 0.3 | 0.139 | 0.603 | 0.226 | 73 / 121 |
+| 0.5 | 0.167 | 0.727 | 0.272 | 88 / 121 |
+| 1 | 0.209 | 0.909 | 0.340 | 110 / 121 |
+
+Orientation error: median 61.4 deg, P90 85.1 deg over 58 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.000 within 5 deg, 0.034 within 10 deg, 0.034 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.055.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 24 | 0 | 0 | 0 |
+| resistive_fracture | 10 | 0 | 0 | 0 |
+| induced_fracture | 24 | 0 | 0 | 0 |
+
+_Run 2026-11-29._
+
+### 05-model-real
+
+Well 16A(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.121 | 0.240 | 0.161 | 29 / 121 |
+| 0.15 | 0.138 | 0.273 | 0.183 | 33 / 121 |
+| 0.2 | 0.172 | 0.339 | 0.228 | 41 / 121 |
+| 0.3 | 0.192 | 0.380 | 0.256 | 46 / 121 |
+| 0.5 | 0.234 | 0.463 | 0.311 | 56 / 121 |
+| 1 | 0.285 | 0.562 | 0.378 | 68 / 121 |
+
+Orientation error: median 64.7 deg, P90 85.4 deg over 41 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.024 within 5 deg, 0.024 within 10 deg, 0.024 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.077.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 19 | 0 | 0 |
+| resistive_fracture | 0 | 5 | 0 | 0 |
+| induced_fracture | 0 | 17 | 0 | 0 |
+
+_Run 2026-11-29._
+
+The first time a trained checkpoint has been scored on the real 16A **test**
+blocks against the published picks. GE-0031 trained it, `07-fit-and-accuracy`
+scored it on held-out synthetic and `08-real-threshold` swept it on the reserved
+fine-tune block - but this experiment's `predictors` map held only `hough` and
+`edge-ransac`, so no model number on the test depths existed to compare the
+baselines against. GE-0038 added the predictor.
+
+**What it was read at.** `dipnet-synthetic.pt` at a threshold of
+0.9995, taken from configs/predict.yaml's real-domain value. The checkpoint itself
+carries 0.93, swept against held-out synthetic strips,
+and that value is wrong on real rock by a wide margin - GE-0033 measured pick
+F1 0.054 at the carried value against 0.273 at the real-domain one on the
+fine-tune block. Quote this row with its threshold or not at all: GE-0035 read
+one checkpoint over one set of blocks at two cuts and the type head collapsed
+onto a different class at each, so a bare type accuracy here reports the
+operating point as much as the model.
+
+**The fitter's cap, which is what GE-0038 is about.** 239 picks over
+120 blocks that held live samples is 2.0 features a
+block, below the fitter's ceiling of 40, so the count is the model's and not the cap's.
+
+**Orientation on this well is at chance and not a model result.** GE-0026 swept
+every candidate reading of this image's azimuth reference and could not
+establish any of them, so the azimuth half of every orientation number here
+carries an unmeasured constant rotation. 16B is the only well in this program
+whose pick convention is proved (GE-0021).
+

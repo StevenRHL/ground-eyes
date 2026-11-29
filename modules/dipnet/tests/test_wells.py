@@ -128,3 +128,16 @@ class TestReal16B:
     def test_it_is_the_360_column_top_of_hole_image(self, image_16b: FmiImage) -> None:
         assert image_16b.image.shape[1] == 360  # noqa: PLR2004
         assert wells.WELL_IMAGES["16B(78)-32"].channel.endswith("_TOH_FINAL")
+
+
+class TestMeasuredAxes:
+    """Each recorded axis is the one experiment 14 wrote into the results."""
+
+    @pytest.mark.parametrize("well", list(wells.WELL_IMAGES))
+    def test_the_axis_matches_the_recorded_verdict(self, well: str) -> None:
+        axis = wells.WELL_IMAGES[well].axis
+        assert axis is not None, f"{well} has a measured axis in docs/results.md"
+        frame, hand, offset = axis
+        text = (Path(__file__).resolve().parents[3] / "docs" / "results.md").read_text()
+        section = text.split(f"### {well} pick alignment and azimuth reference", 1)[1]
+        assert f"**Azimuth: established - {frame}, {hand}, {offset:+.0f} deg.**" in section

@@ -111,6 +111,14 @@ PLAN: Final = (
         note="the same two gates on the wells GE-0071 put an image under; decides label use",
     ),
     Step(
+        name="image-polarity",
+        script="15_polarity.py",
+        writes="section: image polarity",
+        datasets=("forge-58-32-fmi", "forge-16b-logs", "forge-16b-picks"),
+        checkpoints=("models/dipnet-synthetic.pt",),
+        note="whether the network reads real images the way up it was trained on",
+    ),
+    Step(
         name="depth-tolerance",
         script="03_depth_tolerance.py",
         writes="section: depth matching tolerance",

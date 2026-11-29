@@ -152,7 +152,9 @@ class TestConfig:
     def test_it_loads_from_the_committed_config(self) -> None:
         config = AlignmentConfig.from_yaml()
         assert config.half_window_m > config.shift_limit_m
-        assert config.image_is_conductivity is True
+        # Since GE-0073 the reader converts published conductivity to the
+        # resistivity FmiImage documents, so what is measured is resistivity.
+        assert config.image_is_conductivity is False
 
 
 class TestNormalisedRanks:

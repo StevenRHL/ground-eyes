@@ -47,7 +47,12 @@ min_coverage: 0.4
 # A trace needs this many live pixels before its mean says anything.
 min_trace_pixels: 100
 
-# Whether high pixel values mean conductive. The processed 16A image is in
-# 1/OHMM, so they do; a resistivity image would set this false and the
-# expected polarity of every pick type flips with it.
-image_is_conductivity: true
+# Whether high pixel values mean conductive. The published FORGE images are
+# conductivity (16A is labelled 1/OHMM, and on all three labelled wells the
+# picks land only that way round), but since GE-0073 `read_fmi` converts them
+# to the resistivity `FmiImage` documents and the network is trained on. So
+# what this measures arrives as resistivity, and every pick type's expected
+# polarity is the resistivity one. The conversion is a rank reversal on the
+# 0-255 dynamic scale, so every rank-based result GE-0010, GE-0026 and GE-0072
+# recorded is unchanged by it.
+image_is_conductivity: false

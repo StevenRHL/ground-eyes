@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Final
 
 from dipnet.eval.splits import DepthBlock, Split, load_splits
-from dipnet.io.dlis import ABSENT_VALUES, FmiImage, ReadOptions, read_fmi
+from dipnet.io.dlis import ABSENT_VALUES, FmiImage, ImagePolarity, ReadOptions, read_fmi
 from dipnet.io.forge import ForgeDataError, find_member
 from dipnet.io.registry import Registry, load_registry, repo_root
 
@@ -171,7 +171,17 @@ def read_image(path: Path | str | None = None, *, registry: Registry | None = No
             "are not available as unlabelled data"
         )
     source = Path(path) if path is not None else require_image(registry=registry)
-    image = read_fmi(source, ReadOptions(image_channel=IMAGE_CHANNEL, no_data=ABSENT_VALUES))
+    # Run 3's `FMI_DYN` declares no units. It is the same deliverable family as
+    # run 1, which GE-0072 measured as conductivity, so it is read as such and
+    # converted to the resistivity the network expects (GE-0073).
+    image = read_fmi(
+        source,
+        ReadOptions(
+            image_channel=IMAGE_CHANNEL,
+            no_data=ABSENT_VALUES,
+            polarity=ImagePolarity.CONDUCTIVITY,
+        ),
+    )
     return image if image.well == WELL else with_forge_name(image)
 
 
