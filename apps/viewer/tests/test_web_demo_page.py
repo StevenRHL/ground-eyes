@@ -126,6 +126,50 @@ class TestNoMeasuredNumberIsTypedIntoTheMarkup:
         assert "recorded runs" in text, "the page must say it is not live inference"
 
 
+class TestTheInSampleRowsAreMarked:
+    """The table's highest F1 is an in-sample fit, and must not read as a win.
+
+    README.md refuses to quote `08-real-threshold` beside the baselines
+    because it chose its threshold on the blocks it then scored, over a
+    different depth interval and a different pick count. The page prints all
+    six rows in one table, so without a mark it makes exactly the comparison
+    the README declines to.
+    """
+
+    IN_SAMPLE = ("08-real-threshold", "13-fitter-gates")
+
+    @pytest.mark.parametrize("run", IN_SAMPLE)
+    def test_the_script_knows_which_rows_chose_their_own_operating_point(self, run: str) -> None:
+        source = APP_JS.read_text(encoding="utf-8")
+        marker = re.search(r"const IN_SAMPLE = new Set\(\[(.*?)\]\)", source, re.S)
+        assert marker is not None, "app.js no longer marks the in-sample rows"
+        assert f'"{run}"' in marker.group(1)
+
+    def test_every_marked_run_is_one_the_export_actually_publishes(self) -> None:
+        """A mark on a row that is not there would be silent, so check the data."""
+        published = json.loads((WEB / "data" / "results.json").read_text(encoding="utf-8"))
+        assert set(self.IN_SAMPLE) <= set(published)
+
+    def test_the_marked_rows_scored_a_different_pick_count_from_the_test_rows(self) -> None:
+        """What the mark is about, read from the export rather than asserted as a number."""
+        published = json.loads((WEB / "data" / "results.json").read_text(encoding="utf-8"))
+        test_rows = {
+            row["n_expert"]
+            for name, row in published.items()
+            if name not in self.IN_SAMPLE and row["well"] != "synthetic"
+        }
+        marked = {published[name]["n_expert"] for name in self.IN_SAMPLE}
+        assert marked.isdisjoint(test_rows), (
+            "the marked rows now score the same picks as the test rows - "
+            "if that is real, the mark is wrong"
+        )
+
+    def test_the_page_explains_the_tag(self) -> None:
+        html = INDEX.read_text(encoding="utf-8")
+        assert "in-sample" in html
+        assert "matched / expert" in html, "the footnote points at the column that shows it"
+
+
 class TestThePageDrawsNoGeometry:
     """ADR 0004: the sinusoid equation stays in Python, where a test checks it."""
 

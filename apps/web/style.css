@@ -390,3 +390,21 @@ a:hover { text-decoration-thickness: 2px; }
 }
 
 .error code { background: var(--surface); }
+
+/* A row that chose its operating point on the blocks it then scored. Dimmed
+   rather than hidden: the number is real and belongs on the page, it just
+   does not belong in the same comparison as the test rows. */
+#results-table tr.is-in-sample td {
+  opacity: 0.72;
+}
+
+.tag {
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.72em;
+  letter-spacing: 0.04em;
+  opacity: 0.8;
+  padding: 0.05em 0.5em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
