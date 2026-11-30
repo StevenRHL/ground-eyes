@@ -3,7 +3,7 @@ id: GE-0020
 title: Masked-autoencoder pretraining on real FMI, and experiments 4 and 5
 module: dipnet
 owner: ml-engineer
-priority: high
+priority: low
 depends_on: [GE-0035]
 branch: ge-0020-mae-pretraining
 ---
@@ -99,3 +99,5 @@ which. Note that option 2 is not a free second well: it is mostly 16A again.
 ranked table is currently two wells where one of them is 42 m, and GE-0048
 found the firing-rate correlation confounded by pad coverage across tools -
 more 58-32 depth is the cheapest thing that would sharpen both.
+
+**Deprioritised on 2026-11-30 (priority high to low):** real labels now carry more signal than unlabelled pretraining is likely to add; revisit only if the real-label recipe (GE-0078, GE-0079, GE-0034) stalls.

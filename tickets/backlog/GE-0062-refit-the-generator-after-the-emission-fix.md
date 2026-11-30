@@ -3,7 +3,7 @@ id: GE-0062
 title: Re-fit the generator's texture knobs on correctly scaled strips
 module: dipnet
 owner: ml-engineer
-priority: high
+priority: low
 depends_on: [GE-0058, GE-0061]
 branch: ge-0062-refit-the-generator
 ---
@@ -69,3 +69,5 @@ what `configs/domain.yaml` fits) to **-0.793** above it. A single-exponent
 background cannot match both halves, so a residual here may be structural
 rather than a knob. Record it as such if the fit cannot close it, and do not
 re-open a noise-model replacement on that basis alone without a probe.
+
+**Deprioritised on 2026-11-30 (priority high to low):** generator realism is no longer the main lever: GE-0074 and GE-0075 showed real labels move 16B F1 from 0.426 to 0.563, more than any generator change has moved a real number.

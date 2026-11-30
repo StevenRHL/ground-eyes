@@ -23,11 +23,14 @@ property of the weights and is stored beside them, and :func:`segmenter_from`
 defaults to whatever the checkpoint recorded. Serving one value across every
 checkpoint would put most of them at the wrong operating point.
 
-**The confidences are not calibrated and the records say so.** ``confidence``
-on a fitted pick is azimuth coverage times support
+**Confidences are calibrated only where the checkpoint says they can be.**
+The raw ``confidence`` on a fitted pick is azimuth coverage times support
 (:attr:`dipnet.fit.ransac.Candidate.confidence`), which is a score and not a
-probability until GE-0019 calibrates one. The field exists because the contract
-requires it; its meaning is the fitter's, and the API documents that.
+probability. A checkpoint that carries a map fitted on held-out real picks
+(GE-0076, :mod:`dipnet.model.calibrate`) has it applied - but only when it is
+served at the threshold the map was fitted at, because a different threshold
+yields different picks with different support. Otherwise the raw score is
+served and a log line says why.
 
 Dipnet is imported lazily throughout. Importing torch costs seconds, and a
 ``GET /health`` should not pay for it.
@@ -47,6 +50,7 @@ from ge_contract import UncertaintyRecord
 
 if TYPE_CHECKING:  # pragma: no cover - imported for types only
     from dipnet.io.dlis import FmiImage
+    from dipnet.model.calibrate import PickCalibration
     from dipnet.model.unet import DipNet
 
 __all__ = [
@@ -130,6 +134,9 @@ class ModelSegmenter:
     tuned: bool
     """Did the checkpoint record a threshold, or is 0.5 a fallback it never measured?"""
 
+    calibration: PickCalibration | None = None
+    """The checkpoint's pick-confidence map, kept only if it holds at ``threshold``."""
+
     def __call__(self, image: FmiImage) -> npt.NDArray[np.int16]:
         from dipnet.model.predict import segment  # noqa: PLC0415
 
@@ -178,7 +185,23 @@ def segmenter_from(
         )
     served = loaded.threshold if threshold is None else threshold
     log.info("%s serving at an on-feature threshold of %.2f", path.name, served)
-    return ModelSegmenter(network=loaded.network, threshold=served, tuned=loaded.tuned)
+    calibration = loaded.calibration
+    if calibration is None:
+        log.info("%s carries no confidence calibration; serving the raw fitter score", path.name)
+    elif not calibration.applies_at(served):
+        log.warning(
+            "%s's confidence calibration was fitted at threshold %g, not the %g being "
+            "served, so it does not hold; serving the raw fitter score",
+            path.name,
+            calibration.threshold,
+            served,
+        )
+        calibration = None
+    else:
+        log.info("%s serving calibrated confidence (%s)", path.name, calibration.fitted_on)
+    return ModelSegmenter(
+        network=loaded.network, threshold=served, tuned=loaded.tuned, calibration=calibration
+    )
 
 
 def interpret_image(
@@ -203,4 +226,9 @@ def interpret_image(
         len(result.candidates),
         int(np.count_nonzero(mask)),
     )
-    return tuple(result.as_records(version=VERSION))
+    calibration = segmenter.calibration if isinstance(segmenter, ModelSegmenter) else None
+    if calibration is None:
+        return tuple(result.as_records(version=VERSION))
+    return tuple(
+        pick.as_record(source="dipnet", version=VERSION) for pick in calibration.apply(result.picks)
+    )

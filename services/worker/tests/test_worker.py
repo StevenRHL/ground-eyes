@@ -23,7 +23,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from dipnet.eval.calibration import Calibrator
 from dipnet.io.dlis import AzimuthReference, FmiImage
+from dipnet.model.calibrate import PickCalibration, write_calibration
 from dipnet.model.train import TrainConfig, load_checkpoint, train
 from dipnet.model.unet import ModelConfig
 from dipnet.synth import SynthConfig
@@ -32,6 +34,7 @@ from ge_worker.__main__ import main as batch_main
 from ge_worker.__main__ import settings_from_env as batch_settings_from_env
 from ge_worker.interpret import (
     InterpretRequest,
+    ModelSegmenter,
     discard_upload,
     interpret_image,
     segmenter_from,
@@ -49,6 +52,8 @@ RUN_ID_CHARS = 12
 SAMPLE_IDS = 100
 TWO_RUNS = 2
 CONCURRENT_RUNS = 50
+CALIBRATED = 0.25
+"""What the test map sends every raw score to."""
 DEPTH_TOLERANCE_M = 0.05
 """How close a flat band's fitted depth must land to where it was planted."""
 
@@ -79,6 +84,29 @@ def flat_image(*, rows: int = ROWS, columns: int = COLUMNS) -> FmiImage:
         azimuth_reference=AzimuthReference.UNKNOWN,
         well=WELL,
         hole_diameter_m=HOLE_D_M,
+    )
+
+
+def image_with_band() -> FmiImage:
+    return flat_image()
+
+
+def _with_band(served: ModelSegmenter) -> ModelSegmenter:
+    """The served segmenter, its calibration kept, but drawing a known band.
+
+    A two-step network's mask is anything; what is under test is that the map
+    stored beside the weights reaches the records.
+    """
+
+    class Banded(ModelSegmenter):
+        def __call__(self, image: FmiImage) -> np.ndarray:
+            return band_mask(image)
+
+    return Banded(
+        network=served.network,
+        threshold=served.threshold,
+        tuned=served.tuned,
+        calibration=served.calibration,
     )
 
 
@@ -472,6 +500,52 @@ class TestSegmenterOnARealCheckpoint:
         served = segmenter_from(untuned, threshold=0.94)
         assert served.threshold == pytest.approx(0.94)
         assert served.tuned is False
+
+    @pytest.fixture
+    def calibrated(self, checkpoint: Path, tmp_path: Path) -> Path:
+        """The served checkpoint with a GE-0076 map stored at its own threshold.
+
+        The map sends every raw score to 0.25, so a served record can only carry
+        that value if the map was applied.
+        """
+        path = tmp_path / "calibrated.pt"
+        path.write_bytes(checkpoint.read_bytes())
+        stored = load_checkpoint(checkpoint)
+        write_calibration(
+            path,
+            PickCalibration(
+                calibrator=Calibrator(
+                    scores=np.asarray([0.0, 1.0]),
+                    probabilities=np.asarray([CALIBRATED, CALIBRATED]),
+                    n_fitted=2,
+                ),
+                threshold=stored.threshold,
+                tolerance_m=0.2,
+                fitted_on="a test",
+            ),
+        )
+        return path
+
+    def test_a_stored_map_is_served_at_its_own_threshold(self, calibrated: Path) -> None:
+        served = segmenter_from(calibrated)
+        assert served.calibration is not None
+        records = interpret_image(image_with_band(), _with_band(served), well=WELL)
+        assert records
+        assert all(r.confidence == pytest.approx(CALIBRATED) for r in records)
+
+    def test_a_stored_map_is_dropped_at_another_threshold(
+        self, calibrated: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        stored = load_checkpoint(calibrated)
+        other = 0.5 if abs(stored.threshold - 0.5) > 0.01 else 0.6  # noqa: PLR2004
+        with caplog.at_level(logging.WARNING, logger="ge_worker.interpret"):
+            served = segmenter_from(calibrated, threshold=other)
+        assert served.calibration is None
+        assert "does not hold" in caplog.text
+
+    def test_an_older_checkpoint_has_no_map(self, checkpoint: Path) -> None:
+        assert load_checkpoint(checkpoint).calibration is None
+        assert segmenter_from(checkpoint).calibration is None
 
     def test_the_whole_run_works_through_the_real_segmenter(self, checkpoint: Path) -> None:
         # End to end: checkpoint on disk -> mask -> fitted sinusoids ->

@@ -79,6 +79,8 @@ re-measured and current.
 | 16-finetuned-pixelcut-16b | 16B(78)-32 | borehole | 0.2 | 0.152 | 0.945 | 0.262 | 0.318 | 22.4 | 74.7 | 0.914 | 0.088 | 327 / 346 |
 | 16-hough-16b | 16B(78)-32 | borehole | 0.2 | 0.129 | 0.893 | 0.225 | 0.074 | 40.9 | 79.5 | 0.929 | 0.629 | 309 / 346 |
 | 16-synthetic-16b | 16B(78)-32 | borehole | 0.2 | 0.342 | 0.564 | 0.426 | 0.021 | 49.2 | 82.0 | 0.913 | 0.262 | 195 / 346 |
+| 17-finetuned-calibrated-16b | 16B(78)-32 | borehole | 0.2 | 0.528 | 0.604 | 0.563 | 0.234 | 25.3 | 76.6 | 0.952 | 0.120 | 209 / 346 |
+| 17-finetuned-raw-16b | 16B(78)-32 | borehole | 0.2 | 0.528 | 0.604 | 0.563 | 0.234 | 25.3 | 76.6 | 0.952 | 0.393 | 209 / 346 |
 
 <!-- results-detail -->
 
@@ -2100,3 +2102,105 @@ trained on; the fine-tuned threshold was swept on 58-32's validation block and
 the synthetic model's on 16A's fine-tune block.
 
 _Run 2026-11-29._
+
+### 17-finetuned-raw-16b
+
+Well 16B(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.407 | 0.465 | 0.434 | 161 / 346 |
+| 0.15 | 0.485 | 0.555 | 0.518 | 192 / 346 |
+| 0.2 | 0.528 | 0.604 | 0.563 | 209 / 346 |
+| 0.3 | 0.568 | 0.650 | 0.606 | 225 / 346 |
+| 0.5 | 0.596 | 0.682 | 0.636 | 236 / 346 |
+| 1 | 0.639 | 0.731 | 0.682 | 253 / 346 |
+
+Orientation error: median 25.3 deg, P90 76.6 deg over 209 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.110 within 5 deg, 0.234 within 10 deg, 0.421 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.393.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 199 | 0 | 1 |
+| resistive_fracture | 0 | 0 | 0 | 0 |
+| induced_fracture | 0 | 9 | 0 | 0 |
+
+_Run 2026-11-30._
+
+### 17-finetuned-calibrated-16b
+
+Well 16B(78)-32. Orientations in the borehole frame. Scored by `dipnet.eval` with `configs/eval.yaml` (10 calibration bins).
+
+| tolerance (m) | precision | recall | F1 | matched / expert |
+|---|---|---|---|---|
+| 0.1 | 0.407 | 0.465 | 0.434 | 161 / 346 |
+| 0.15 | 0.485 | 0.555 | 0.518 | 192 / 346 |
+| 0.2 | 0.528 | 0.604 | 0.563 | 209 / 346 |
+| 0.3 | 0.568 | 0.650 | 0.606 | 225 / 346 |
+| 0.5 | 0.596 | 0.682 | 0.636 | 236 / 346 |
+| 1 | 0.639 | 0.731 | 0.682 | 253 / 346 |
+
+Orientation error: median 25.3 deg, P90 76.6 deg over 209 matched pick(s).
+
+Share of matched picks by orientation tolerance: 0.110 within 5 deg, 0.234 within 10 deg, 0.421 within 20 deg. These are the stable figures; the median above is indicative only.
+
+Expected calibration error: 0.120.
+
+Type confusion on matched picks:
+
+| expert \ predicted | bed_boundary | conductive_fracture | resistive_fracture | induced_fracture |
+|---|---|---|---|---|
+| bed_boundary | 0 | 0 | 0 | 0 |
+| conductive_fracture | 0 | 199 | 0 | 1 |
+| resistive_fracture | 0 | 0 | 0 | 0 |
+| induced_fracture | 0 | 9 | 0 | 0 |
+
+_Run 2026-11-30._
+
+### 17-recalibrate
+
+The real-label model's pick confidence, mapped to a probability
+(`experiments/17_recalibrate.py`, `dipnet.model.calibrate`).
+
+**Fitted on 58-32's validation block only.** 58-32 validation block 2150-2307 m, 77 blocks, 335 picks against 269 expert picks, at threshold
+0.9 - the pick-F1 operating point experiment 16 chose on the same
+block. "Correct" means matched to an expert pick at +/-0.2 m,
+with every false positive counted, which is how `dipnet.eval` scores ECE. The
+map is isotonic (`dipnet.eval.calibration.Calibrator`, the one experiment 06
+uses) and is stored in `dipnet-real-5832.pt` under `calibration`, so the worker
+serves calibrated confidence when it reads the checkpoint at 0.9.
+
+On the fitting picks the ECE goes from 0.279
+to 0.000. The second number is
+in-sample and says only that the fit converged.
+
+**16B, never fitted on** - 120 blocks of 2 m over 1906-3304 m (120 with live samples), 346 published picks.
+
+| row | precision | recall | F1 | ECE |
+|---|---|---|---|---|
+| `17-finetuned-raw-16b` | 0.528 | 0.604 | 0.563 | 0.393 |
+| `17-finetuned-calibrated-16b` | 0.528 | 0.604 | 0.563 | 0.120 |
+
+Calibration lowers 16B's ECE from 0.393 to 0.120, with nothing fitted on 16B. Precision, recall and F1 are identical between
+the rows because calibration changes confidences, not picks.
+
+Reliability of the calibrated confidence on 16B (the figure draws both):
+
+| confidence | picks | mean confidence | accuracy | gap |
+|---|---|---|---|---|
+| 0.0-0.1 | 3 | 0.000 | 0.000 | 0.000 |
+| 0.1-0.2 | 2 | 0.190 | 0.500 | 0.310 |
+| 0.2-0.3 | 6 | 0.294 | 0.667 | 0.373 |
+| 0.3-0.4 | 306 | 0.395 | 0.493 | 0.098 |
+| 0.4-0.5 | 28 | 0.457 | 0.643 | 0.186 |
+| 0.5-0.6 | 51 | 0.500 | 0.686 | 0.186 |
+
+![16B reliability](figures/finetuned-reliability-16b.png)
+
+_Run 2026-11-30._

@@ -40,9 +40,10 @@ established (GE-0072), so predicted and published orientations share a frame.
 | **Edge + RANSAC baseline** | 0.342 | 0.341 | **0.342** | 53.1 deg | 0.034 | 0.291 | 118 / 346 |
 | **DipNet, synthetic only** | 0.342 | 0.564 | **0.426** | 49.2 deg | 0.021 | 0.262 | 195 / 346 |
 | **DipNet + 58-32 labels** | 0.528 | 0.604 | **0.563** | 25.3 deg | 0.234 | 0.393 | 209 / 346 |
+| **DipNet + 58-32 labels, calibrated** | 0.528 | 0.604 | **0.563** | 25.3 deg | 0.234 | 0.120 | 209 / 346 |
 
 Well 16B(78)-32, depth tolerance +/-0.2 m, scored by the same `dipnet.eval` code for every row.
-DipNet + 58-32 labels: F1 **2.5x** the Hough baseline's (0.563 against 0.225).
+DipNet + 58-32 labels, calibrated: F1 **2.5x** the Hough baseline's (0.563 against 0.225).
 <!-- end:cross-well -->
 
 ### The 16A(78)-32 test blocks
@@ -121,11 +122,13 @@ Read these before quoting anything above.
    (FMI-HD), the cross-well test is 16B (Thrubit FMI) and the comparison blocks
    16A (Thrubit FMI). Every one is Utah FORGE granite. Cross-site
    generalisation is unmeasured.
-7. **The fine-tuned model's confidence is not recalibrated.** Its expected
-   calibration error on 16B is 0.393 against the synthetic model's 0.262: the
-   isotonic calibration of GE-0019 was fitted for a different network, and
-   nothing has refitted it on 58-32's validation block yet. Its picks are
-   better; its stated confidence in them is not.
+7. **The fine-tuned model's confidence is calibrated in level, not in order.**
+   An isotonic map fitted on 58-32's validation block (GE-0076, experiment 17)
+   brings its expected calibration error on 16B from 0.393 to 0.120, with
+   nothing fitted on 16B. But most of 16B's picks land in one confidence bin
+   near 0.4, so the confidence says roughly how often a pick is right on
+   average and does little to rank one pick above another. It holds only at
+   the 0.9 threshold it was fitted at.
 
 ## Reproducing the results
 
