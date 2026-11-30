@@ -87,6 +87,7 @@ CROSS_WELL: Final = (
     ("16-edge-ransac-16b", "Edge + RANSAC baseline", "classical"),
     ("16-synthetic-16b", "DipNet, synthetic only", "model"),
     ("16-finetuned-16b", "DipNet + 58-32 labels", "model"),
+    ("17-finetuned-calibrated-16b", "DipNet + 58-32 labels, calibrated", "model"),
 )
 """The 16B(78)-32 cross-well rows: a well no pick or threshold was taken from,
 whose image axis is established (GE-0072), so orientation is a measurement."""

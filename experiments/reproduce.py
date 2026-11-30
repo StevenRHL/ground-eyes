@@ -127,6 +127,14 @@ PLAN: Final = (
         note="the fine-tuned checkpoint comes from `uv run python -m dipnet.model.finetune`",
     ),
     Step(
+        name="recalibrate",
+        script="17_recalibrate.py",
+        writes="rows: 17-finetuned-raw-16b, 17-finetuned-calibrated-16b; section: 17-recalibrate",
+        datasets=("forge-58-32-fmi", "forge-16b-logs", "forge-16b-picks"),
+        checkpoints=("models/dipnet-real-5832.pt",),
+        note="fits the pick-confidence map on 58-32 validation and stores it in the checkpoint",
+    ),
+    Step(
         name="depth-tolerance",
         script="03_depth_tolerance.py",
         writes="section: depth matching tolerance",

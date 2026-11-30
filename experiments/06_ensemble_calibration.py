@@ -190,11 +190,22 @@ def label(
     return scores, [id(pick) in matched for pick in picks]
 
 
-def reliability_figure(raw: ReliabilityCurve, calibrated: ReliabilityCurve) -> Path:
-    """The diagram MVP.md section 6.5 asks for, before and after calibration."""
+def reliability_figure(
+    raw: ReliabilityCurve,
+    calibrated: ReliabilityCurve,
+    *,
+    path: Path = RELIABILITY_FIGURE,
+    title: str = f"Experiment 6: ensemble confidence on the {WELL} fine-tune block",
+    raw_label: str = "raw ensemble score",
+) -> Path:
+    """The diagram MVP.md section 6.5 asks for, before and after calibration.
+
+    Experiment 17 draws the single fine-tuned model's diagram with the same
+    code, so the two figures read the same way (GE-0076).
+    """
     figure, axes = plt.subplots(1, 2, figsize=(10, 4.6), sharey=True)
-    for axis, curve, title in (
-        (axes[0], raw, "raw ensemble score"),
+    for axis, curve, heading in (
+        (axes[0], raw, raw_label),
         (axes[1], calibrated, "after calibration"),
     ):
         axis.plot([0, 1], [0, 1], color="grey", linestyle=":", linewidth=0.9, label="perfect")
@@ -219,17 +230,17 @@ def reliability_figure(raw: ReliabilityCurve, calibrated: ReliabilityCurve) -> P
             )
         axis.set_xlim(0.0, 1.0)
         axis.set_ylim(0.0, 1.0)
-        axis.set_title(title, fontsize=10)
+        axis.set_title(heading, fontsize=10)
         axis.set_xlabel("confidence", fontsize=9)
         axis.legend(fontsize=8, loc="upper left")
         axis.tick_params(labelsize=8)
     axes[0].set_ylabel("share matched to an expert pick", fontsize=9)
-    figure.suptitle(f"Experiment 6: ensemble confidence on the {WELL} fine-tune block", fontsize=10)
+    figure.suptitle(title, fontsize=10)
     figure.tight_layout(rect=(0, 0, 1, 0.94))
     FIGURES.mkdir(parents=True, exist_ok=True)
-    figure.savefig(RELIABILITY_FIGURE, dpi=150)
+    figure.savefig(path, dpi=150)
     plt.close(figure)
-    return RELIABILITY_FIGURE
+    return path
 
 
 def review_figure(points: tuple[ReviewPoint, ...]) -> Path:

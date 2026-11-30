@@ -37,6 +37,8 @@ import torch
 import yaml
 
 from dipnet.io.registry import repo_root
+from dipnet.model.calibrate import BLOB_KEY as CALIBRATION_KEY
+from dipnet.model.calibrate import PickCalibration
 from dipnet.model.data import StripTensors, batches
 from dipnet.model.losses import LossWeights, masked_losses
 from dipnet.model.unet import DipNet, ModelConfig, blocks_from
@@ -722,6 +724,13 @@ class Checkpoint:
     which, once the generator is fitted, is a different generator.
     """
 
+    calibration: PickCalibration | None = None
+    """The pick-confidence map fitted on held-out real picks (GE-0076), if any.
+
+    Holds only at its own threshold - see
+    :meth:`dipnet.model.calibrate.PickCalibration.applies_at`.
+    """
+
     @property
     def tuned(self) -> bool:
         """Did the run that wrote this sweep a threshold, or is 0.5 a fallback?"""
@@ -754,6 +763,9 @@ def load_checkpoint(path: Path | str, *, device: torch.device | None = None) -> 
         history=tuple(blob.get("history") or ()),
         synth_fingerprint=blob.get("synth_fingerprint"),
         synth=_synth_from(blob),
+        calibration=(
+            PickCalibration.from_blob(blob[CALIBRATION_KEY]) if blob.get(CALIBRATION_KEY) else None
+        ),
     )
 
 
